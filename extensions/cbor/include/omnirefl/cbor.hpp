@@ -2,17 +2,20 @@
 // Copyright (c) 2024 Sergei Kolesnik
 #pragma once
 
-#include <omnirefl/reflected_scope.hpp>
-#include <omnirefl/functional.hpp>
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/functional.hpp>
+#include <omnirefl/reflected_scope.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <map>
 #include <string>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace omni {
@@ -25,14 +28,17 @@ struct bytes {
 
 namespace detail {
 
+constexpr unsigned nesting_limit = 64;
+
 inline bool utf8(const char *data, std::size_t size) {
   for (std::size_t index = 0; index < size;) {
     const auto first = static_cast<unsigned char>(data[index++]);
     if (0x80 > first)
       continue;
     const unsigned count = 0xc2 <= first && 0xdf >= first ? 1
-      : 0xe0 <= first && 0xef >= first ? 2
-      : 0xf0 <= first && 0xf4 >= first ? 3 : 0;
+      : 0xe0 <= first && 0xef >= first                    ? 2
+      : 0xf0 <= first && 0xf4 >= first                    ? 3
+                                                          : 0;
     if (!count || count > size - index)
       return false;
     std::uint32_t code = first & (0x7f >> count);
@@ -55,10 +61,15 @@ inline void head(std::string *output, unsigned major, std::uint64_t value) {
     output->push_back(static_cast<char>((major << 5) | value));
     return;
   }
-  const unsigned width = 0xff >= value ? 1 : 0xffff >= value ? 2
-    : 0xffffffffULL >= value ? 4 : 8;
+  const unsigned width = 0xff >= value ? 1
+    : 0xffff >= value                  ? 2
+    : 0xffffffffULL >= value           ? 4
+                                       : 8;
   output->push_back(static_cast<char>((major << 5)
-    | (1 == width ? 24 : 2 == width ? 25 : 4 == width ? 26 : 27)));
+    | (1 == width    ? 24
+        : 2 == width ? 25
+        : 4 == width ? 26
+                     : 27)));
   for (unsigned offset = width; offset; --offset)
     output->push_back(static_cast<char>(value >> (8 * (offset - 1))));
 }
@@ -93,14 +104,14 @@ struct reader {
       return fail("truncated CBOR argument");
     *argument = 0;
     for (unsigned index = 0; index < width; ++index)
-      *argument = (*argument << 8)
-        | static_cast<unsigned char>(data[position++]);
+      *argument =
+        (*argument << 8) | static_cast<unsigned char>(data[position++]);
     return !(7 == *major && 24 == additional && 32 > *argument)
       || fail("invalid CBOR simple value");
   }
 
   bool skip() {
-    if (64 <= depth)
+    if (nesting_limit <= depth)
       return fail("CBOR nesting exceeds 64 levels");
     unsigned major = 0;
     std::uint64_t argument = 0;
@@ -109,7 +120,8 @@ struct reader {
     if (2 == major || 3 == major) {
       if (argument > size - position)
         return fail("truncated CBOR string");
-      if (3 == major && !utf8(data + position, static_cast<std::size_t>(argument)))
+      if (3 == major
+        && !utf8(data + position, static_cast<std::size_t>(argument)))
         return fail("invalid UTF-8 text");
       position += static_cast<std::size_t>(argument);
       return true;
@@ -133,13 +145,15 @@ template <typename Value, typename = void>
 struct codec;
 
 template <typename Value>
-struct codec<Value, typename std::enable_if<std::is_integral<Value>::value
-  && !std::is_same<bool, Value>::value>::type> {
+struct codec<Value,
+  typename std::enable_if<std::is_integral<Value>::value
+    && !std::is_same<bool, Value>::value>::type> {
   static bool write(std::string *output, Value value, unsigned) {
     const bool negative = std::is_signed<Value>::value && 0 > value;
-    head(output, negative ? 1 : 0, negative
-      ? static_cast<std::uint64_t>(-(value + 1))
-      : static_cast<std::uint64_t>(value));
+    head(output,
+      negative ? 1 : 0,
+      negative ? static_cast<std::uint64_t>(-(value + 1))
+               : static_cast<std::uint64_t>(value));
     return true;
   }
 
@@ -149,10 +163,11 @@ struct codec<Value, typename std::enable_if<std::is_integral<Value>::value
     if (!input->head(&major, &argument))
       return false;
     if (1 < major || (1 == major && !std::is_signed<Value>::value)
-      || argument > static_cast<std::uint64_t>((std::numeric_limits<Value>::max)()))
+      || argument
+        > static_cast<std::uint64_t>((std::numeric_limits<Value>::max)()))
       return input->fail("expected an integer within the field's range");
     *value = 1 == major ? static_cast<Value>(-1 - static_cast<Value>(argument))
-                       : static_cast<Value>(argument);
+                        : static_cast<Value>(argument);
     return true;
   }
 };
@@ -178,7 +193,9 @@ template <typename Value>
 struct codec<Value, typename std::enable_if<std::is_enum<Value>::value>::type> {
   using underlying = typename std::underlying_type<Value>::type;
   static bool write(std::string *output, Value value, unsigned depth) {
-    return codec<underlying>::write(output, static_cast<underlying>(value), depth);
+    return codec<underlying>::write(output,
+      static_cast<underlying>(value),
+      depth);
   }
   static bool read(reader *input, Value *value) {
     underlying number{};
@@ -190,13 +207,19 @@ struct codec<Value, typename std::enable_if<std::is_enum<Value>::value>::type> {
 };
 
 template <typename Value>
-struct codec<Value, typename std::enable_if<std::is_floating_point<Value>::value>::type> {
-  static_assert(4 == sizeof(Value) || 8 == sizeof(Value), "CBOR supports float and double");
-  static_assert(std::numeric_limits<Value>::is_iec559, "CBOR requires IEEE 754 floats");
+struct codec<Value,
+  typename std::enable_if<std::is_floating_point<Value>::value>::type> {
+  static_assert(4 == sizeof(float) && 8 == sizeof(double),
+    "CBOR mapping requires 32-bit float and 64-bit double");
+  static_assert(4 == sizeof(Value) || 8 == sizeof(Value),
+    "CBOR supports float and double");
+  static_assert(std::numeric_limits<Value>::is_iec559,
+    "CBOR requires IEEE 754 floats");
 
   static bool write(std::string *output, Value value, unsigned) {
     using bits = typename std::conditional<4 == sizeof(Value),
-      std::uint32_t, std::uint64_t>::type;
+      std::uint32_t,
+      std::uint64_t>::type;
     bits raw = 0;
     std::memcpy(&raw, &value, sizeof(Value));
     output->push_back(4 == sizeof(Value) ? '\xfa' : '\xfb');
@@ -261,7 +284,8 @@ struct codec<std::string> {
       return input->fail("expected a complete text string");
     if (!utf8(input->data + input->position, static_cast<std::size_t>(length)))
       return input->fail("invalid UTF-8 text");
-    value->assign(input->data + input->position, static_cast<std::size_t>(length));
+    value->assign(input->data + input->position,
+      static_cast<std::size_t>(length));
     input->position += static_cast<std::size_t>(length);
     return true;
   }
@@ -281,7 +305,8 @@ struct codec<bytes> {
       return false;
     if (2 != major || length > input->size - input->position)
       return input->fail("expected a complete byte string");
-    value->value.assign(input->data + input->position, static_cast<std::size_t>(length));
+    value->value.assign(input->data + input->position,
+      static_cast<std::size_t>(length));
     input->position += static_cast<std::size_t>(length);
     return true;
   }
@@ -289,7 +314,9 @@ struct codec<bytes> {
 
 template <typename Value>
 struct codec<compat::optional<Value>> {
-  static bool write(std::string *output, const compat::optional<Value> &value, unsigned depth) {
+  static bool write(std::string *output,
+    const compat::optional<Value> &value,
+    unsigned depth) {
     if (value)
       return codec<Value>::write(output, *value, depth);
     output->push_back('\xf6');
@@ -312,8 +339,10 @@ struct codec<compat::optional<Value>> {
 
 template <typename Value>
 struct codec<std::vector<Value>> {
-  static bool write(std::string *output, const std::vector<Value> &values, unsigned depth) {
-    if (64 <= depth)
+  static bool write(std::string *output,
+    const std::vector<Value> &values,
+    unsigned depth) {
+    if (nesting_limit <= depth)
       return false;
     head(output, 4, values.size());
     for (const auto &value : values) {
@@ -329,7 +358,7 @@ struct codec<std::vector<Value>> {
       return false;
     if (4 != major || size > input->size - input->position)
       return input->fail("expected a complete array");
-    if (64 <= input->depth)
+    if (nesting_limit <= input->depth)
       return input->fail("CBOR nesting exceeds 64 levels");
     values->clear();
     ++input->depth;
@@ -346,8 +375,10 @@ struct codec<std::vector<Value>> {
 
 template <typename Key, typename Value>
 struct codec<std::map<Key, Value>> {
-  static bool write(std::string *output, const std::map<Key, Value> &values, unsigned depth) {
-    if (64 <= depth)
+  static bool write(std::string *output,
+    const std::map<Key, Value> &values,
+    unsigned depth) {
+    if (nesting_limit <= depth)
       return false;
     head(output, 5, values.size());
     for (const auto &entry : values) {
@@ -364,7 +395,7 @@ struct codec<std::map<Key, Value>> {
       return false;
     if (5 != major || size > (input->size - input->position) / 2)
       return input->fail("expected a complete map");
-    if (64 <= input->depth)
+    if (nesting_limit <= input->depth)
       return input->fail("CBOR nesting exceeds 64 levels");
     values->clear();
     ++input->depth;
@@ -396,13 +427,13 @@ struct write_fields {
 
 template <typename Field>
 typename std::enable_if<Field::has_reference_access(), bool>::type
-read_bound(reader *input, Field field) {
+  read_bound(reader *input, Field field) {
   return codec<typename Field::type>::read(input, &field.ref());
 }
 
 template <typename Field>
 typename std::enable_if<!Field::has_reference_access(), bool>::type
-read_bound(reader *input, Field field) {
+  read_bound(reader *input, Field field) {
   typename Field::type value{};
   if (!codec<typename Field::type>::read(input, &value))
     return false;
@@ -426,14 +457,17 @@ struct read_field {
 };
 
 template <typename Value>
-struct codec<Value, typename std::enable_if<std::is_class<Value>::value
-  && !std::is_same<std::string, Value>::value && !std::is_same<bytes, Value>::value
-  && !omni::traits::is<std::vector, Value>()
-  && !omni::traits::is<std::map, Value>()
-  && !omni::traits::is<compat::optional, Value>()>::type> {
+struct codec<Value,
+  typename std::enable_if<std::is_class<Value>::value
+    && !std::is_same<std::string, Value>::value
+    && !std::is_same<bytes, Value>::value
+    && !omni::traits::is<std::vector, Value>()
+    && !omni::traits::is<std::map, Value>()
+    && !omni::traits::is<compat::optional, Value>()>::type> {
   static bool write(std::string *output, const Value &value, unsigned depth) {
-    static_assert(!omni::meta_for<Value>::is_union(), "CBOR mapping does not support unions");
-    if (64 <= depth)
+    static_assert(!omni::meta_for<Value>::is_union(),
+      "CBOR mapping does not support unions");
+    if (nesting_limit <= depth)
       return false;
     const auto binding = omni::meta_for<Value>::bind(value);
     const auto fields = binding.accessible_data_members()
@@ -444,14 +478,15 @@ struct codec<Value, typename std::enable_if<std::is_class<Value>::value
     return valid;
   }
   static bool read(reader *input, Value *value) {
-    static_assert(!omni::meta_for<Value>::is_union(), "CBOR mapping does not support unions");
+    static_assert(!omni::meta_for<Value>::is_union(),
+      "CBOR mapping does not support unions");
     unsigned major = 0;
     std::uint64_t size = 0;
     if (!input->head(&major, &size))
       return false;
     if (5 != major || size > (input->size - input->position) / 2)
       return input->fail("expected a complete record map");
-    if (64 <= input->depth)
+    if (nesting_limit <= input->depth)
       return input->fail("CBOR nesting exceeds 64 levels");
     const auto binding = omni::meta_for<Value>::bind(*value);
     ++input->depth;
@@ -477,12 +512,14 @@ struct serialize_value {
   const Value *value;
 
   template <typename _M>
-  compat::expected<std::string, std::string> operator()(omni::record_meta_t<_M>) const {
+  compat::expected<std::string, std::string> operator()(
+    omni::record_meta_t<_M>) const {
     std::string output;
     return codec<Value>::write(&output, *value, 0)
       ? compat::expected<std::string, std::string>{std::move(output)}
-      : compat::expected<std::string, std::string>{compat::unexpected<std::string>{
-          "invalid UTF-8 text or CBOR nesting exceeds 64 levels"}};
+      : compat::expected<std::string, std::string>{
+          compat::unexpected<std::string>{
+            "invalid UTF-8 text or CBOR nesting exceeds 64 levels"}};
   }
 };
 
@@ -491,7 +528,8 @@ struct deserialize_value {
   const std::string *bytes;
 
   template <typename _M>
-  compat::expected<Value, std::string> operator()(omni::record_meta_t<_M>) const {
+  compat::expected<Value, std::string> operator()(
+    omni::record_meta_t<_M>) const {
     Value value{};
     reader input{bytes->data(), bytes->size(), 0, 0, {}};
     const bool valid = codec<Value>::read(&input, &value);
@@ -506,9 +544,10 @@ struct deserialize_value {
 
 /**
  * Encode records as maps keyed by field name. Supports arithmetic, enum values,
- * UTF-8 strings, explicit bytes, optional values, nested records, vectors and maps.
- * Proof of concept: definite-length items, no semantic tags or custom mappings.
- * Floating-point output preserves the C++ width; it is not canonical CBOR.
+ * UTF-8 strings, explicit bytes, optional values, nested records, vectors and
+ * maps. Proof of concept: definite-length items, no semantic tags or custom
+ * mappings. Floating-point output preserves the C++ width; it is not canonical
+ * CBOR.
  */
 template <typename Value>
 compat::expected<std::string, std::string> serialize(const Value &value) {
@@ -517,8 +556,9 @@ compat::expected<std::string, std::string> serialize(const Value &value) {
 }
 
 /** Decode one CBOR record, rejecting trailing data and invalid UTF-8. Omitted
- * fields retain Value{} defaults, duplicate keys keep the last value, and unknown
- * record fields are skipped. Containers and nesting are checked before reading.
+ * fields retain Value{} defaults, duplicate keys keep the last value, and
+ * unknown record fields are skipped. Containers and nesting are checked before
+ * reading.
  */
 template <typename Value>
 compat::expected<Value, std::string> deserialize(const std::string &bytes) {
@@ -528,3 +568,12 @@ compat::expected<Value, std::string> deserialize(const std::string &bytes) {
 
 } // namespace cbor
 } // namespace omni
+
+#if defined(OMNI_TOOL_RUN)
+// TU-wide: compatibility wrappers expose value_type/error_type dependencies;
+// the mapper does not use their own record metadata.
+// Ad hoc: int supplies template arguments because requests currently take
+// types. Primary-template matching also skips every other specialization.
+OMNI_SKIP_METADATA(omni::compat::optional<int>,
+  omni::compat::expected<int, int>);
+#endif

@@ -1,6 +1,6 @@
 #include "libcbor_oracle.hpp"
-#include <cbor.h>
 #include <algorithm>
+#include <cbor.h>
 #include <cstdlib>
 #include <vector>
 
@@ -29,8 +29,10 @@ std::string notation(const cbor_item_t *item) {
   if (cbor_isa_negint(item))
     return "-" + std::to_string(cbor_get_int(item) + 1);
   if (cbor_isa_string(item))
-    return "\"" + std::string(reinterpret_cast<const char *>(
-      cbor_string_handle(item)), cbor_string_length(item)) + "\"";
+    return "\""
+      + std::string(reinterpret_cast<const char *>(cbor_string_handle(item)),
+        cbor_string_length(item))
+      + "\"";
   if (cbor_is_bool(item))
     return cbor_get_bool(item) ? "true" : "false";
   if (cbor_is_float(item))
@@ -93,11 +95,13 @@ std::string libcbor_encode_sample() {
 std::string libcbor_describe(const std::string &bytes) {
   cbor_load_result loaded{};
   auto *root = cbor_load(reinterpret_cast<const unsigned char *>(bytes.data()),
-    bytes.size(), &loaded);
+    bytes.size(),
+    &loaded);
   if (!root)
     return "libcbor rejected the document";
   const auto result = loaded.read == bytes.size()
-    ? notation(root) : "libcbor found trailing bytes";
+    ? notation(root)
+    : "libcbor found trailing bytes";
   cbor_decref(&root);
   return result;
 }

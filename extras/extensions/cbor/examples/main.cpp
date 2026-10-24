@@ -1,6 +1,6 @@
-#include <omnirefl/cbor.hpp>
 #include "../model.hpp"
 #include <iostream>
+#include <omnirefl/cbor.hpp>
 
 int main() {
   const auto bytes = omni::cbor::serialize(cbor_models::sample());
@@ -13,5 +13,6 @@ int main() {
     std::cerr << value.error() << '\n';
     return 1;
   }
-  std::cout << "Encoded " << bytes->size() << " bytes: " << value->label << '\n';
+  std::cout << "Encoded " << bytes->size() << " bytes: " << value->label
+            << '\n';
 }
