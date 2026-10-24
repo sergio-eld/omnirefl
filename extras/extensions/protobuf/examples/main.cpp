@@ -1,6 +1,6 @@
-#include <omnirefl/protobuf.hpp>
 #include "../model.hpp"
 #include <iostream>
+#include <omnirefl/protobuf.hpp>
 
 int main() {
   // The same public record defines the wire mapping and its proto3 schema.
@@ -15,5 +15,6 @@ int main() {
     std::cerr << value.error() << '\n';
     return 1;
   }
-  std::cout << "Encoded " << bytes->size() << " bytes: " << value->title << '\n';
+  std::cout << "Encoded " << bytes->size() << " bytes: " << value->title
+            << '\n';
 }

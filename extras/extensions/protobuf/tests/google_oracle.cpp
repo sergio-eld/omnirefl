@@ -1,9 +1,10 @@
-#include "model.pb.h"
 #include "google_oracle.hpp"
+#include "model.pb.h"
 
 std::string google_encode_sample() {
   wire_models__packet message;
   message.set_id(-7);
+  message.set_level(wire_models__severity_high);
   message.set_total(9007199254740993ULL);
   message.set_active(true);
   message.set_ratio(1.25f);
@@ -22,17 +23,23 @@ std::string google_encode_sample() {
   return message.SerializeAsString();
 }
 
-bool google_accepts_sample(const std::string &bytes) {
+omni::compat::expected<wire_models::packet, std::string> google_decode(
+  const std::string &bytes) {
   wire_models__packet message;
   if (!message.ParseFromString(bytes))
-    return false;
-  return -7 == message.id() && 9007199254740993ULL == message.total()
-    && message.active() && 1.25f == message.ratio() && -2.5 == message.measurement()
-    && "field sample" == message.title() && wire_models__status_ready == message.state()
-    && "Oslo" == message.nested().city() && 4 == message.nested().count()
-    && 3 == message.samples_size() && 1 == message.samples(0)
-    && -2 == message.samples(1) && 300 == message.samples(2)
-    && 2 == message.labels_size() && "first" == message.labels(0)
-    && "second" == message.labels(1) && 2 == message.scores_size()
-    && 7 == message.scores().at("alpha") && -1 == message.scores().at("beta");
+    return omni::compat::unexpected<std::string>{"Google rejected the message"};
+  return wire_models::packet{
+    message.id(),
+    message.total(),
+    message.active(),
+    message.ratio(),
+    message.measurement(),
+    message.title(),
+    static_cast<wire_models::status>(message.state()),
+    {message.nested().city(), message.nested().count()},
+    {message.samples().begin(), message.samples().end()},
+    {message.labels().begin(), message.labels().end()},
+    {message.scores().begin(), message.scores().end()},
+    static_cast<wire_models::severity>(message.level()),
+  };
 }

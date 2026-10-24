@@ -1,6 +1,6 @@
-#include <omnirefl/protobuf.hpp>
 #include "../model.hpp"
 #include <fstream>
+#include <omnirefl/protobuf.hpp>
 
 int main(int argc, char **argv) {
   if (2 != argc)
