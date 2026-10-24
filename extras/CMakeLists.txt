@@ -47,6 +47,13 @@ if(BUILD_EXAMPLES)
         endif()
     endif()
 
+    if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
+        add_subdirectory(extensions/cbor/examples
+            "${CMAKE_BINARY_DIR}/extensions/cbor/examples")
+    else()
+        message(STATUS "omnirefl: skipping cbor.example: extensions disabled")
+    endif()
+
     omnirefl_check_cxx20_language(_examples_has_guide_features)
 
     if(DEFINED BUILD_EXTENSIONS AND NOT BUILD_EXTENSIONS)
