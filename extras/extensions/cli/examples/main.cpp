@@ -1,7 +1,7 @@
 // Standalone CLI: names, enum choices and help come from this record.
-#include <omnirefl/cli.hpp>
 #include <iostream>
 #include <map>
+#include <omnirefl/cli.hpp>
 #include <string>
 #include <vector>
 
@@ -21,7 +21,7 @@ struct arguments {
   /// Named integer settings, repeated as --define KEY=VALUE.
   std::map<std::string, int> define;
 };
-}
+} // namespace file_cli
 
 int main(int argc, char **argv) {
   // Help is a successful action; parse errors remain expected's error channel.

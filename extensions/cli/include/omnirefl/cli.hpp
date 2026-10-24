@@ -3,9 +3,9 @@
 
 #pragma once
 
-#include <omnirefl/reflected_scope.hpp>
-#include <omnirefl/functional.hpp>
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/functional.hpp>
+#include <omnirefl/reflected_scope.hpp>
 
 #include <algorithm>
 #include <cerrno>
@@ -14,7 +14,6 @@
 #include <functional>
 #include <limits>
 #include <map>
-#include <sstream>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -36,35 +35,38 @@ struct scalar {
 };
 
 template <typename Value>
-struct scalar<Value, typename std::enable_if<
-  std::is_integral<Value>::value && !std::is_same<bool, Value>::value>::type> {
+struct scalar<Value,
+  typename std::enable_if<std::is_integral<Value>::value
+    && !std::is_same<bool, Value>::value>::type> {
   static compat::expected<Value, std::string> read(const std::string &text) {
     if (text.empty())
       return compat::unexpected<std::string>{"expected an integer"};
     if (std::string::npos != text.find_first_not_of("+-0123456789")
       || (1 < text.size() && std::string::npos != text.find_first_of("+-", 1)))
-      return compat::unexpected<std::string>{"invalid or out-of-range integer: "
-        + text};
+      return compat::unexpected<std::string>{
+        "invalid or out-of-range integer: " + text};
     // strto* uses errno for overflow; do not leak that change to the caller.
     const int saved = errno;
     errno = 0;
     char *end = nullptr;
     const bool negative = '-' == text.front();
-    const auto value = std::strtoull(text.c_str() + (negative ? 1 : 0), &end, 10);
+    const auto value =
+      std::strtoull(text.c_str() + (negative ? 1 : 0), &end, 10);
     const bool overflow = ERANGE == errno;
     errno = saved;
-    const auto positive_limit = static_cast<unsigned long long>(
-      (std::numeric_limits<Value>::max)());
+    const auto positive_limit =
+      static_cast<unsigned long long>((std::numeric_limits<Value>::max)());
     const auto limit = negative && std::is_signed<Value>::value
-      ? positive_limit + 1 : positive_limit;
+      ? positive_limit + 1
+      : positive_limit;
     if (overflow || end != text.data() + text.size()
       || end == text.data() + (negative ? 1 : 0) || value > limit
       || (negative && !std::is_signed<Value>::value))
-      return compat::unexpected<std::string>{"invalid or out-of-range integer: "
-        + text};
+      return compat::unexpected<std::string>{
+        "invalid or out-of-range integer: " + text};
     return negative
-      ? static_cast<Value>(-static_cast<Value>(value - (value ? 1 : 0))
-          - (value ? 1 : 0))
+      ? static_cast<Value>(
+          -static_cast<Value>(value - (value ? 1 : 0)) - (value ? 1 : 0))
       : static_cast<Value>(value);
   }
 };
@@ -80,11 +82,10 @@ struct scalar<Value,
     const bool overflow = ERANGE == errno;
     errno = saved;
     if (text.empty() || end != text.data() + text.size() || overflow
-      || !std::isfinite(value)
-      || value > (std::numeric_limits<Value>::max)()
+      || !std::isfinite(value) || value > (std::numeric_limits<Value>::max)()
       || value < -(std::numeric_limits<Value>::max)())
-      return compat::unexpected<std::string>{"invalid or out-of-range number: "
-        + text};
+      return compat::unexpected<std::string>{
+        "invalid or out-of-range number: " + text};
     return static_cast<Value>(value);
   }
 };
@@ -112,7 +113,8 @@ struct scalar<Value,
   typename std::enable_if<std::is_enum<Value>::value>::type> {
   static compat::expected<Value, std::string> read(const std::string &text) {
     const auto names = omni::meta_for<Value>::enumerators();
-    const auto found = std::find_if(names.begin(), names.end(),
+    const auto found = std::find_if(names.begin(),
+      names.end(),
       [&text](const typename decltype(names)::value_type &entry) {
         return text == entry.second;
       });
@@ -126,9 +128,8 @@ template <typename Value>
 struct scalar<compat::optional<Value>> {
   static compat::expected<compat::optional<Value>, std::string> read(
     const std::string &text) {
-    return scalar<Value>::read(text).transform([](Value value) {
-      return compat::make_optional(std::move(value));
-    });
+    return scalar<Value>::read(text).transform(
+      [](Value value) { return compat::make_optional(std::move(value)); });
   }
 };
 
@@ -141,21 +142,27 @@ struct option {
   bool required;
   bool seen;
   char short_name;
-  std::function<compat::expected<void, std::string>(const std::string &)> assign;
+  std::function<compat::expected<void, std::string>(const std::string &)>
+    assign;
 };
 
 template <typename Field>
-typename std::enable_if<
-  !omni::traits::is<std::vector, typename Field::type>()
+typename std::enable_if<!omni::traits::is<std::vector, typename Field::type>()
     && !omni::traits::is<std::map, typename Field::type>(),
   compat::expected<void, std::string>>::type
-assign(Field field, const std::string &text) {
+  assign(Field field, const std::string &text) {
   return scalar<typename Field::type>::read(text).and_then(
     [field](typename Field::type value) mutable
       -> compat::expected<void, std::string> {
-      field.set_value(std::move(value));
-      if (!Field::has_reference_access() && field.value() != value)
-        return compat::unexpected<std::string>{"value does not fit the field"};
+      if (Field::has_reference_access()) {
+        field.set_value(std::move(value));
+      } else {
+        // Packed scalars and bitfields need a round-trip truncation check.
+        field.set_value(value);
+        if (field.value() != value)
+          return compat::unexpected<std::string>{
+            "value does not fit the field"};
+      }
       return {};
     });
 }
@@ -163,7 +170,7 @@ assign(Field field, const std::string &text) {
 template <typename Field>
 typename std::enable_if<omni::traits::is<std::vector, typename Field::type>(),
   compat::expected<void, std::string>>::type
-assign(Field field, const std::string &text) {
+  assign(Field field, const std::string &text) {
   return scalar<typename Field::type::value_type>::read(text).transform(
     [field](typename Field::type::value_type value) {
       field.ref().push_back(std::move(value));
@@ -173,14 +180,16 @@ assign(Field field, const std::string &text) {
 template <typename Field>
 typename std::enable_if<omni::traits::is<std::map, typename Field::type>(),
   compat::expected<void, std::string>>::type
-assign(Field field, const std::string &text) {
+  assign(Field field, const std::string &text) {
   const auto split = text.find('=');
   if (std::string::npos == split)
     return compat::unexpected<std::string>{"expected KEY=VALUE: " + text};
-  auto key = scalar<typename Field::type::key_type>::read(text.substr(0, split));
+  auto key =
+    scalar<typename Field::type::key_type>::read(text.substr(0, split));
   if (!key)
     return compat::unexpected<std::string>{key.error()};
-  auto value = scalar<typename Field::type::mapped_type>::read(text.substr(split + 1));
+  auto value =
+    scalar<typename Field::type::mapped_type>::read(text.substr(split + 1));
   if (!value)
     return compat::unexpected<std::string>{value.error()};
   field.ref()[std::move(*key)] = std::move(*value);
@@ -200,34 +209,43 @@ struct collect_options {
     constexpr bool flag = std::is_same<bool, value>::value;
     constexpr bool sequence = omni::traits::is<std::vector, value>();
     constexpr bool mapping = omni::traits::is<std::map, value>();
-    options->push_back({name, field.documentation(), flag, sequence || mapping,
-      sequence || (!flag && !mapping
-        && !std::is_enum<value>::value
-        && !omni::traits::is<compat::optional, value>()
-        && !Field::has_default_value_access()),
-      !flag && !sequence && !mapping
-        && !std::is_enum<value>::value
+    options->push_back({name,
+      field.documentation(),
+      flag,
+      sequence || mapping,
+      sequence
+        || (!flag && !mapping && !std::is_enum<value>::value
+          && !omni::traits::is<compat::optional, value>()
+          && !Field::has_default_value_access()),
+      !flag && !sequence && !mapping && !std::is_enum<value>::value
         && !omni::traits::is<compat::optional, value>()
         && !Field::has_default_value_access(),
-      false, '\0',
+      false,
+      '\0',
       [field](const std::string &text) { return assign(field, text); }});
   }
 };
 
-inline compat::expected<void, std::string> prepare(std::vector<option> *options) {
+inline compat::expected<void, std::string> prepare(
+  std::vector<option> *options) {
   for (auto &entry : *options) {
-    if (entry.name.empty() || "help" == entry.name)
+    if (entry.name.empty() || '-' == entry.name.front())
+      return compat::unexpected<std::string>{
+        "invalid CLI field name: " + entry.name};
+    if ("help" == entry.name)
       return compat::unexpected<std::string>{"reserved CLI field name: help"};
     const char candidate = entry.name.front();
-    const auto count = std::count_if(options->begin(), options->end(),
+    const auto count = std::count_if(options->begin(),
+      options->end(),
       [candidate](const option &o) { return candidate == o.name.front(); });
     if (1 == count && 'h' != candidate)
       entry.short_name = candidate;
     // Only a trailing vector consumes a variadic positional tail.
     if (entry.positional && entry.repeated
-      && options->data() + options->size() != std::find_if(
-        &entry + 1, options->data() + options->size(),
-        [](const option &o) { return o.positional; }))
+      && options->data() + options->size()
+        != std::find_if(&entry + 1,
+          options->data() + options->size(),
+          [](const option &o) { return o.positional; }))
       entry.positional = false;
   }
   return {};
@@ -249,8 +267,8 @@ inline std::string help(const std::vector<option> &options) {
   return text;
 }
 
-inline compat::expected<void, std::string> parse(
-  std::vector<option> *options, int argc, const char *const *argv) {
+inline compat::expected<void, std::string>
+  parse(std::vector<option> *options, int argc, const char *const *argv) {
   if (argc < 0 || (argc && !argv))
     return compat::unexpected<std::string>{"invalid argc/argv"};
   bool named = true;
@@ -267,13 +285,15 @@ inline compat::expected<void, std::string> parse(
     if (named && token.size() > 2 && 0 == token.compare(0, 2, "--")) {
       const auto split = token.find('=');
       std::string name = token.substr(2, split - 2);
-      auto entry = std::find_if(options->begin(), options->end(),
+      auto entry = std::find_if(options->begin(),
+        options->end(),
         [&name](const option &o) { return name == o.name; });
-      const bool negated = options->end() == entry
-        && 0 == name.compare(0, 3, "no-");
+      const bool negated =
+        options->end() == entry && 0 == name.compare(0, 3, "no-");
       if (negated) {
         name.erase(0, 3);
-        entry = std::find_if(options->begin(), options->end(),
+        entry = std::find_if(options->begin(),
+          options->end(),
           [&name](const option &o) { return name == o.name; });
       }
       if (options->end() == entry || (negated && !entry->flag))
@@ -290,7 +310,8 @@ inline compat::expected<void, std::string> parse(
       }
       const auto result = entry->assign(value);
       if (!result)
-        return compat::unexpected<std::string>{"--" + name + ": " + result.error()};
+        return compat::unexpected<std::string>{
+          "--" + name + ": " + result.error()};
       entry->seen = true;
     } else if (named && token.size() > 1 && '-' == token.front()
       && (token[1] < '0' || token[1] > '9') && '.' != token[1]) {
@@ -298,44 +319,50 @@ inline compat::expected<void, std::string> parse(
         const char alias = token[offset];
         if ('h' == alias)
           return compat::unexpected<std::string>{help(*options)};
-        const auto entry = std::find_if(options->begin(), options->end(),
+        const auto entry = std::find_if(options->begin(),
+          options->end(),
           [alias](const option &o) { return alias == o.short_name; });
         if (options->end() == entry)
-          return compat::unexpected<std::string>{"unknown short option: -"
-            + std::string(1, alias)};
+          return compat::unexpected<std::string>{
+            "unknown short option: -" + std::string(1, alias)};
         std::string value = "true";
         if (!entry->flag) {
           value = token.substr(offset + 1);
           if (value.empty()) {
             if (++index >= argc || !argv[index])
-              return compat::unexpected<std::string>{"missing value for --"
-                + entry->name};
+              return compat::unexpected<std::string>{
+                "missing value for --" + entry->name};
             value = argv[index];
           }
           offset = token.size();
         }
         const auto result = entry->assign(value);
         if (!result)
-          return compat::unexpected<std::string>{"--" + entry->name + ": "
-            + result.error()};
+          return compat::unexpected<std::string>{
+            "--" + entry->name + ": " + result.error()};
         entry->seen = true;
       }
     } else {
-      const auto entry = std::find_if(options->begin(), options->end(),
-        [](const option &o) { return o.positional && (!o.seen || o.repeated); });
+      const auto entry =
+        std::find_if(options->begin(), options->end(), [](const option &o) {
+          return o.positional && (!o.seen || o.repeated);
+        });
       if (options->end() == entry)
-        return compat::unexpected<std::string>{"unexpected positional: " + token};
+        return compat::unexpected<std::string>{
+          "unexpected positional: " + token};
       const auto result = entry->assign(token);
       if (!result)
-        return compat::unexpected<std::string>{entry->name + ": " + result.error()};
+        return compat::unexpected<std::string>{
+          entry->name + ": " + result.error()};
       entry->seen = true;
     }
   }
-  const auto missing = std::find_if(options->begin(), options->end(),
+  const auto missing = std::find_if(options->begin(),
+    options->end(),
     [](const option &o) { return o.required && !o.seen; });
   if (options->end() != missing)
-    return compat::unexpected<std::string>{"missing required argument: --"
-      + missing->name};
+    return compat::unexpected<std::string>{
+      "missing required argument: --" + missing->name};
   return {};
 }
 
@@ -345,7 +372,8 @@ struct record_parser {
   const char *const *argv;
 
   template <typename _M>
-  compat::expected<Record, std::string> operator()(omni::record_meta_t<_M> meta) const {
+  compat::expected<Record, std::string> operator()(
+    omni::record_meta_t<_M> meta) const {
     static_assert(!meta.is_union(), "CLI mapping does not support unions");
     Record record{};
     std::vector<option> options;
@@ -381,21 +409,24 @@ struct help_renderer {
 } // namespace detail
 
 /**
- * Map Unix-style arguments into a default-constructible record without exceptions.
- * Fields supply --names (underscores become hyphens), documentation and types.
- * Unique first letters also work as short options; -h/--help are reserved.
- * Required scalars also accept declaration-order positional values; a trailing
- * vector collects the positional tail. Vectors append and maps accept repeated KEY=VALUE.
- * Enums retain their initialized value when omitted.
- * Boolean flags accept --flag, --no-flag or --flag=false. Later scalar/map values
- * replace earlier ones. Missing fields with reflected defaults remain initialized.
+ * Map Unix-style arguments into a default-constructible record without
+ * exceptions. Fields supply --names (underscores become hyphens), documentation
+ * and types. Unique first letters also work as short options; -h/--help are
+ * reserved. Required scalars also accept declaration-order positional values; a
+ * trailing vector collects the positional tail. Vectors append and maps accept
+ * repeated KEY=VALUE. Enums retain their initialized value when omitted.
+ * Boolean flags accept --flag, --no-flag or --flag=false. Later scalar/map
+ * values replace earlier ones. Missing fields with reflected defaults remain
+ * initialized.
  *
- * Proof of concept: flat records, arithmetic/string/enum/optional fields, vectors
- * of scalars and maps of scalars. Nested records and custom converters are TBD.
- * For a successful help exit, handle -h/--help with render_help before parsing.
+ * Proof of concept: flat records, arithmetic/string/enum/optional fields,
+ * vectors of scalars and maps of scalars. Nested records and custom converters
+ * are TBD. For a successful help exit, handle -h/--help with render_help before
+ * parsing.
  */
 template <typename Record>
-compat::expected<Record, std::string> parse_cli(int argc, const char *const *argv) {
+compat::expected<Record, std::string> parse_cli(int argc,
+  const char *const *argv) {
   static_assert(std::is_default_constructible<Record>::value,
     "CLI records must be default constructible");
   return omni::reflected_call(detail::record_parser<Record>{argc, argv},

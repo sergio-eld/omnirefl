@@ -1,6 +1,6 @@
-#include <omnirefl/cli.hpp>
 #include <gtest/gtest.h>
 #include <limits>
+#include <omnirefl/cli.hpp>
 #include <string>
 #include <vector>
 
@@ -23,24 +23,43 @@ struct arguments {
   /// Named integer settings.
   std::map<std::string, int> define;
 };
-struct signed_number { int value; };
-struct optional_number { omni::compat::optional<int> limit; };
-struct bits { unsigned level : 2; };
-struct real_number { double value; };
-struct negative_name { bool no_cache = false; };
+struct signed_number {
+  int value;
+};
+struct optional_number {
+  omni::compat::optional<int> limit;
+};
+struct bits {
+  unsigned level : 2;
+};
+struct real_number {
+  double value;
+};
+struct negative_name {
+  bool no_cache = false;
+};
+struct invalid_name {
+  int _value;
+};
+struct reserved_name {
+  bool help;
+};
 struct ambiguous {
   int limit = 1;
   int load = 2;
 };
-}
+} // namespace cli_models
 
 template <typename Record>
 omni::compat::expected<Record, std::string> parse(
   const std::vector<std::string> &args) {
   std::vector<const char *> argv;
-  std::transform(args.begin(), args.end(), std::back_inserter(argv),
+  std::transform(args.begin(),
+    args.end(),
+    std::back_inserter(argv),
     [](const std::string &arg) { return arg.c_str(); });
-  return omni::cli::parse_cli<Record>(static_cast<int>(argv.size()), argv.data());
+  return omni::cli::parse_cli<Record>(static_cast<int>(argv.size()),
+    argv.data());
 }
 
 TEST(cli_mapping, maps_named_values_flags_and_enum_names) {
@@ -56,11 +75,13 @@ TEST(cli_mapping, maps_named_values_flags_and_enum_names) {
 }
 
 TEST(cli_mapping, preserves_defaults_and_collects_a_positional_tail) {
-  const auto result = parse<cli_models::arguments>({"tool", "first", "second", "third"});
+  const auto result =
+    parse<cli_models::arguments>({"tool", "first", "second", "third"});
   EXPECT_TRUE(result) << (result ? "" : result.error());
   if (result) {
     EXPECT_EQ("first", result->input);
     EXPECT_EQ(1U, result->jobs);
+    EXPECT_EQ(cli_models::action::inspect, result->operation);
     EXPECT_FALSE(result->verbose);
     EXPECT_EQ((std::vector<std::string>{"second", "third"}), result->paths);
   }
@@ -77,13 +98,23 @@ TEST(cli_mapping, accepts_grouped_short_flags_and_attached_values) {
 }
 
 TEST(cli_mapping, appends_vectors_and_replaces_repeated_map_keys) {
-  const auto result = parse<cli_models::arguments>({"tool", "input",
-    "--paths", "one", "-p", "two", "--define", "x=2", "--define", "x=3",
-    "--define", "y=-4"});
+  const auto result = parse<cli_models::arguments>({"tool",
+    "input",
+    "--paths",
+    "one",
+    "-p",
+    "two",
+    "--define",
+    "x=2",
+    "--define",
+    "x=3",
+    "--define",
+    "y=-4"});
   EXPECT_TRUE(result) << (result ? "" : result.error());
   if (result) {
     EXPECT_EQ((std::vector<std::string>{"one", "two"}), result->paths);
-    EXPECT_EQ((std::map<std::string, int>{{"x", 3}, {"y", -4}}), result->define);
+    EXPECT_EQ((std::map<std::string, int>{{"x", 3}, {"y", -4}}),
+      result->define);
   }
 }
 
@@ -112,7 +143,8 @@ TEST(cli_mapping, accepts_negative_positionals_and_signed_limits) {
 
 TEST(cli_mapping, maps_optional_values_without_making_them_required) {
   const auto empty = parse<cli_models::optional_number>({"tool"});
-  const auto present = parse<cli_models::optional_number>({"tool", "--limit=7"});
+  const auto present =
+    parse<cli_models::optional_number>({"tool", "--limit=7"});
   EXPECT_TRUE(empty);
   EXPECT_TRUE(present);
   if (empty && present) {
@@ -142,14 +174,18 @@ TEST(cli_mapping, help_uses_declaration_documentation) {
 TEST(cli_mapping, rejects_bitfield_truncation) {
   const auto valid = parse<cli_models::bits>({"tool", "3"});
   const auto invalid = parse<cli_models::bits>({"tool", "4"});
-  ASSERT_TRUE(valid);
+  EXPECT_TRUE(valid);
+  if (!valid)
+    return;
   EXPECT_EQ(3U, valid->level);
   EXPECT_FALSE(invalid);
 }
 
 TEST(cli_mapping, validates_floating_values) {
   const auto valid = parse<cli_models::real_number>({"tool", "-2.5"});
-  ASSERT_TRUE(valid);
+  EXPECT_TRUE(valid);
+  if (!valid)
+    return;
   EXPECT_DOUBLE_EQ(-2.5, valid->value);
   EXPECT_FALSE(parse<cli_models::real_number>({"tool", "nan"}));
   EXPECT_FALSE(parse<cli_models::real_number>({"tool", "1e9999"}));
@@ -158,7 +194,9 @@ TEST(cli_mapping, validates_floating_values) {
 
 TEST(cli_mapping, prefers_a_literal_no_prefix_field) {
   const auto result = parse<cli_models::negative_name>({"tool", "--no-cache"});
-  ASSERT_TRUE(result);
+  EXPECT_TRUE(result);
+  if (!result)
+    return;
   EXPECT_TRUE(result->no_cache);
 }
 
@@ -166,6 +204,11 @@ TEST(cli_mapping, rejects_invalid_argv) {
   EXPECT_FALSE(omni::cli::parse_cli<cli_models::signed_number>(1, nullptr));
   const char *args[] = {"tool", nullptr};
   EXPECT_FALSE(omni::cli::parse_cli<cli_models::signed_number>(2, args));
+}
+
+TEST(cli_mapping, rejects_names_that_conflict_with_unix_option_syntax) {
+  EXPECT_FALSE(parse<cli_models::invalid_name>({"tool", "--value=1"}));
+  EXPECT_FALSE(parse<cli_models::reserved_name>({"tool", "--help"}));
 }
 
 struct invalid_cli {
@@ -181,17 +224,19 @@ TEST_P(cli_rejections, reports_invalid_input_without_a_partial_record) {
       << result.error();
   }
 }
-INSTANTIATE_TEST_SUITE_P(unix_arguments, cli_rejections, testing::Values(
-  invalid_cli{{"tool"}, "missing required argument: --input"},
-  invalid_cli{{"tool", "input", "--unknown"}, "unknown option"},
-  invalid_cli{{"tool", "input", "--jobs"}, "missing value"},
-  invalid_cli{{"tool", "input", "--jobs=-1"}, "out-of-range integer"},
-  invalid_cli{{"tool", "input", "--jobs=429496729600"}, "out-of-range integer"},
-  invalid_cli{{"tool", "input", "--jobs=3oops"}, "out-of-range integer"},
-  invalid_cli{{"tool", "input", "--jobs="}, "expected an integer"},
-  invalid_cli{{"tool", "input", "--operation=unknown"}, "unknown enum value"},
-  invalid_cli{{"tool", "input", "--define=bad"}, "KEY=VALUE"},
-  invalid_cli{{"tool", "input", "--verbose=perhaps"}, "true or false"},
-  invalid_cli{{"tool", "input", "--no-jobs"}, "unknown option"}));
+INSTANTIATE_TEST_SUITE_P(unix_arguments,
+  cli_rejections,
+  testing::Values(invalid_cli{{"tool"}, "missing required argument: --input"},
+    invalid_cli{{"tool", "input", "--unknown"}, "unknown option"},
+    invalid_cli{{"tool", "input", "--jobs"}, "missing value"},
+    invalid_cli{{"tool", "input", "--jobs=-1"}, "out-of-range integer"},
+    invalid_cli{{"tool", "input", "--jobs=429496729600"},
+      "out-of-range integer"},
+    invalid_cli{{"tool", "input", "--jobs=3oops"}, "out-of-range integer"},
+    invalid_cli{{"tool", "input", "--jobs="}, "expected an integer"},
+    invalid_cli{{"tool", "input", "--operation=unknown"}, "unknown enum value"},
+    invalid_cli{{"tool", "input", "--define=bad"}, "KEY=VALUE"},
+    invalid_cli{{"tool", "input", "--verbose=perhaps"}, "true or false"},
+    invalid_cli{{"tool", "input", "--no-jobs"}, "unknown option"}));
 
 } // namespace
