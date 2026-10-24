@@ -47,6 +47,13 @@ if(BUILD_EXAMPLES)
         endif()
     endif()
 
+    if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
+        add_subdirectory(extensions/protobuf/examples
+            "${CMAKE_BINARY_DIR}/extensions/protobuf/examples")
+    else()
+        message(STATUS "omnirefl: skipping protobuf.example: extensions disabled")
+    endif()
+
     omnirefl_check_cxx20_language(_examples_has_guide_features)
     if(_examples_has_guide_features)
         omnirefl_check_cxx20_concepts(_examples_has_guide_concepts)

@@ -38,6 +38,8 @@ if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
     if(NOT TARGET omni::serialization)
         find_package(omnirefl CONFIG REQUIRED COMPONENTS serialization)
     endif()
+    add_subdirectory("${omnirefl_PROJECTS_DIR}/extensions/protobuf/tests"
+        extensions/protobuf)
     add_subdirectory("${omnirefl_PROJECTS_DIR}/extensions/serialization/tests"
         extensions/serialization)
 endif()
