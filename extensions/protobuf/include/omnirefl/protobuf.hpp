@@ -7,6 +7,7 @@
 #include <omnirefl/reflected_scope.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -15,6 +16,7 @@
 #include <set>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace omni {
@@ -121,6 +123,7 @@ struct codec<Value,
     if (!input->varint(&raw))
       return false;
     // Protobuf int32/int64 use two's-complement varints, not zig-zag encoding.
+    // TODO: Validate C++ integer fields narrower than their declared wire type.
     *value = static_cast<Value>(raw);
     return true;
   }
@@ -347,7 +350,8 @@ struct codec<Value,
     && !omni::traits::is<compat::optional, Value>()>::type> {
   static constexpr unsigned wire = 2;
 
-  static bool message(std::string *bytes, const Value &value, unsigned depth) {
+  static bool
+    write_message(std::string *bytes, const Value &value, unsigned depth) {
     static_assert(!omni::meta_for<Value>::is_union(),
       "Protobuf mapping does not support unions");
     if (nesting_limit <= depth)
@@ -366,11 +370,11 @@ struct codec<Value,
     const Value &value,
     unsigned depth) {
     std::string nested;
-    return message(&nested, value, depth)
+    return write_message(&nested, value, depth)
       && codec<std::string>::write(bytes, number, nested, depth);
   }
 
-  static bool message(reader *input, Value *value) {
+  static bool read_message(reader *input, Value *value) {
     static_assert(!omni::meta_for<Value>::is_union(),
       "Protobuf mapping does not support unions");
     while (input->position < input->size) {
@@ -403,7 +407,7 @@ struct codec<Value,
       return input->fail("message has an incompatible wire type");
     if (!input->block(&nested))
       return false;
-    return message(&nested, value) || input->fail(std::move(nested.error));
+    return read_message(&nested, value) || input->fail(std::move(nested.error));
   }
 };
 
@@ -569,7 +573,7 @@ struct serialize_record {
   compat::expected<std::string, std::string> operator()(
     omni::record_meta_t<_M>) const {
     std::string bytes;
-    return codec<Record>::message(&bytes, *value, 0)
+    return codec<Record>::write_message(&bytes, *value, 0)
       ? compat::expected<std::string, std::string>{std::move(bytes)}
       : compat::expected<std::string, std::string>{
           compat::unexpected<std::string>{"message nesting exceeds 64 levels"}};
@@ -585,7 +589,7 @@ struct deserialize_record {
     omni::record_meta_t<_M>) const {
     Record value{};
     reader input{bytes->data(), bytes->size(), 0, 0, {}};
-    return codec<Record>::message(&input, &value)
+    return codec<Record>::read_message(&input, &value)
       ? compat::expected<Record, std::string>{std::move(value)}
       : compat::expected<Record, std::string>{
           compat::unexpected<std::string>{std::move(input.error)}};
@@ -636,3 +640,12 @@ std::string render_proto() {
 
 } // namespace protobuf
 } // namespace omni
+
+#if defined(OMNI_TOOL_RUN)
+// TU-wide: compatibility wrappers expose value_type/error_type dependencies;
+// the mapper does not use their own record metadata.
+// Ad hoc: int supplies template arguments because requests currently take
+// types. Primary-template matching also skips every other specialization.
+OMNI_SKIP_METADATA(omni::compat::optional<int>,
+  omni::compat::expected<int, int>);
+#endif

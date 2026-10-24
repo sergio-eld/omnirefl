@@ -26,7 +26,8 @@ are limited to 64 levels. Omitted fields retain the defaults of `Record{}`.
 This is not a complete protobuf implementation. Groups, extensions, oneofs,
 custom field numbering, zig-zag `sint` types, and a bytes/string distinction are
 not implemented. Strings must contain valid UTF-8; validating that constraint is
-still TODO. Schema generation currently assumes ordinary non-template records,
+still TODO, as is range validation for C++ integer fields narrower than their
+protobuf type. Schema generation currently assumes ordinary non-template records,
 valid protobuf field names, and enum values representable as protobuf int32.
 
 [Tests](tests/test.cpp) include published wire bytes and malformed input. When

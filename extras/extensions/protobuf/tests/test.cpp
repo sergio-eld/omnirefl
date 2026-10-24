@@ -1,6 +1,10 @@
 #include "../model.hpp"
+#include <cstdint>
 #include <gtest/gtest.h>
+#include <map>
 #include <omnirefl/protobuf.hpp>
+#include <string>
+#include <vector>
 #if defined(OMNI_PROTOBUF_ORACLE)
 #  include "google_oracle.hpp"
 #endif
