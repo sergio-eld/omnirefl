@@ -70,9 +70,9 @@ struct reader {
   unsigned depth;
   std::string error;
 
-  bool fail(const char *message) {
+  bool fail(std::string message) {
     if (error.empty())
-      error = message;
+      error = std::move(message);
     return false;
   }
 

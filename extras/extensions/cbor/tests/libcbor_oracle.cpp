@@ -90,14 +90,14 @@ std::string libcbor_encode_sample() {
   return result;
 }
 
-bool libcbor_accepts_sample(const std::string &bytes) {
+std::string libcbor_describe(const std::string &bytes) {
   cbor_load_result loaded{};
   auto *root = cbor_load(reinterpret_cast<const unsigned char *>(bytes.data()),
     bytes.size(), &loaded);
   if (!root)
-    return false;
-  const bool valid = loaded.read == bytes.size() && notation(root)
-    == R"({"active":true,"counts":{"x":2,"y":-3},"id":-7,"label":"CBOR sample","origin":{"column":-2,"row":4},"reading":1.500000,"samples":[1,-2,300],"state":3})";
+    return "libcbor rejected the document";
+  const auto result = loaded.read == bytes.size()
+    ? notation(root) : "libcbor found trailing bytes";
   cbor_decref(&root);
-  return valid;
+  return result;
 }
