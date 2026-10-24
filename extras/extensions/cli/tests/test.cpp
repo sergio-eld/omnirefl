@@ -1,5 +1,8 @@
+#include <algorithm>
 #include <gtest/gtest.h>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <omnirefl/cli.hpp>
 #include <string>
 #include <vector>

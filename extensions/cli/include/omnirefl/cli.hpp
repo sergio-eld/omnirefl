@@ -442,3 +442,12 @@ std::string render_help() {
 
 } // namespace cli
 } // namespace omni
+
+#if defined(OMNI_TOOL_RUN)
+// TU-wide: compatibility wrappers expose value_type/error_type dependencies;
+// the mapper does not use their own record metadata.
+// Ad hoc: int supplies template arguments because requests currently take
+// types. Primary-template matching also skips every other specialization.
+OMNI_SKIP_METADATA(omni::compat::optional<int>,
+  omni::compat::expected<int, int>);
+#endif
