@@ -8,6 +8,7 @@ if(PkgConfig_FOUND)
     pkg_check_modules(_google_protobuf QUIET IMPORTED_TARGET protobuf)
 endif()
 if(_protoc AND TARGET PkgConfig::_google_protobuf
+        AND NOT CMAKE_CROSSCOMPILING
         AND CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)
     add_executable(protobuf_schema schema.cpp)
     set_target_properties(protobuf_schema PROPERTIES
@@ -35,7 +36,7 @@ if(_protoc AND TARGET PkgConfig::_google_protobuf
     target_link_libraries(protobuf_google_oracle PRIVATE
         omni::protobuf PkgConfig::_google_protobuf)
 else()
-    message(WARNING "omnirefl: protobuf interoperability tests need protoc and the Google protobuf development package")
+    message(WARNING "omnirefl: protobuf interoperability tests need a native build, protoc and the Google protobuf development package")
 endif()
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_target "cpp_${_standard}.extensions.protobuf")
