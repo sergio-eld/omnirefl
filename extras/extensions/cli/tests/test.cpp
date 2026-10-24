@@ -1,0 +1,197 @@
+#include <omnirefl/cli.hpp>
+#include <gtest/gtest.h>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace {
+namespace cli_models {
+enum class action { inspect, copy };
+struct arguments {
+  /// Input path.
+  std::string input;
+  /// Worker count.
+  unsigned jobs = 1;
+  /// Verbose output.
+  bool verbose = false;
+  /// Quiet output.
+  bool quiet = false;
+  /// Operation: inspect or copy.
+  action operation = action::inspect;
+  /// Additional input paths.
+  std::vector<std::string> paths;
+  /// Named integer settings.
+  std::map<std::string, int> define;
+};
+struct signed_number { int value; };
+struct optional_number { omni::compat::optional<int> limit; };
+struct bits { unsigned level : 2; };
+struct real_number { double value; };
+struct negative_name { bool no_cache = false; };
+struct ambiguous {
+  int limit = 1;
+  int load = 2;
+};
+}
+
+template <typename Record>
+omni::compat::expected<Record, std::string> parse(
+  const std::vector<std::string> &args) {
+  std::vector<const char *> argv;
+  std::transform(args.begin(), args.end(), std::back_inserter(argv),
+    [](const std::string &arg) { return arg.c_str(); });
+  return omni::cli::parse_cli<Record>(static_cast<int>(argv.size()), argv.data());
+}
+
+TEST(cli_mapping, maps_named_values_flags_and_enum_names) {
+  const auto result = parse<cli_models::arguments>(
+    {"tool", "input.txt", "--jobs=3", "--verbose", "--operation", "copy"});
+  EXPECT_TRUE(result) << (result ? "" : result.error());
+  if (result) {
+    EXPECT_EQ("input.txt", result->input);
+    EXPECT_EQ(3U, result->jobs);
+    EXPECT_TRUE(result->verbose);
+    EXPECT_EQ(cli_models::action::copy, result->operation);
+  }
+}
+
+TEST(cli_mapping, preserves_defaults_and_collects_a_positional_tail) {
+  const auto result = parse<cli_models::arguments>({"tool", "first", "second", "third"});
+  EXPECT_TRUE(result) << (result ? "" : result.error());
+  if (result) {
+    EXPECT_EQ("first", result->input);
+    EXPECT_EQ(1U, result->jobs);
+    EXPECT_FALSE(result->verbose);
+    EXPECT_EQ((std::vector<std::string>{"second", "third"}), result->paths);
+  }
+}
+
+TEST(cli_mapping, accepts_grouped_short_flags_and_attached_values) {
+  const auto result = parse<cli_models::arguments>({"tool", "input", "-qvj4"});
+  EXPECT_TRUE(result) << (result ? "" : result.error());
+  if (result) {
+    EXPECT_TRUE(result->quiet);
+    EXPECT_TRUE(result->verbose);
+    EXPECT_EQ(4U, result->jobs);
+  }
+}
+
+TEST(cli_mapping, appends_vectors_and_replaces_repeated_map_keys) {
+  const auto result = parse<cli_models::arguments>({"tool", "input",
+    "--paths", "one", "-p", "two", "--define", "x=2", "--define", "x=3",
+    "--define", "y=-4"});
+  EXPECT_TRUE(result) << (result ? "" : result.error());
+  if (result) {
+    EXPECT_EQ((std::vector<std::string>{"one", "two"}), result->paths);
+    EXPECT_EQ((std::map<std::string, int>{{"x", 3}, {"y", -4}}), result->define);
+  }
+}
+
+TEST(cli_mapping, supports_explicit_false_and_option_termination) {
+  const auto result = parse<cli_models::arguments>(
+    {"tool", "--verbose", "--no-verbose", "--verbose=false", "--", "--input"});
+  EXPECT_TRUE(result) << (result ? "" : result.error());
+  if (result) {
+    EXPECT_FALSE(result->verbose);
+    EXPECT_EQ("--input", result->input);
+  }
+}
+
+TEST(cli_mapping, accepts_negative_positionals_and_signed_limits) {
+  const auto low = parse<cli_models::signed_number>(
+    {"tool", std::to_string((std::numeric_limits<int>::min)())});
+  const auto high = parse<cli_models::signed_number>(
+    {"tool", std::to_string((std::numeric_limits<int>::max)())});
+  EXPECT_TRUE(low);
+  EXPECT_TRUE(high);
+  if (low && high) {
+    EXPECT_EQ((std::numeric_limits<int>::min)(), low->value);
+    EXPECT_EQ((std::numeric_limits<int>::max)(), high->value);
+  }
+}
+
+TEST(cli_mapping, maps_optional_values_without_making_them_required) {
+  const auto empty = parse<cli_models::optional_number>({"tool"});
+  const auto present = parse<cli_models::optional_number>({"tool", "--limit=7"});
+  EXPECT_TRUE(empty);
+  EXPECT_TRUE(present);
+  if (empty && present) {
+    EXPECT_FALSE(empty->limit);
+    EXPECT_EQ(7, *present->limit);
+  }
+}
+
+TEST(cli_mapping, rejects_ambiguous_short_aliases_but_accepts_long_names) {
+  const auto short_form = parse<cli_models::ambiguous>({"tool", "-l3"});
+  const auto long_form = parse<cli_models::ambiguous>({"tool", "--limit=3"});
+  EXPECT_FALSE(short_form);
+  EXPECT_TRUE(long_form);
+  if (long_form) {
+    EXPECT_EQ(3, long_form->limit);
+  }
+}
+
+TEST(cli_mapping, help_uses_declaration_documentation) {
+  const auto help = omni::cli::render_help<cli_models::arguments>();
+  EXPECT_NE(std::string::npos, help.find("--input VALUE"));
+  EXPECT_NE(std::string::npos, help.find("Input path."));
+  EXPECT_NE(std::string::npos, help.find("-j, --jobs VALUE"));
+  EXPECT_NE(std::string::npos, help.find("--help"));
+}
+
+TEST(cli_mapping, rejects_bitfield_truncation) {
+  const auto valid = parse<cli_models::bits>({"tool", "3"});
+  const auto invalid = parse<cli_models::bits>({"tool", "4"});
+  ASSERT_TRUE(valid);
+  EXPECT_EQ(3U, valid->level);
+  EXPECT_FALSE(invalid);
+}
+
+TEST(cli_mapping, validates_floating_values) {
+  const auto valid = parse<cli_models::real_number>({"tool", "-2.5"});
+  ASSERT_TRUE(valid);
+  EXPECT_DOUBLE_EQ(-2.5, valid->value);
+  EXPECT_FALSE(parse<cli_models::real_number>({"tool", "nan"}));
+  EXPECT_FALSE(parse<cli_models::real_number>({"tool", "1e9999"}));
+  EXPECT_FALSE(parse<cli_models::real_number>({"tool", "1.5x"}));
+}
+
+TEST(cli_mapping, prefers_a_literal_no_prefix_field) {
+  const auto result = parse<cli_models::negative_name>({"tool", "--no-cache"});
+  ASSERT_TRUE(result);
+  EXPECT_TRUE(result->no_cache);
+}
+
+TEST(cli_mapping, rejects_invalid_argv) {
+  EXPECT_FALSE(omni::cli::parse_cli<cli_models::signed_number>(1, nullptr));
+  const char *args[] = {"tool", nullptr};
+  EXPECT_FALSE(omni::cli::parse_cli<cli_models::signed_number>(2, args));
+}
+
+struct invalid_cli {
+  std::vector<std::string> args;
+  std::string error;
+};
+class cli_rejections: public testing::TestWithParam<invalid_cli> {};
+TEST_P(cli_rejections, reports_invalid_input_without_a_partial_record) {
+  const auto result = parse<cli_models::arguments>(GetParam().args);
+  EXPECT_FALSE(result);
+  if (!result) {
+    EXPECT_NE(std::string::npos, result.error().find(GetParam().error))
+      << result.error();
+  }
+}
+INSTANTIATE_TEST_SUITE_P(unix_arguments, cli_rejections, testing::Values(
+  invalid_cli{{"tool"}, "missing required argument: --input"},
+  invalid_cli{{"tool", "input", "--unknown"}, "unknown option"},
+  invalid_cli{{"tool", "input", "--jobs"}, "missing value"},
+  invalid_cli{{"tool", "input", "--jobs=-1"}, "out-of-range integer"},
+  invalid_cli{{"tool", "input", "--jobs=429496729600"}, "out-of-range integer"},
+  invalid_cli{{"tool", "input", "--jobs=3oops"}, "out-of-range integer"},
+  invalid_cli{{"tool", "input", "--jobs="}, "expected an integer"},
+  invalid_cli{{"tool", "input", "--operation=unknown"}, "unknown enum value"},
+  invalid_cli{{"tool", "input", "--define=bad"}, "KEY=VALUE"},
+  invalid_cli{{"tool", "input", "--verbose=perhaps"}, "true or false"},
+  invalid_cli{{"tool", "input", "--no-jobs"}, "unknown option"}));
+
+} // namespace

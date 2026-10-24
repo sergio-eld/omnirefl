@@ -47,6 +47,14 @@ if(BUILD_EXAMPLES)
         endif()
     endif()
 
+    if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
+        add_subdirectory(extensions/cli/examples
+            "${CMAKE_BINARY_DIR}/extensions/cli/examples")
+        if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)
+            add_test(NAME example.cli_mapping COMMAND cli_mapping --help)
+        endif()
+    endif()
+
     omnirefl_check_cxx20_language(_examples_has_guide_features)
 
     if(DEFINED BUILD_EXTENSIONS AND NOT BUILD_EXTENSIONS)
