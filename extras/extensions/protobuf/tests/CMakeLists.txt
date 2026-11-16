@@ -10,15 +10,15 @@ endif()
 if(_protoc AND TARGET PkgConfig::_google_protobuf
         AND NOT CMAKE_CROSSCOMPILING
         AND CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)
-    add_executable(protobuf_schema schema.cpp)
-    set_target_properties(protobuf_schema PROPERTIES
+    add_executable(protobuf.test.schema schema.cpp)
+    set_target_properties(protobuf.test.schema PROPERTIES
         CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-    target_link_libraries(protobuf_schema PRIVATE omni::protobuf)
-    omni_reflected_target(protobuf_schema)
+    target_link_libraries(protobuf.test.schema PRIVATE omni::protobuf)
+    omni_reflected_target(protobuf.test.schema)
     add_custom_command(
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/model.proto"
-        COMMAND protobuf_schema "${CMAKE_CURRENT_BINARY_DIR}/model.proto"
-        DEPENDS protobuf_schema VERBATIM)
+        COMMAND protobuf.test.schema "${CMAKE_CURRENT_BINARY_DIR}/model.proto"
+        DEPENDS protobuf.test.schema VERBATIM)
     add_custom_command(
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/model.pb.cc"
             "${CMAKE_CURRENT_BINARY_DIR}/model.pb.h"
@@ -26,22 +26,23 @@ if(_protoc AND TARGET PkgConfig::_google_protobuf
             -I "${CMAKE_CURRENT_BINARY_DIR}"
             "${CMAKE_CURRENT_BINARY_DIR}/model.proto"
         DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/model.proto" VERBATIM)
-    add_library(protobuf_google_oracle STATIC google_oracle.cpp
+    add_library(protobuf.test.google_oracle STATIC google_oracle.cpp
         "${CMAKE_CURRENT_BINARY_DIR}/model.pb.cc")
     # Current Google headers require C++17; the mapping itself remains C++11.
-    set_target_properties(protobuf_google_oracle PROPERTIES
+    set_target_properties(protobuf.test.google_oracle PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-    target_include_directories(protobuf_google_oracle PRIVATE
+    target_include_directories(protobuf.test.google_oracle PRIVATE
         "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(protobuf_google_oracle PRIVATE
+    target_link_libraries(protobuf.test.google_oracle PRIVATE
         omni::protobuf PkgConfig::_google_protobuf)
 else()
     message(WARNING "omnirefl: protobuf interoperability tests need a native build, protoc and the Google protobuf development package")
 endif()
 foreach(_standard IN LISTS _supported_cpp_standards)
-    set(_target "cpp_${_standard}.extensions.protobuf")
-    add_executable(${_target} test.cpp)
+    set(_target "cpp_${_standard}.protobuf.test")
+    add_executable(${_target} mapping.cpp)
     set_target_properties(${_target} PROPERTIES
+        OUTPUT_NAME "protobuf_test_cpp_${_standard}"
         CXX_STANDARD ${_standard} CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     target_link_libraries(${_target} PRIVATE gtest_main omni::protobuf)
     # FIXME: [external] tl::optional 1.1.0 has unguarded throws in value().
@@ -54,8 +55,8 @@ foreach(_standard IN LISTS _supported_cpp_standards)
             AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 7))
         target_compile_options(${_target} PRIVATE -fno-exceptions)
     endif()
-    if(TARGET protobuf_google_oracle)
-        target_link_libraries(${_target} PRIVATE protobuf_google_oracle)
+    if(TARGET protobuf.test.google_oracle)
+        target_link_libraries(${_target} PRIVATE protobuf.test.google_oracle)
         target_compile_definitions(${_target} PRIVATE OMNI_PROTOBUF_ORACLE)
     endif()
     omni_reflected_target(${_target})

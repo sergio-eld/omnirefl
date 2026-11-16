@@ -37,6 +37,7 @@ inline packet sample() {
     {1, -2, 300},
     {"first", "second"},
     {{"alpha", 7}, {"beta", -1}},
-    severity::high};
+    severity::high,
+  };
 }
 } // namespace wire_models
