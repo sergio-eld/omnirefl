@@ -14,9 +14,10 @@ else()
     message(WARNING "omnirefl: CBOR interoperability tests need a native build and the libcbor development package")
 endif()
 foreach(_standard IN LISTS _supported_cpp_standards)
-    set(_target "cpp_${_standard}.extensions.cbor")
-    add_executable(${_target} test.cpp)
+    set(_target "cpp_${_standard}.cbor.test")
+    add_executable(${_target} main.cpp)
     set_target_properties(${_target} PROPERTIES
+        OUTPUT_NAME "cbor_test_cpp_${_standard}"
         CXX_STANDARD ${_standard} CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     target_link_libraries(${_target} PRIVATE gtest_main omni::cbor)
     # FIXME: [external] tl::optional 1.1.0 has unguarded throws in value().

@@ -1,4 +1,4 @@
-#include "../model.hpp"
+#include "../examples/model.hpp"
 #include <gtest/gtest.h>
 #include <limits>
 #include <omnirefl/cbor.hpp>
@@ -13,7 +13,9 @@ TEST(cbor_mapping, round_trips_nested_records_arrays_maps_and_enums) {
   EXPECT_TRUE(bytes) << bytes.error();
   if (!bytes)
     return;
-  const auto result = omni::cbor::deserialize<cbor_models::document>(*bytes);
+  const auto result = omni::cbor::deserialize(
+    omni::type_t<cbor_models::document>{},
+    *bytes);
   EXPECT_TRUE(result) << result.error();
   if (!result)
     return;
@@ -65,7 +67,9 @@ TEST(cbor_mapping, accepts_half_single_and_double_precision_input) {
   for (const auto &number : {std::string("\xf9\x3e\x00", 3),
          std::string("\xfa\x3f\xc0\x00\x00", 5),
          std::string("\xfb\x3f\xf8\x00\x00\x00\x00\x00\x00", 9)}) {
-    const auto result = omni::cbor::deserialize<real_record>(prefix + number);
+    const auto result = omni::cbor::deserialize(
+      omni::type_t<real_record>{},
+      prefix + number);
     EXPECT_TRUE(result) << result.error();
     if (!result)
       return;
@@ -78,7 +82,9 @@ TEST(cbor_mapping, preserves_full_unsigned_range) {
   EXPECT_TRUE(bytes);
   if (!bytes)
     return;
-  const auto result = omni::cbor::deserialize<unsigned_record>(*bytes);
+  const auto result = omni::cbor::deserialize(
+    omni::type_t<unsigned_record>{},
+    *bytes);
   EXPECT_TRUE(result);
   if (!result)
     return;
@@ -91,12 +97,14 @@ TEST(cbor_mapping, distinguishes_binary_data_from_utf8_text) {
   EXPECT_TRUE(bytes);
   if (!bytes)
     return;
-  const auto result = omni::cbor::deserialize<binary_record>(*bytes);
+  const auto result = omni::cbor::deserialize(
+    omni::type_t<binary_record>{},
+    *bytes);
   EXPECT_TRUE(result);
   if (!result)
     return;
   EXPECT_EQ(std::string("\x00\xff", 2), result->value.value);
-  EXPECT_FALSE(omni::cbor::deserialize<text_record>(*bytes));
+  EXPECT_FALSE(omni::cbor::deserialize(omni::type_t<text_record>{}, *bytes));
   EXPECT_FALSE(omni::cbor::serialize(text_record{std::string("\xc0\x80", 2)}));
 }
 
@@ -110,8 +118,12 @@ TEST(cbor_mapping, maps_null_and_present_optional_values) {
   EXPECT_TRUE(present);
   if (!present)
     return;
-  const auto a = omni::cbor::deserialize<optional_record>(*empty);
-  const auto b = omni::cbor::deserialize<optional_record>(*present);
+  const auto a = omni::cbor::deserialize(
+    omni::type_t<optional_record>{},
+    *empty);
+  const auto b = omni::cbor::deserialize(
+    omni::type_t<optional_record>{},
+    *present);
   EXPECT_TRUE(a);
   if (!a)
     return;
@@ -126,7 +138,7 @@ TEST(cbor_mapping, maps_null_and_present_optional_values) {
 }
 
 TEST(cbor_mapping, skips_unknown_nested_values_and_keeps_the_last_duplicate) {
-  const auto result = omni::cbor::deserialize<integer_record>(
+  const auto result = omni::cbor::deserialize(omni::type_t<integer_record>{},
     std::string("\xa3\x65value\x01\x61x\x82\xa0\xf6\x65value\x02", 20));
   EXPECT_TRUE(result) << result.error();
   if (!result)
@@ -135,7 +147,7 @@ TEST(cbor_mapping, skips_unknown_nested_values_and_keeps_the_last_duplicate) {
 }
 
 TEST(cbor_mapping, does_not_confuse_half_float_bits_with_a_boolean) {
-  EXPECT_FALSE(omni::cbor::deserialize<boolean_record>(
+  EXPECT_FALSE(omni::cbor::deserialize(omni::type_t<boolean_record>{},
     std::string("\xa1\x65value\xf9\x00\x14", 10)));
 }
 
@@ -147,7 +159,9 @@ TEST(cbor_mapping, rejects_every_truncated_prefix_of_a_record) {
   for (std::size_t cut = 0; cut < encoded->size(); ++cut) {
     SCOPED_TRACE(cut);
     EXPECT_FALSE(
-      omni::cbor::deserialize<cbor_models::document>(encoded->substr(0, cut)));
+      omni::cbor::deserialize(
+        omni::type_t<cbor_models::document>{},
+        encoded->substr(0, cut)));
   }
 }
 
@@ -155,7 +169,9 @@ TEST(cbor_mapping, bounds_unknown_field_nesting) {
   std::string encoded("\xa1\x61x", 3);
   encoded.append(omni::cbor::detail::nesting_limit + 1, '\x81');
   encoded += '\x00';
-  const auto result = omni::cbor::deserialize<integer_record>(encoded);
+  const auto result = omni::cbor::deserialize(
+    omni::type_t<integer_record>{},
+    encoded);
   EXPECT_FALSE(result);
   if (!result) {
     EXPECT_NE(std::string::npos, result.error().find("nesting"));
@@ -168,7 +184,9 @@ TEST(cbor_mapping, preserves_utf8_and_signed_integer_boundaries) {
   EXPECT_TRUE(encoded_text);
   if (!encoded_text)
     return;
-  const auto text = omni::cbor::deserialize<text_record>(*encoded_text);
+  const auto text = omni::cbor::deserialize(
+    omni::type_t<text_record>{},
+    *encoded_text);
   EXPECT_TRUE(text);
   if (!text)
     return;
@@ -179,7 +197,9 @@ TEST(cbor_mapping, preserves_utf8_and_signed_integer_boundaries) {
     EXPECT_TRUE(encoded);
     if (!encoded)
       return;
-    const auto decoded = omni::cbor::deserialize<integer_record>(*encoded);
+    const auto decoded = omni::cbor::deserialize(
+      omni::type_t<integer_record>{},
+      *encoded);
     EXPECT_TRUE(decoded);
     if (!decoded)
       return;
@@ -189,7 +209,9 @@ TEST(cbor_mapping, preserves_utf8_and_signed_integer_boundaries) {
 
 class malformed_cbor: public testing::TestWithParam<std::string> {};
 TEST_P(malformed_cbor, rejects_invalid_documents_without_returning_a_record) {
-  EXPECT_FALSE(omni::cbor::deserialize<integer_record>(GetParam()));
+  EXPECT_FALSE(omni::cbor::deserialize(
+    omni::type_t<integer_record>{},
+    GetParam()));
 }
 INSTANTIATE_TEST_SUITE_P(wire,
   malformed_cbor,
@@ -219,7 +241,9 @@ TEST(cbor_interoperability, libcbor_reads_omnirefl_output) {
 
 TEST(cbor_interoperability, omnirefl_reads_libcbor_output) {
   const auto result =
-    omni::cbor::deserialize<cbor_models::document>(libcbor_encode_sample());
+    omni::cbor::deserialize(
+      omni::type_t<cbor_models::document>{},
+      libcbor_encode_sample());
   EXPECT_TRUE(result) << result.error();
   if (!result)
     return;

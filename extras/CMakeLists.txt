@@ -81,6 +81,14 @@ if(BUILD_EXAMPLES)
             "${CMAKE_BINARY_DIR}/extensions/serialization/guide")
     endif()
 
+    if(_examples_has_guide_features
+        AND (NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS))
+        add_subdirectory(extensions/cbor/guide
+            "${CMAKE_BINARY_DIR}/extensions/cbor/guide")
+    else()
+        message(STATUS "omnirefl: skipping cbor.guide: extensions or C++20 unavailable")
+    endif()
+
     if(_examples_has_guide_features)
         add_subdirectory(examples/comprehensive_guide
             "${CMAKE_BINARY_DIR}/examples/comprehensive_guide")
