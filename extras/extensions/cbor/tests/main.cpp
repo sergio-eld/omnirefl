@@ -62,6 +62,24 @@ TEST(cbor_mapping, uses_standard_map_text_and_integer_encodings) {
   EXPECT_EQ(std::string("\xa1\x65value\x19\x03\xe8", 10), *bytes);
 }
 
+TEST(cbor_mapping, reads_only_the_requested_input_view) {
+  const auto encoded = omni::cbor::serialize(integer_record{42});
+  EXPECT_TRUE(encoded);
+  if (!encoded)
+    return;
+
+  const std::string framed = "prefix" + *encoded + "suffix";
+  const auto result = omni::cbor::deserialize(
+    omni::type_t<integer_record>{},
+    omni::compat::string_view{framed.data() + 6, encoded->size()});
+
+  EXPECT_TRUE(result);
+  if (!result)
+    return;
+
+  EXPECT_EQ(42, result->value);
+}
+
 TEST(cbor_mapping, accepts_half_single_and_double_precision_input) {
   const std::string prefix("\xa1\x65value", 7);
   for (const auto &number : {std::string("\xf9\x3e\x00", 3),
