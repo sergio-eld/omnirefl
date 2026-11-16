@@ -2,9 +2,10 @@ if(NOT TARGET omni::cli)
     find_package(omnirefl CONFIG REQUIRED COMPONENTS cli)
 endif()
 foreach(_standard IN LISTS _supported_cpp_standards)
-    set(_target "cpp_${_standard}.extensions.cli")
-    add_executable(${_target} test.cpp)
+    set(_target "cpp_${_standard}.cli.test")
+    add_executable(${_target} main.cpp)
     set_target_properties(${_target} PROPERTIES
+        OUTPUT_NAME "cli_test_cpp_${_standard}"
         CXX_STANDARD ${_standard} CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     target_link_libraries(${_target} PRIVATE gtest_main omni::cli)
     # FIXME: [external] tl::optional 1.1.0 has unguarded throws in value().

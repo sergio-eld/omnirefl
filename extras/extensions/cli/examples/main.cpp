@@ -24,18 +24,19 @@ struct arguments {
 } // namespace file_cli
 
 int main(int argc, char **argv) {
-  // Help is a successful action; parse errors remain expected's error channel.
-  for (int i = 1; i < argc; ++i) {
-    const std::string arg = argv[i];
-    if ("--" == arg)
-      break;
-    if ("--help" == arg || "-h" == arg) {
-      std::cout << "Usage: cli_mapping INPUT [PATHS...] [OPTIONS]\n"
-                << omni::cli::render_help<file_cli::arguments>();
+  // A standalone help request is an application action. Other tokens are
+  // interpreted by the mapper, so a value such as --input --help stays a value.
+  if (2 == argc) {
+    const std::string option = argv[1];
+    if ("--help" == option || "-h" == option) {
+      std::cout << "Usage: cli_example INPUT [PATHS...] [OPTIONS]\n"
+                << omni::cli::render_help(
+                     omni::type_t<file_cli::arguments>{});
       return 0;
     }
   }
-  const auto args = omni::cli::parse_cli<file_cli::arguments>(argc, argv);
+  const auto args = omni::cli::deserialize(
+    omni::type_t<file_cli::arguments>{}, argc, argv);
   if (!args) {
     std::cerr << args.error() << '\n';
     return 2;

@@ -1,10 +1,11 @@
 cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
-project(cli_mapping LANGUAGES CXX)
+project(cli.example LANGUAGES CXX)
 if(NOT TARGET omni::cli)
     find_package(omnirefl CONFIG REQUIRED COMPONENTS cli)
 endif()
-add_executable(cli_mapping main.cpp)
-set_target_properties(cli_mapping PROPERTIES
+add_executable(cli.example main.cpp)
+set_target_properties(cli.example PROPERTIES
+    OUTPUT_NAME cli_example
     CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-target_link_libraries(cli_mapping PRIVATE omni::cli)
-omni_reflected_target(cli_mapping)
+target_link_libraries(cli.example PRIVATE omni::cli)
+omni_reflected_target(cli.example)

@@ -1,27 +1,30 @@
-# CLI mapping proof of concept
+# Command-line mapping
 
-The [example](examples/main.cpp) maps a plain record into Unix-style arguments.
-Field comments become help descriptions. Parsing uses a runtime option table;
-reflection supplies its names, types, and assignment operations.
+CLI mapping reads conventional Unix-style arguments into flat C++ records.
+Reflection supplies option names, field types, declaration comments, and
+assignment operations. The parser uses an option table; it does not require
+JSON's tree representation or mapping policies.
 
 ```cpp
-auto result = omni::cli::parse_cli<arguments>(argc, argv);
+auto result = omni::cli::deserialize(omni::type<arguments>, argc, argv);
+// C++11: omni::type_t<arguments>{} replaces omni::type<arguments>.
 ```
 
-Use the `cli` CMake component and link `omni::cli`. The example handles
-`--help` with `render_help<arguments>()` before parsing, so help exits successfully.
+The opt-in `cli` CMake component provides `omni::cli`. The
+[executable guide](guide/main.cpp) introduces mapping, flags, optional values,
+diagnostics, and help. The [application example](examples/main.cpp) handles a
+standalone `--help` request successfully before mapping. Both projects are standalone CMake users
+of the installed component.
 
 Required scalars also accept positional arguments. A trailing vector collects
 remaining positionals. Defaulted scalars, enums, optional values, vectors, maps,
-and bool flags may be omitted. Vectors append; repeated scalar/map values keep
-the last value. Maps use `--define key=value`. Unique first letters are short
-aliases. `--` stops option parsing.
+and bool flags may be omitted. Repeated vectors collect values; later scalar
+or map values replace earlier values. Maps use `--define key=value`. Unique
+initial letters supply short aliases, and `--` ends option recognition.
 
-This initial implementation supports flat, default-constructible records.
-Initializer discovery has Omnirefl's existing limitations; an unrecognized
-scalar initializer cannot make its option optional. Enum options always retain
-the initialized value when omitted. Nested records, subcommands, and custom
-converters are not implemented yet.
+The current interface supports flat, default-constructible records. Default
+initializer discovery has Omnirefl's existing limitations. Nested records,
+subcommands, and custom converters are not implemented yet.
 
-[Tests](tests/test.cpp) cover both accepted arguments and error paths in C++11
-and C++23, with exceptions disabled.
+[Tests](tests/main.cpp) cover valid inputs and diagnostics across supported
+standards. Mapping reports one error without returning a partial record.

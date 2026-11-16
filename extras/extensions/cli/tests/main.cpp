@@ -7,6 +7,12 @@
 #include <string>
 #include <vector>
 
+#if defined(__GNUC__) && !defined(__clang__)
+// GCC warns about GTest's internal conditionals in unbraced assertion guards.
+#  pragma GCC diagnostic push
+#  pragma GCC diagnostic ignored "-Wdangling-else"
+#endif
+
 namespace {
 namespace cli_models {
 enum class action { inspect, copy };
@@ -61,8 +67,8 @@ omni::compat::expected<Record, std::string> parse(
     args.end(),
     std::back_inserter(argv),
     [](const std::string &arg) { return arg.c_str(); });
-  return omni::cli::parse_cli<Record>(static_cast<int>(argv.size()),
-    argv.data());
+  return omni::cli::deserialize(omni::type_t<Record>{},
+    static_cast<int>(argv.size()), argv.data());
 }
 
 TEST(cli_mapping, maps_named_values_flags_and_enum_names) {
@@ -138,10 +144,10 @@ TEST(cli_mapping, accepts_negative_positionals_and_signed_limits) {
     {"tool", std::to_string((std::numeric_limits<int>::max)())});
   EXPECT_TRUE(low);
   EXPECT_TRUE(high);
-  if (low && high) {
+  if (low)
     EXPECT_EQ((std::numeric_limits<int>::min)(), low->value);
+  if (high)
     EXPECT_EQ((std::numeric_limits<int>::max)(), high->value);
-  }
 }
 
 TEST(cli_mapping, maps_optional_values_without_making_them_required) {
@@ -150,10 +156,10 @@ TEST(cli_mapping, maps_optional_values_without_making_them_required) {
     parse<cli_models::optional_number>({"tool", "--limit=7"});
   EXPECT_TRUE(empty);
   EXPECT_TRUE(present);
-  if (empty && present) {
+  if (empty)
     EXPECT_FALSE(empty->limit);
-    EXPECT_EQ(7, *present->limit);
-  }
+  if (present)
+    EXPECT_EQ(omni::compat::make_optional(7), present->limit);
 }
 
 TEST(cli_mapping, rejects_ambiguous_short_aliases_but_accepts_long_names) {
@@ -161,13 +167,13 @@ TEST(cli_mapping, rejects_ambiguous_short_aliases_but_accepts_long_names) {
   const auto long_form = parse<cli_models::ambiguous>({"tool", "--limit=3"});
   EXPECT_FALSE(short_form);
   EXPECT_TRUE(long_form);
-  if (long_form) {
+  if (long_form)
     EXPECT_EQ(3, long_form->limit);
-  }
 }
 
 TEST(cli_mapping, help_uses_declaration_documentation) {
-  const auto help = omni::cli::render_help<cli_models::arguments>();
+  const auto help =
+    omni::cli::render_help(omni::type_t<cli_models::arguments>{});
   EXPECT_NE(std::string::npos, help.find("--input VALUE"));
   EXPECT_NE(std::string::npos, help.find("Input path."));
   EXPECT_NE(std::string::npos, help.find("-j, --jobs VALUE"));
@@ -204,9 +210,11 @@ TEST(cli_mapping, prefers_a_literal_no_prefix_field) {
 }
 
 TEST(cli_mapping, rejects_invalid_argv) {
-  EXPECT_FALSE(omni::cli::parse_cli<cli_models::signed_number>(1, nullptr));
+  EXPECT_FALSE(omni::cli::deserialize(
+    omni::type_t<cli_models::signed_number>{}, 1, nullptr));
   const char *args[] = {"tool", nullptr};
-  EXPECT_FALSE(omni::cli::parse_cli<cli_models::signed_number>(2, args));
+  EXPECT_FALSE(omni::cli::deserialize(
+    omni::type_t<cli_models::signed_number>{}, 2, args));
 }
 
 TEST(cli_mapping, rejects_names_that_conflict_with_unix_option_syntax) {
@@ -243,3 +251,7 @@ INSTANTIATE_TEST_SUITE_P(unix_arguments,
     invalid_cli{{"tool", "input", "--no-jobs"}, "unknown option"}));
 
 } // namespace
+
+#if defined(__GNUC__) && !defined(__clang__)
+#  pragma GCC diagnostic pop
+#endif
