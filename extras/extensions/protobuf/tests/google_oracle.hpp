@@ -8,3 +8,7 @@
 std::string google_encode_sample();
 omni::compat::expected<wire_models::packet, std::string> google_decode(
   const std::string &bytes);
+
+std::string google_encode_custom();
+omni::compat::expected<wire_models::custom_packet, std::string>
+  google_decode_custom(const std::string &bytes);

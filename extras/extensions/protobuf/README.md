@@ -1,28 +1,22 @@
-# Protobuf mapping proof of concept
+# Protobuf mapping
 
-Map reflected records to Protobuf wire bytes and back without a Google runtime.
-The interface supports C++11 and later:
+Serialize reflected C++ records, deserialize Protobuf wire bytes, and generate
+matching proto3 declarations without a Google runtime dependency. C++11 and
+later are supported; examples below use C++20.
 
 ```cpp
 const auto bytes = omni::protobuf::serialize(value);
 if (bytes) {
-  const auto decoded = omni::protobuf::deserialize(omni::type<packet>, *bytes);
+  const auto result = omni::protobuf::deserialize(omni::type<packet>, *bytes);
   // Before C++14: omni::type_t<packet>{}.
 }
 const auto schema = omni::protobuf::render_proto(omni::type<packet>);
 ```
 
-`serialize` and `deserialize` return `compat::expected<result, std::string>`.
-Returned values and diagnostic strings own their storage. Input bytes are
-borrowed only during deserialization. The same functions are available in
-`omni::protobuf::core`; no configuration is hidden in convenience bindings.
-
-The [executable guide](guide/main.cpp) introduces records, results, repeated
-fields, unknown fields, and matching proto3 schema generation. Its examples use
-C++20 for brevity. The [mapping tests](tests/mapping.cpp) exercise the C++11
-baseline, published wire bytes, and malformed input.
-
-The optional component resolves compatibility dependencies when requested:
+All three operations return `compat::expected<result, std::string>`. Results
+and errors own their storage; input bytes are borrowed only during the call.
+The [executable guide](guide/main.cpp) introduces defaults, errors, shared
+configuration, explicit field numbers, filtering, and nested validation.
 
 ```cmake
 find_package(omnirefl CONFIG REQUIRED COMPONENTS protobuf)
@@ -30,25 +24,55 @@ target_link_libraries(app PRIVATE omni::protobuf)
 omni_reflected_target(app)
 ```
 
-Fields receive numbers 1, 2, ... in accessible non-static member declaration
-order. Reordering or removing fields changes the wire contract. Stable explicit
-IDs and reserved field numbers are not implemented yet.
+Each operation binds a `.strategy_for` selector, configured through
+`.tdm_strategy_for` or C++20 designated initialization. The selector accepts
+`type<Record>` and returns that record's `message_strategy_t`. Reuse it across
+all three operations so their layouts agree:
 
-The decoder interprets wire fields against the reflected record schema. The
-wire format itself cannot distinguish a string, embedded message, or packed
-repetition from a length-delimited payload alone. Packed and unpacked numeric
-repetitions are accepted; nested messages merge, repetitions append, later
-singular/map entries win, and unknown fields are skipped. Omitted fields retain
-`Record{}` defaults. Nested messages are limited to 64 levels.
+```cpp
+const omni::protobuf::serialize_t serialize{.strategy_for = select_strategy};
+const omni::protobuf::deserialize_t deserialize{.strategy_for = select_strategy};
+const omni::protobuf::render_proto_t render_proto{
+  .strategy_for = select_strategy};
+```
 
-Groups, extensions, oneofs, zig-zag `sint` types, and a bytes/string distinction
-are not implemented. UTF-8 validation and range checks for narrow C++ integer
-fields remain incomplete. Schema generation assumes ordinary non-template
-records, valid protobuf field names, and int32-representable enum values.
-Custom type mappings are not yet configurable.
+`message_strategy_t` contains `.record`, the shared
+`mapping::record_strategy_t`, and `.field_numbers`, a tuple of canonical C++
+field-name/number pairs. Defaults number accessible non-static data members
+starting at one. Filtering leaves gaps; explicit overrides are checked against
+all original fields, including retained default numbers and filtered fields.
+Reordering or deleting declarations still changes implicit numbering. Use
+explicit IDs for published schemas. Static members and functions are excluded.
+Aliases do not change binary numbering or canonical `.proto` names.
 
-When `protoc` and a pkg-config-discoverable protobuf development package are
-available in a native build, an independent oracle generates real Google C++
-and verifies both serialization directions. Only that oracle links the Google
-runtime. Its C++17 requirement does not change the mapper's C++11 baseline;
-missing oracle dependencies produce a configuration warning.
+Unknown wire fields are skipped. The last singular scalar wins; repeated values
+append; occurrences of a singular embedded message merge. Repeated message
+fields append independent records. Duplicate map keys replace the previous
+value. Numeric repetitions accept packed and unpacked input. Missing fields
+retain `Record{}` defaults. Nonassignable fields keep those defaults during
+deserialization and are excluded from individual field validation. Embedded
+payload nesting is bounded to 64 levels.
+
+Deserialization runs `.record.validate_fields` and `.record.finalize` after
+all input has been decoded and merged. Checks see only surviving values,
+including omitted defaults. Nested validation stops on the first error;
+optionals are traversed only when engaged, while a field's own validator can
+check absence. Validators preserve values and return `expected<T, Error>` with
+a string-like error. Serialization does not run these validators.
+
+Groups, extensions, oneofs, zig-zag `sint` types, and a distinct `bytes` mapping
+are not implemented. Collections inside other collections or optionals require
+wrapper records. Deleted field numbers cannot yet be reserved. Custom byte
+mappings need a corresponding schema contract. Runtime validators are not
+translated into proto3 options; diagnostics-bearing validators need a shared
+reporting contract. UTF-8 and narrow C++ integer range checks remain incomplete.
+Schema generation requires valid protobuf field identifiers without JSON-name
+collisions and enum-value identifiers that do not collide with other declarations.
+
+[Tests](tests/strategy.cpp) check known bytes, matching declarations, and
+configured layouts. When native `protoc` and a pkg-config-discoverable Google
+protobuf development package are available, the test build compiles both
+default and configured schemas with `protoc` and checks interoperability in
+both directions. Only the oracle links Google protobuf; its C++17 requirement
+does not change the mapper's C++11 baseline. Missing oracle dependencies produce
+a configuration warning.

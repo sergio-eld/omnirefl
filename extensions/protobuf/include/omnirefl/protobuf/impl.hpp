@@ -1,15 +1,19 @@
 #pragma once
 
+#include <omnirefl/extensions/static_string.hpp>
 #include <omnirefl/functional.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <memory>
 #include <set>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -38,8 +42,8 @@ struct reader {
     for (unsigned shift = 0; shift < 70; shift += 7) {
       if (this->position == this->bytes.size())
         return this->fail("truncated varint");
-      const auto byte = static_cast<unsigned char>(
-        this->bytes[this->position++]);
+      const auto byte =
+        static_cast<unsigned char>(this->bytes[this->position++]);
       if (63 == shift && 1 < byte)
         return this->fail("varint overflow");
       *value |= static_cast<std::uint64_t>(byte & 0x7f) << shift;
@@ -58,8 +62,8 @@ struct reader {
     if (nesting_limit <= this->depth)
       return this->fail("message nesting exceeds 64 levels");
     *child = {
-      /*bytes=*/this->bytes.substr(
-        this->position, static_cast<std::size_t>(length)),
+      /*bytes=*/this->bytes.substr(this->position,
+        static_cast<std::size_t>(length)),
       /*position=*/0,
       /*depth=*/this->depth + 1,
       /*error=*/{},
@@ -108,30 +112,236 @@ using omni::protobuf::detail::nesting_limit;
 using omni::protobuf::detail::reader;
 using omni::protobuf::detail::varint;
 
+// A filtered view retains the original positions used for default numbers.
+template <std::size_t Size>
+struct message_layout {
+  std::array<compat::string_view, Size> names;
+  std::array<unsigned, Size> numbers;
+
+  unsigned number(compat::string_view name) const {
+    const auto found = std::find(this->names.begin(), this->names.end(), name);
+    return this->numbers[static_cast<std::size_t>(found - this->names.begin())];
+  }
+};
+
+struct field_names {
+  template <typename... Fields>
+  auto operator()(Fields... fields) const
+    -> std::array<compat::string_view, sizeof...(Fields)> {
+    return {{compat::string_view{fields.name()}...}};
+  }
+};
+
+struct number_entry {
+  compat::string_view name;
+  std::uint64_t number;
+};
+
+struct number_entries {
+  template <typename... Entries>
+  auto operator()(const Entries &...entries) const
+    -> std::array<number_entry, sizeof...(Entries)> {
+    static_assert(
+      compat::conjunction<std::is_integral<
+        compat::remove_cvref_t<decltype(std::get<1>(entries))>>...>::value,
+      "Protobuf field numbers must be integral");
+    return {{{compat::string_view{std::get<0>(entries)},
+      static_cast<std::uint64_t>(std::get<1>(entries))}...}};
+  }
+};
+
+template <typename Record, typename Strategy>
+auto prepare_layout(const Strategy &strategy) -> compat::expected<
+  message_layout<
+    std::tuple_size<decltype(omni::meta_for<Record>::accessible_data_members()
+      | omni::fn::filter(
+        omni::fn::is_non_static && omni::fn::is_non_functional))>::value>,
+  std::string> {
+  static_assert(is_message_strategy<Strategy>::value,
+    "strategy_for must return protobuf::message_strategy_t");
+  constexpr auto fields = omni::meta_for<Record>::accessible_data_members()
+    | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional);
+  const auto names = compat::apply(field_names{}, fields);
+  message_layout<std::tuple_size<decltype(fields)>::value> layout{names, {}};
+  for (std::size_t index = 0; index < names.size(); ++index)
+    layout.numbers[index] = static_cast<unsigned>(index + 1);
+
+  if (!mapping::valid_record_strategy(names, strategy.record))
+    return compat::unexpected<std::string>{"invalid record strategy names"};
+
+  const auto entries = compat::apply(number_entries{}, strategy.field_numbers);
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    const auto &entry = entries[index];
+    const auto found = std::find(names.begin(), names.end(), entry.name);
+    if (found == names.end())
+      return compat::unexpected<std::string>{"unknown protobuf field name"};
+    if (!entry.number || 0x1fffffff < entry.number
+      || (19000 <= entry.number && 19999 >= entry.number))
+      return compat::unexpected<std::string>{"invalid protobuf field number"};
+    for (std::size_t previous = 0; previous < index; ++previous)
+      if (entries[previous].name == entry.name)
+        return compat::unexpected<std::string>{"duplicate protobuf field name"};
+    layout.numbers[static_cast<std::size_t>(found - names.begin())] =
+      static_cast<unsigned>(entry.number);
+  }
+  for (std::size_t index = 0; index < names.size(); ++index) {
+    const auto number = layout.numbers[index];
+    if (!number || 0x1fffffff < number || (19000 <= number && 19999 >= number))
+      return compat::unexpected<std::string>{"invalid protobuf field number"};
+    for (std::size_t previous = 0; previous < index; ++previous)
+      if (layout.numbers[previous] == number)
+        return compat::unexpected<std::string>{
+          "duplicate protobuf field number"};
+  }
+  return layout;
+}
+
+// A repeated/map/optional field must have an ordinary protobuf value inside;
+// nested cardinalities require an explicit wrapper message.
+template <typename Value>
+struct ordinary_value:
+    compat::bool_constant<std::is_arithmetic<Value>::value
+      || std::is_enum<Value>::value || std::is_same<std::string, Value>::value
+      || omni::is_reflected_record<Value>::value> {};
+
+template <typename Value, typename Allocator>
+struct ordinary_value<std::vector<Value, Allocator>>: std::false_type {};
+
+template <typename Key, typename Value, typename Compare, typename Allocator>
+struct ordinary_value<std::map<Key, Value, Compare, Allocator>>:
+    std::false_type {};
+
+template <typename Value>
+struct ordinary_value<compat::optional<Value>>: std::false_type {};
+
 template <typename Value, typename = void>
-struct codec;
+struct representation {
+  static std::string error() {
+    return ordinary_value<Value>::value
+        && (!std::is_floating_point<Value>::value || sizeof(Value) == 4
+          || sizeof(Value) == 8)
+      ? std::string{}
+      : "unsupported protobuf field type";
+  }
+};
+
+template <typename Value>
+struct representation<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
+  static std::string error() {
+    constexpr auto entries = omni::meta_for<Value>::enumerators();
+    for (const auto &entry : entries) {
+      const bool outside =
+        std::is_signed<typename std::underlying_type<Value>::type>::value
+        ? (static_cast<std::int64_t>(entry.first)
+              < std::numeric_limits<std::int32_t>::min()
+            || static_cast<std::int64_t>(entry.first)
+              > std::numeric_limits<std::int32_t>::max())
+        : static_cast<std::uint64_t>(entry.first) > static_cast<std::uint64_t>(
+            std::numeric_limits<std::int32_t>::max());
+      if (outside)
+        return "protobuf enum values must fit int32";
+    }
+    return {};
+  }
+};
+
+template <typename Value, typename Allocator>
+struct representation<std::vector<Value, Allocator>> {
+  static std::string error() {
+    return ordinary_value<Value>::value
+      ? representation<Value>::error()
+      : "nested protobuf repetition requires a wrapper message";
+  }
+};
+
+template <typename Key, typename Value, typename Compare, typename Allocator>
+struct representation<std::map<Key, Value, Compare, Allocator>> {
+  static std::string error() {
+    if (!(std::is_integral<Key>::value
+          || std::is_same<std::string, Key>::value))
+      return "unsupported protobuf map key type";
+    return ordinary_value<Value>::value
+      ? representation<Value>::error()
+      : "protobuf map values require an ordinary value or wrapper message";
+  }
+};
+
+template <typename Value>
+struct representation<compat::optional<Value>> {
+  static std::string error() {
+    return ordinary_value<Value>::value
+      ? representation<Value>::error()
+      : "optional protobuf collections require a wrapper message";
+  }
+};
+
+struct check_field_type {
+  template <typename Field>
+  auto operator()(compat::monostate, Field) const
+    -> compat::expected<compat::monostate, std::string> {
+    const auto error =
+      representation<compat::remove_cv_t<typename Field::type>>::error();
+    if (!error.empty())
+      return compat::unexpected<std::string>{error};
+    return compat::monostate{};
+  }
+};
+
+template <typename Value>
+struct record_codec;
+
+template <typename Value>
+struct unsupported_codec {
+  static constexpr unsigned wire = 2;
+
+  template <typename Selector>
+  static auto
+    write(const Selector &, std::string *, unsigned, const Value &, unsigned)
+      -> compat::expected<compat::monostate, std::string> {
+    return compat::unexpected<std::string>{"unsupported protobuf field type"};
+  }
+
+  template <typename Selector>
+  static bool read(const Selector &, reader *input, unsigned, Value *) {
+    return input->fail("unsupported protobuf field type");
+  }
+};
+
+// Explicit scalar/container specializations take precedence, even when a
+// compatibility wrapper also has reflected record metadata.
+template <typename Value, typename = void>
+struct codec:
+    compat::conditional_t<omni::is_reflected_record<Value>::value,
+      record_codec<Value>,
+      unsupported_codec<Value>> {};
 
 template <typename Value>
 struct codec<Value,
-  compat::enable_if_t<compat::disjunction<std::is_integral<Value>,
-    std::is_enum<Value>>::value>> {
+  compat::enable_if_t<
+    compat::disjunction<std::is_integral<Value>, std::is_enum<Value>>::value>> {
   static constexpr unsigned wire = 0;
 
-  static bool
-    write(std::string *bytes, unsigned number, Value value, unsigned) {
+  template <typename Selector>
+  static auto write(const Selector &,
+    std::string *bytes,
+    unsigned number,
+    Value value,
+    unsigned) -> compat::expected<compat::monostate, std::string> {
     key(bytes, number, wire);
     varint(bytes, static_cast<std::uint64_t>(value));
-    return true;
+    return compat::monostate{};
   }
 
-  static bool read(reader *input, unsigned actual_wire, Value *value) {
+  template <typename Selector>
+  static bool
+    read(const Selector &, reader *input, unsigned actual_wire, Value *value) {
     std::uint64_t raw = 0;
     if (wire != actual_wire)
       return input->fail("integer has an incompatible wire type");
     if (!input->varint(&raw))
       return false;
-    // Protobuf int32/int64 use two's-complement varints, not zig-zag encoding.
-    // TODO: Validate C++ integer fields narrower than their declared wire type.
+    // int32/int64 use two's-complement varints, not zig-zag encoding.
+    // TODO: [medium] Validate narrower C++ integer destinations.
     *value = static_cast<Value>(raw);
     return true;
   }
@@ -139,33 +349,38 @@ struct codec<Value,
 
 template <typename Value>
 struct codec<Value,
-  compat::enable_if_t<std::is_floating_point<Value>::value>> {
-  static_assert(4 == sizeof(Value) || 8 == sizeof(Value),
-    "Protobuf supports float and double");
-  static_assert(std::numeric_limits<Value>::is_iec559,
-    "Protobuf floating-point fields require IEEE 754");
+  compat::enable_if_t<std::is_floating_point<Value>::value
+    && (sizeof(Value) == 4 || sizeof(Value) == 8)>> {
   static constexpr unsigned wire = 4 == sizeof(Value) ? 5 : 1;
 
-  static bool
-    write(std::string *bytes, unsigned number, Value value, unsigned) {
+  template <typename Selector>
+  static auto write(const Selector &,
+    std::string *bytes,
+    unsigned number,
+    Value value,
+    unsigned) -> compat::expected<compat::monostate, std::string> {
+    static_assert(4 == sizeof(Value) || 8 == sizeof(Value),
+      "Protobuf supports float and double");
+    static_assert(std::numeric_limits<Value>::is_iec559,
+      "Protobuf floating-point fields require IEEE 754");
     key(bytes, number, wire);
-    using bits = typename std::conditional<4 == sizeof(Value),
-      std::uint32_t,
-      std::uint64_t>::type;
+    using bits =
+      compat::conditional_t<4 == sizeof(Value), std::uint32_t, std::uint64_t>;
     bits raw = 0;
     std::memcpy(&raw, &value, sizeof(Value));
     for (unsigned shift = 0; shift < 8 * sizeof(Value); shift += 8)
       bytes->push_back(static_cast<char>(raw >> shift));
-    return true;
+    return compat::monostate{};
   }
 
-  static bool read(reader *input, unsigned actual_wire, Value *value) {
+  template <typename Selector>
+  static bool
+    read(const Selector &, reader *input, unsigned actual_wire, Value *value) {
     if (wire != actual_wire
-        || sizeof(Value) > input->bytes.size() - input->position)
+      || sizeof(Value) > input->bytes.size() - input->position)
       return input->fail("invalid fixed-width number");
-    using bits = typename std::conditional<4 == sizeof(Value),
-      std::uint32_t,
-      std::uint64_t>::type;
+    using bits =
+      compat::conditional_t<4 == sizeof(Value), std::uint32_t, std::uint64_t>;
     bits raw = 0;
     for (unsigned shift = 0; shift < 8 * sizeof(Value); shift += 8)
       raw |= static_cast<bits>(
@@ -180,17 +395,23 @@ template <>
 struct codec<std::string> {
   static constexpr unsigned wire = 2;
 
-  static bool write(std::string *bytes,
+  template <typename Selector>
+  static auto write(const Selector &,
+    std::string *bytes,
     unsigned number,
     const std::string &value,
-    unsigned) {
+    unsigned) -> compat::expected<compat::monostate, std::string> {
     key(bytes, number, wire);
     varint(bytes, value.size());
     bytes->append(value);
-    return true;
+    return compat::monostate{};
   }
 
-  static bool read(reader *input, unsigned actual_wire, std::string *value) {
+  template <typename Selector>
+  static bool read(const Selector &,
+    reader *input,
+    unsigned actual_wire,
+    std::string *value) {
     reader text{};
     if (wire != actual_wire)
       return input->fail("string has an incompatible wire type");
@@ -201,64 +422,85 @@ struct codec<std::string> {
   }
 };
 
-template <typename Value>
-struct codec<std::vector<Value>> {
+template <typename Value, typename Allocator>
+struct codec<std::vector<Value, Allocator>> {
   static constexpr unsigned wire = 2;
 
-  static bool write(std::string *bytes,
+  template <typename Selector>
+  static auto write(const Selector &selector,
+    std::string *bytes,
     unsigned number,
-    const std::vector<Value> &values,
-    unsigned depth) {
+    const std::vector<Value, Allocator> &values,
+    unsigned depth) -> compat::expected<compat::monostate, std::string> {
     for (const auto &value : values) {
-      if (!codec<Value>::write(bytes, number, value, depth))
-        return false;
+      auto result = codec<Value>::write(selector, bytes, number, value, depth);
+      if (!result)
+        return result;
     }
-    return true;
+    return compat::monostate{};
   }
 
-  static bool
-    read(reader *input, unsigned actual_wire, std::vector<Value> *values) {
-    // Proto3 packs numeric repetitions; ordinary repetitions remain valid too.
+  template <typename Selector>
+  static bool read(const Selector &selector,
+    reader *input,
+    unsigned actual_wire,
+    std::vector<Value, Allocator> *values) {
     if (2 == actual_wire && 2 != codec<Value>::wire) {
       reader packed{};
       if (!input->block(&packed))
         return false;
       while (packed.position < packed.bytes.size()) {
         Value value{};
-        if (!codec<Value>::read(&packed, codec<Value>::wire, &value))
+        if (!codec<Value>::read(selector, &packed, codec<Value>::wire, &value))
           return input->fail(std::move(packed.error));
-        values->push_back(std::move(value));
+        values->emplace_back(std::move(value));
       }
       return true;
     }
     Value value{};
-    if (!codec<Value>::read(input, actual_wire, &value))
+    if (!codec<Value>::read(selector, input, actual_wire, &value))
       return false;
-    values->push_back(std::move(value));
+    values->emplace_back(std::move(value));
     return true;
   }
 };
 
-template <typename Key, typename Value>
-struct codec<std::map<Key, Value>> {
+template <typename Key, typename Value, typename Compare, typename Allocator>
+struct codec<std::map<Key, Value, Compare, Allocator>> {
   static constexpr unsigned wire = 2;
 
-  static bool write(std::string *bytes,
+  template <typename Selector>
+  static auto write(const Selector &selector,
+    std::string *bytes,
     unsigned number,
-    const std::map<Key, Value> &values,
-    unsigned depth) {
+    const std::map<Key, Value, Compare, Allocator> &values,
+    unsigned depth) -> compat::expected<compat::monostate, std::string> {
+    if (nesting_limit <= depth)
+      return compat::unexpected<std::string>{
+        "message nesting exceeds 64 levels"};
     for (const auto &entry : values) {
       std::string message;
-      if (!codec<Key>::write(&message, 1, entry.first, depth + 1)
-        || !codec<Value>::write(&message, 2, entry.second, depth + 1))
-        return false;
-      codec<std::string>::write(bytes, number, message, depth);
+      const auto key_result =
+        codec<Key>::write(selector, &message, 1, entry.first, depth + 1);
+      if (!key_result)
+        return key_result;
+      const auto mapped =
+        codec<Value>::write(selector, &message, 2, entry.second, depth + 1);
+      if (!mapped)
+        return mapped;
+      const auto framed =
+        codec<std::string>::write(selector, bytes, number, message, depth);
+      if (!framed)
+        return framed;
     }
-    return true;
+    return compat::monostate{};
   }
 
-  static bool
-    read(reader *input, unsigned actual_wire, std::map<Key, Value> *values) {
+  template <typename Selector>
+  static bool read(const Selector &selector,
+    reader *input,
+    unsigned actual_wire,
+    std::map<Key, Value, Compare, Allocator> *values) {
     reader entry{};
     if (wire != actual_wire)
       return input->fail("map has an incompatible wire type");
@@ -271,9 +513,10 @@ struct codec<std::map<Key, Value>> {
       if (!entry.varint(&tag) || !(tag >> 3) || (tag >> 3) > 0x1fffffff)
         return input->fail("invalid map field number");
       const bool valid = 1 == (tag >> 3)
-        ? codec<Key>::read(&entry, tag & 7, &key_value)
-        : 2 == (tag >> 3) ? codec<Value>::read(&entry, tag & 7, &value)
-                          : entry.skip(tag & 7);
+        ? codec<Key>::read(selector, &entry, tag & 7, &key_value)
+        : 2 == (tag >> 3)
+        ? codec<Value>::read(selector, &entry, tag & 7, &value)
+        : entry.skip(tag & 7);
       if (!valid)
         return input->fail(std::move(entry.error));
     }
@@ -286,137 +529,447 @@ template <typename Value>
 struct codec<compat::optional<Value>> {
   static constexpr unsigned wire = codec<Value>::wire;
 
-  static bool write(std::string *bytes,
+  template <typename Selector>
+  static auto write(const Selector &selector,
+    std::string *bytes,
     unsigned number,
     const compat::optional<Value> &value,
-    unsigned depth) {
-    return !value || codec<Value>::write(bytes, number, *value, depth);
+    unsigned depth) -> compat::expected<compat::monostate, std::string> {
+    return value
+      ? codec<Value>::write(selector, bytes, number, *value, depth)
+      : compat::expected<compat::monostate, std::string>{compat::monostate{}};
   }
 
-  static bool
-    read(reader *input, unsigned actual_wire, compat::optional<Value> *value) {
+  template <typename Selector>
+  static bool read(const Selector &selector,
+    reader *input,
+    unsigned actual_wire,
+    compat::optional<Value> *value) {
     if (!*value)
-      *value = compat::make_optional<Value>();
-    return codec<Value>::read(input, actual_wire, &**value);
+      value->emplace();
+    return codec<Value>::read(selector, input, actual_wire, &**value);
   }
 };
 
-// C++11 lambda adapter for the bound-field visitor.
-struct cpp11_write_fields {
-  std::string &bytes;
-  unsigned &number;
+// C++11's named visitors retain typed field bindings without generic lambdas.
+template <typename Selector, typename Layout>
+struct write_field {
+  const Selector &selector;
+  std::string *bytes;
+  const Layout &layout;
   unsigned depth;
-  bool &valid;
 
-  template <typename Record, typename _F>
-  void operator()(omni::data_member_binding_t<Record, _F> field) const {
-    const auto index = ++this->number;
-    if (this->valid)
-      this->valid = codec<typename decltype(field)::type>::write(
-        &this->bytes, index, field.value(), this->depth);
+  template <typename Field>
+  auto operator()(compat::monostate, Field field) const
+    -> compat::expected<compat::monostate, std::string> {
+    return codec<compat::remove_cv_t<typename Field::type>>::write(
+      this->selector,
+      this->bytes,
+      this->layout.number(field.name()),
+      field.value(),
+      this->depth);
   }
 };
 
 template <typename Field>
-typename std::enable_if<Field::has_reference_access(), bool>::type
-  read_bound(reader *input, unsigned wire, Field field) {
-  return codec<typename Field::type>::read(input, wire, &field.ref());
+bool fits_field(Field, const typename Field::type &, std::true_type) {
+  return true;
 }
 
 template <typename Field>
-typename std::enable_if<!Field::has_reference_access(), bool>::type
-  read_bound(reader *input, unsigned wire, Field field) {
-  typename Field::type value{};
-  if (!codec<typename Field::type>::read(input, wire, &value))
-    return false;
-  field.set_value(value);
-  return field.value() == value || input->fail("value does not fit the field");
+bool fits_field(Field field,
+  const typename Field::type &value,
+  std::false_type) {
+  return field.value() == value;
 }
 
-struct cpp11_read_field {
-  reader &input;
+template <typename Selector, typename Layout>
+struct read_field {
+  const Selector &selector;
+  reader *input;
+  const Layout &layout;
   unsigned number;
   unsigned wire;
-  unsigned &index;
-  bool &found;
-  bool &valid;
 
-  template <typename Record, typename _F>
-  void operator()(omni::data_member_binding_t<Record, _F> field) const {
-    if (++this->index != this->number)
-      return;
-    this->found = true;
-    this->valid = read_bound(&this->input, this->wire, field);
+  template <typename Field>
+  auto operator()(bool found, Field field) const
+    -> compat::expected<bool, std::string> {
+    if (found || this->layout.number(field.name()) != this->number)
+      return found;
+    typename Field::type value = std::move(field).value();
+    if (!codec<typename Field::type>::read(this->selector,
+          this->input,
+          this->wire,
+          &value))
+      return compat::unexpected<std::string>{std::move(this->input->error)};
+    field.set_value(std::move(value));
+    if (!fits_field(field,
+          value,
+          compat::bool_constant<Field::has_reference_access()>{}))
+      return compat::unexpected<std::string>{"value does not fit the field"};
+    return true;
   }
 };
 
 template <typename Value>
-struct codec<Value,
-  compat::enable_if_t<omni::is_reflected_record<Value>::value>> {
+struct record_codec {
   static constexpr unsigned wire = 2;
 
-  static bool
-    write_message(std::string *bytes, const Value &value, unsigned depth) {
-    static_assert(!omni::meta_for<Value>::is_union(),
-      "Protobuf mapping does not support unions");
+  template <typename Selector>
+  static auto write_message(const Selector &selector,
+    std::string *bytes,
+    const Value &value,
+    unsigned depth) -> compat::expected<compat::monostate, std::string> {
     if (nesting_limit <= depth)
-      return false;
-    unsigned number = 0;
-    bool valid = true;
+      return compat::unexpected<std::string>{
+        "message nesting exceeds 64 levels"};
+    if (omni::meta_for<Value>::is_union())
+      return compat::unexpected<std::string>{"protobuf unions are unsupported"};
+    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(strategy);
+    if (!layout)
+      return compat::unexpected<std::string>{layout.error()};
+    constexpr auto members = omni::meta_for<Value>::accessible_data_members()
+      | omni::fn::filter(
+        omni::fn::is_non_static && omni::fn::is_non_functional);
+    const auto selected =
+      members | omni::fn::filter(strategy.record.filter_fields);
+    const auto checked = omni::fn::try_fold(check_field_type{},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      selected);
+    if (!checked)
+      return checked;
     const auto binding = omni::meta_for<Value>::bind(value);
-    binding.accessible_data_members()
-      | omni::fn::filter<omni::fn::non_static>()
-      | omni::fn::each(cpp11_write_fields{*bytes, number, depth + 1, valid});
-    return valid;
+    return omni::fn::try_fold(
+      write_field<Selector, typename decltype(layout)::value_type>{selector,
+        bytes,
+        *layout,
+        depth + 1},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      binding.accessible_data_members()
+        | omni::fn::filter(
+          omni::fn::is_non_static && omni::fn::is_non_functional)
+        | omni::fn::filter(strategy.record.filter_fields));
   }
 
-  static bool write(std::string *bytes,
+  template <typename Selector>
+  static auto write(const Selector &selector,
+    std::string *bytes,
     unsigned number,
     const Value &value,
-    unsigned depth) {
+    unsigned depth) -> compat::expected<compat::monostate, std::string> {
     std::string nested;
-    return write_message(&nested, value, depth)
-      && codec<std::string>::write(bytes, number, nested, depth);
+    const auto result = write_message(selector, &nested, value, depth);
+    return result
+      ? codec<std::string>::write(selector, bytes, number, nested, depth)
+      : result;
   }
 
-  static bool read_message(reader *input, Value *value) {
-    static_assert(!omni::meta_for<Value>::is_union(),
-      "Protobuf mapping does not support unions");
+  template <typename Selector>
+  static bool
+    read_message(const Selector &selector, reader *input, Value *value) {
+    if (omni::meta_for<Value>::is_union())
+      return input->fail("protobuf unions are unsupported");
+    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(strategy);
+    if (!layout)
+      return input->fail(layout.error());
+    const auto binding = omni::meta_for<Value>::bind(*value);
+    const auto fields = binding.accessible_data_members()
+      | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
+      | omni::fn::filter(strategy.record.filter_fields)
+      | omni::fn::filter(omni::fn::is_assignable);
+    const auto checked = omni::fn::try_fold(check_field_type{},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      fields);
+    if (!checked)
+      return input->fail(checked.error());
     while (input->position < input->bytes.size()) {
       std::uint64_t tag = 0;
       if (!input->varint(&tag))
         return false;
       if (!(tag >> 3) || (tag >> 3) > 0x1fffffff)
         return input->fail("invalid protobuf field number");
-      unsigned index = 0;
-      bool found = false;
-      bool valid = true;
-      const auto binding = omni::meta_for<Value>::bind(*value);
-      binding.accessible_data_members()
-        | omni::fn::filter<omni::fn::non_static>()
-        | omni::fn::each(cpp11_read_field{*input,
+      const auto found = omni::fn::try_fold(
+        read_field<Selector, typename decltype(layout)::value_type>{selector,
+          input,
+          *layout,
           static_cast<unsigned>(tag >> 3),
-          static_cast<unsigned>(tag & 7),
-          index,
-          found,
-          valid});
-      if (!valid || (!found && !input->skip(tag & 7)))
+          static_cast<unsigned>(tag & 7)},
+        compat::expected<bool, std::string>{false},
+        fields);
+      if (!found)
+        return input->fail(found.error());
+      if (!*found && !input->skip(tag & 7))
         return false;
     }
     return true;
   }
 
-  static bool read(reader *input, unsigned actual_wire, Value *value) {
+  template <typename Selector>
+  static bool read(const Selector &selector,
+    reader *input,
+    unsigned actual_wire,
+    Value *value) {
     reader nested{};
     if (wire != actual_wire)
       return input->fail("message has an incompatible wire type");
     if (!input->block(&nested))
       return false;
-    return read_message(&nested, value) || input->fail(std::move(nested.error));
+    return read_message(selector, &nested, value)
+      || input->fail(std::move(nested.error));
   }
 };
 
-// Schema rendering uses the same traversal order as wire numbering.
+// Decode/merge completes before this pass. An overwritten occurrence must not
+// fail validation of the final value, especially for singular messages/maps.
+template <typename Value>
+struct record_validation;
+
+template <typename Value>
+struct scalar_validation {
+  template <typename Selector>
+  static auto apply(const Selector &, Value *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+};
+
+// Wrapper specializations below must win over generic reflected metadata.
+template <typename Value, typename = void>
+struct validate_value:
+    compat::conditional_t<omni::is_reflected_record<Value>::value,
+      record_validation<Value>,
+      scalar_validation<Value>> {};
+
+template <typename Value, typename Allocator>
+struct validate_value<std::vector<Value, Allocator>> {
+  template <typename Selector>
+  static auto apply(const Selector &selector,
+    std::vector<Value, Allocator> *values)
+    -> compat::expected<compat::monostate, std::string> {
+    for (auto &value : *values) {
+      const auto checked =
+        validate_value<Value>::apply(selector, std::addressof(value));
+      if (!checked)
+        return checked;
+    }
+    return compat::monostate{};
+  }
+};
+
+// vector<bool> exposes proxy references; Boolean elements have no nested
+// fields.
+template <typename Allocator>
+struct validate_value<std::vector<bool, Allocator>> {
+  template <typename Selector>
+  static auto apply(const Selector &, std::vector<bool, Allocator> *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+};
+
+template <typename Key, typename Value, typename Compare, typename Allocator>
+struct validate_value<std::map<Key, Value, Compare, Allocator>> {
+  template <typename Selector>
+  static auto apply(const Selector &selector,
+    std::map<Key, Value, Compare, Allocator> *values)
+    -> compat::expected<compat::monostate, std::string> {
+    for (auto &entry : *values) {
+      const auto checked =
+        validate_value<Value>::apply(selector, std::addressof(entry.second));
+      if (!checked)
+        return checked;
+    }
+    return compat::monostate{};
+  }
+};
+
+template <typename Value>
+struct validate_value<compat::optional<Value>> {
+  template <typename Selector>
+  static auto apply(const Selector &selector, compat::optional<Value> *value)
+    -> compat::expected<compat::monostate, std::string> {
+    return *value
+      ? validate_value<Value>::apply(selector, std::addressof(**value))
+      : compat::expected<compat::monostate, std::string>{compat::monostate{}};
+  }
+};
+
+template <typename Check, typename Value, typename = void>
+struct is_validator_for: std::false_type {};
+
+template <typename Check, typename Value>
+struct is_validator_for<Check,
+  Value,
+  compat::void_t<typename compat::decay_t<
+    compat::invoke_result_t<Check, Value &&>>::value_type>>:
+    std::is_same<Value,
+      typename compat::decay_t<
+        compat::invoke_result_t<Check, Value &&>>::value_type> {};
+
+template <bool AcceptsValue>
+struct validate_with_case;
+
+template <>
+struct validate_with_case<false> {
+  template <typename Check, typename Value>
+  auto operator()(const Check &, Value *) const
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::unexpected<std::string>{
+      "field validator does not accept its configured value type"};
+  }
+};
+
+template <>
+struct validate_with_case<true> {
+  template <typename Check, typename Value>
+  auto operator()(const Check &check, Value *value) const
+    -> compat::expected<compat::monostate, std::string> {
+    auto checked = compat::invoke(check, std::move(*value));
+    static_assert(traits::is_expected_like<decltype(checked)>::value,
+      "Protobuf validators return expected<T, string-like Error>");
+    if (!checked) {
+      const compat::string_view error{checked.error()};
+      return compat::unexpected<std::string>{error.empty()
+          ? std::string{}
+          : std::string{error.data(), error.size()}};
+    }
+    *value = std::move(*checked);
+    return compat::monostate{};
+  }
+};
+
+template <typename Value>
+struct validate_with {
+  Value *value;
+
+  template <typename Check>
+  auto operator()(compat::monostate, const Check &check) const
+    -> compat::expected<compat::monostate, std::string> {
+    return validate_with_case<is_validator_for<const Check &, Value>::value>{}(
+      check,
+      this->value);
+  }
+};
+
+template <typename Field, typename Value>
+struct validate_group {
+  Field field;
+  Value *value;
+
+  template <typename Group, std::size_t... Index>
+  auto apply(const Group &group, compat::index_sequence<Index...>) const
+    -> compat::expected<compat::monostate, std::string> {
+    return omni::fn::try_fold(validate_with<Value>{this->value},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      std::tie(std::get<Index + 1>(group)...));
+  }
+
+  template <typename Group>
+  auto selected(const Group &, std::false_type) const
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+
+  template <typename Group>
+  auto selected(const Group &group, std::true_type) const
+    -> compat::expected<compat::monostate, std::string> {
+    return this->apply(group,
+      compat::make_index_sequence<std::tuple_size<Group>::value - 1>{});
+  }
+
+  template <typename Group>
+  auto select(const Group &group, std::true_type) const
+    -> compat::expected<compat::monostate, std::string> {
+    using key_type = typename std::tuple_element<0, Group>::type;
+    return this->selected(group,
+      compat::bool_constant<key_type::equals(Field{}.name())>{});
+  }
+
+  template <typename Group>
+  auto select(const Group &group, std::false_type) const
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::string_view{std::get<0>(group)}
+        == compat::string_view{this->field.name()}
+      ? this->selected(group, std::true_type{})
+      : compat::expected<compat::monostate, std::string>{compat::monostate{}};
+  }
+
+  template <typename Group>
+  auto operator()(compat::monostate, const Group &group) const
+    -> compat::expected<compat::monostate, std::string> {
+    return this->select(group,
+      compat::bool_constant<
+        traits::is_specialization_of<omni::cpp11_static_string,
+          decltype(std::get<0>(group))>()>{});
+  }
+};
+
+template <typename Selector, typename Groups>
+struct validate_field {
+  const Selector &selector;
+  const Groups &groups;
+
+  template <typename Field>
+  auto operator()(compat::monostate, Field field) const
+    -> compat::expected<compat::monostate, std::string> {
+    typename Field::type value = std::move(field).value();
+    const auto nested =
+      validate_value<typename Field::type>::apply(this->selector,
+        std::addressof(value));
+    if (!nested)
+      return nested;
+    const auto checked = omni::fn::try_fold(
+      validate_group<typename Field::meta, typename Field::type>{{},
+        std::addressof(value)},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      this->groups);
+    if (!checked)
+      return checked;
+    field.set_value(std::move(value));
+    return compat::monostate{};
+  }
+};
+
+template <typename Value>
+struct record_validation {
+  template <typename Selector>
+  static auto apply(const Selector &selector, Value *value)
+    -> compat::expected<compat::monostate, std::string> {
+    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(strategy);
+    if (!layout)
+      return compat::unexpected<std::string>{layout.error()};
+    const auto binding = omni::meta_for<Value>::bind(*value);
+    const auto checked = omni::fn::try_fold(
+      validate_field<Selector, decltype(strategy.record.validate_fields)>{
+        selector,
+        strategy.record.validate_fields},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      binding.accessible_data_members()
+        | omni::fn::filter(
+          omni::fn::is_non_static && omni::fn::is_non_functional)
+        | omni::fn::filter(strategy.record.filter_fields)
+        | omni::fn::filter(omni::fn::is_assignable));
+    if (!checked)
+      return checked;
+    return finish(strategy.record.finalize, value);
+  }
+
+  static auto finish(const omni::fn::identity &, Value *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+
+  template <typename Finalize>
+  static auto finish(const Finalize &finalize, Value *value)
+    -> compat::expected<compat::monostate, std::string> {
+    return validate_with_case<
+      is_validator_for<const Finalize &, Value>::value>{}(finalize, value);
+  }
+};
+
 inline std::string identifier(std::string text) {
   for (auto &c : text) {
     if (!(('a' <= c && 'z' >= c) || ('A' <= c && 'Z' >= c)
@@ -428,19 +981,62 @@ inline std::string identifier(std::string text) {
   return text;
 }
 
-template <typename Value, typename = void>
-struct schema;
+// Retain original names so two distinct C++ types cannot silently collapse
+// to one sanitized protobuf identifier.
+struct schema_output {
+  std::string text;
+  std::map<std::string, std::string> types;
+
+  auto enter(const std::string &name, const std::string &original)
+    -> compat::expected<bool, std::string> {
+    const auto found = this->types.find(name);
+    if (found != this->types.end()) {
+      if (found->second != original)
+        return compat::unexpected<std::string>{
+          "C++ types have the same protobuf schema name"};
+      return false;
+    }
+    this->types.emplace(name, original);
+    return true;
+  }
+};
 
 template <typename Value>
-struct schema<Value,
-  compat::enable_if_t<std::is_integral<Value>::value>> {
+struct record_schema;
+
+template <typename Value>
+struct unsupported_schema {
+  static std::string name() {
+    return {};
+  }
+
+  template <typename Selector>
+  static auto define(const Selector &, schema_output *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::unexpected<std::string>{"unsupported protobuf field type"};
+  }
+};
+
+template <typename Value, typename = void>
+struct schema:
+    compat::conditional_t<omni::is_reflected_record<Value>::value,
+      record_schema<Value>,
+      unsupported_schema<Value>> {};
+
+template <typename Value>
+struct schema<Value, compat::enable_if_t<std::is_integral<Value>::value>> {
   static std::string name() {
     return std::is_same<bool, Value>::value ? "bool"
       : std::is_signed<Value>::value
       ? (4 >= sizeof(Value) ? "int32" : "int64")
       : (4 >= sizeof(Value) ? "uint32" : "uint64");
   }
-  static void define(std::string *, std::set<std::string> *) {}
+
+  template <typename Selector>
+  static auto define(const Selector &, schema_output *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
 };
 
 template <typename Value>
@@ -449,7 +1045,16 @@ struct schema<Value,
   static std::string name() {
     return 4 == sizeof(Value) ? "float" : "double";
   }
-  static void define(std::string *, std::set<std::string> *) {}
+
+  template <typename Selector>
+  static auto define(const Selector &, schema_output *)
+    -> compat::expected<compat::monostate, std::string> {
+    const auto error = representation<Value>::error();
+    return error.empty()
+      ? compat::expected<compat::monostate, std::string>{compat::monostate{}}
+      : compat::expected<compat::monostate, std::string>{
+          compat::unexpected<std::string>{error}};
+  }
 };
 
 template <>
@@ -457,66 +1062,93 @@ struct schema<std::string> {
   static std::string name() {
     return "string";
   }
-  static void define(std::string *, std::set<std::string> *) {}
+
+  template <typename Selector>
+  static auto define(const Selector &, schema_output *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
 };
 
 template <typename Value>
-struct schema<Value,
-  compat::enable_if_t<std::is_enum<Value>::value>> {
+struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
   static std::string name() {
     return identifier(omni::meta_for<Value>::qualified_type_name());
   }
-  static void define(std::string *text, std::set<std::string> *seen) {
+
+  template <typename Selector>
+  static auto define(const Selector &, schema_output *output)
+    -> compat::expected<compat::monostate, std::string> {
     const auto type = name();
-    if (!seen->insert(type).second)
-      return;
-    const auto names = omni::meta_for<Value>::enumerators();
+    const auto entered =
+      output->enter(type, omni::meta_for<Value>::qualified_type_name());
+    if (!entered)
+      return compat::unexpected<std::string>{entered.error()};
+    if (!*entered)
+      return compat::monostate{};
+    const auto error = representation<Value>::error();
+    if (!error.empty())
+      return compat::unexpected<std::string>{error};
+    constexpr auto names = omni::meta_for<Value>::enumerators();
     std::set<std::int64_t> values;
     for (const auto &entry : names)
       values.insert(static_cast<std::int64_t>(entry.first));
-    *text += "enum " + type + " {\n";
+    output->text += "enum " + type + " {\n";
     if (values.size() != names.size())
-      *text += "  option allow_alias = true;\n";
-    // Proto3 needs a zero first value. Preserve real zero names when present.
+      output->text += "  option allow_alias = true;\n";
     if (!values.count(0)) {
       std::string zero = "unspecified";
-      while (names.end()
-        != std::find_if(names.begin(),
-          names.end(),
-          [&zero](const typename decltype(names)::value_type &entry) {
-            return identifier(entry.second) == zero;
-          }))
+      while (compat::invoke([names, &zero] {
+        for (const auto &entry : names)
+          if (identifier(entry.second) == zero)
+            return true;
+        return false;
+      }))
         zero += '_';
-      *text += "  " + type + '_' + zero + " = 0;\n";
+      output->text += "  " + type + '_' + zero + " = 0;\n";
     }
     for (const bool zero : {true, false}) {
       for (const auto &entry : names) {
         if (zero == (0 == static_cast<std::int64_t>(entry.first)))
-          *text += "  " + type + '_' + identifier(entry.second) + " = "
+          output->text += "  " + type + '_' + identifier(entry.second) + " = "
             + std::to_string(static_cast<std::int64_t>(entry.first)) + ";\n";
       }
     }
-    *text += "}\n";
+    output->text += "}\n";
+    return compat::monostate{};
   }
 };
 
-template <typename Value>
-struct schema<std::vector<Value>> {
+template <typename Value, typename Allocator>
+struct schema<std::vector<Value, Allocator>> {
   static std::string name() {
     return "repeated " + schema<Value>::name();
   }
-  static void define(std::string *text, std::set<std::string> *seen) {
-    schema<Value>::define(text, seen);
+
+  template <typename Selector>
+  static auto define(const Selector &selector, schema_output *output)
+    -> compat::expected<compat::monostate, std::string> {
+    const auto error = representation<std::vector<Value, Allocator>>::error();
+    return error.empty() ? schema<Value>::define(selector, output)
+                         : compat::expected<compat::monostate, std::string>{
+                             compat::unexpected<std::string>{error}};
   }
 };
 
-template <typename Key, typename Value>
-struct schema<std::map<Key, Value>> {
+template <typename Key, typename Value, typename Compare, typename Allocator>
+struct schema<std::map<Key, Value, Compare, Allocator>> {
   static std::string name() {
     return "map<" + schema<Key>::name() + ", " + schema<Value>::name() + ">";
   }
-  static void define(std::string *text, std::set<std::string> *seen) {
-    schema<Value>::define(text, seen);
+
+  template <typename Selector>
+  static auto define(const Selector &selector, schema_output *output)
+    -> compat::expected<compat::monostate, std::string> {
+    const auto error =
+      representation<std::map<Key, Value, Compare, Allocator>>::error();
+    return error.empty() ? schema<Value>::define(selector, output)
+                         : compat::expected<compat::monostate, std::string>{
+                             compat::unexpected<std::string>{error}};
   }
 };
 
@@ -525,119 +1157,171 @@ struct schema<compat::optional<Value>> {
   static std::string name() {
     return "optional " + schema<Value>::name();
   }
-  static void define(std::string *text, std::set<std::string> *seen) {
-    schema<Value>::define(text, seen);
+
+  template <typename Selector>
+  static auto define(const Selector &selector, schema_output *output)
+    -> compat::expected<compat::monostate, std::string> {
+    const auto error = representation<compat::optional<Value>>::error();
+    return error.empty() ? schema<Value>::define(selector, output)
+                         : compat::expected<compat::monostate, std::string>{
+                             compat::unexpected<std::string>{error}};
   }
 };
 
-struct cpp11_schema_fields {
-  std::string &fields;
-  std::string &definitions;
-  std::set<std::string> &seen;
-  unsigned &index;
+template <typename Selector, typename Layout>
+struct schema_field {
+  const Selector &selector;
+  const Layout &layout;
+  schema_output *output;
+  std::string *fields;
 
-  template <typename _F>
-  void operator()(omni::data_member_meta_t<_F> field) const {
-    using field_type = typename decltype(field)::type;
-    schema<field_type>::define(&this->definitions, &this->seen);
-    this->fields += "  " + schema<field_type>::name() + " " + field.name()
-      + " = " + std::to_string(++this->index) + ";\n";
+  template <typename Field>
+  auto operator()(compat::monostate, Field field) const
+    -> compat::expected<compat::monostate, std::string> {
+    using value_type = compat::remove_cv_t<typename Field::type>;
+    const auto defined =
+      schema<value_type>::define(this->selector, this->output);
+    if (!defined)
+      return defined;
+    *this->fields += "  " + schema<value_type>::name() + " " + field.name()
+      + " = " + std::to_string(this->layout.number(field.name())) + ";\n";
+    return compat::monostate{};
   }
 };
 
 template <typename Value>
-struct schema<Value,
-  compat::enable_if_t<omni::is_reflected_record<Value>::value>> {
+struct record_schema {
   static std::string name() {
     return identifier(omni::meta_for<Value>::qualified_type_name());
   }
-  static void define(std::string *text, std::set<std::string> *seen) {
+
+  template <typename Selector>
+  static auto define(const Selector &selector, schema_output *output)
+    -> compat::expected<compat::monostate, std::string> {
     const auto type = name();
-    if (!seen->insert(type).second)
-      return;
+    const auto entered =
+      output->enter(type, omni::meta_for<Value>::qualified_type_name());
+    if (!entered)
+      return compat::unexpected<std::string>{entered.error()};
+    if (!*entered)
+      return compat::monostate{};
+    if (omni::meta_for<Value>::is_union())
+      return compat::unexpected<std::string>{"protobuf unions are unsupported"};
+    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(strategy);
+    if (!layout)
+      return compat::unexpected<std::string>{layout.error()};
+    constexpr auto members = omni::meta_for<Value>::accessible_data_members()
+      | omni::fn::filter(
+        omni::fn::is_non_static && omni::fn::is_non_functional);
+    const auto selected =
+      members | omni::fn::filter(strategy.record.filter_fields);
     std::string fields;
-    unsigned index = 0;
-    omni::meta_for<Value>::accessible_data_members()
-      | omni::fn::filter<omni::fn::non_static>()
-      | omni::fn::each(cpp11_schema_fields{fields, *text, *seen, index});
-    *text += "message " + type + " {\n" + fields + "}\n";
+    const auto defined = omni::fn::try_fold(
+      schema_field<Selector, typename decltype(layout)::value_type>{selector,
+        *layout,
+        output,
+        &fields},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      selected);
+    if (!defined)
+      return defined;
+    output->text += "message " + type + " {\n" + fields + "}\n";
+    return compat::monostate{};
   }
 };
 
-template <typename Record>
-struct cpp11_serialize_record {
+template <typename Record, typename Selector>
+struct serialize_record {
   const Record &value;
+  const Selector &selector;
 
   template <typename _M>
-  compat::expected<std::string, std::string> operator()(
-    omni::record_meta_t<_M>) const {
+  auto operator()(omni::record_meta_t<_M>) const
+    -> compat::expected<std::string, std::string> {
     std::string bytes;
-    return codec<Record>::write_message(&bytes, this->value, 0)
-      ? compat::expected<std::string, std::string>{std::move(bytes)}
-      : compat::expected<std::string, std::string>{
-          compat::unexpected<std::string>{"message nesting exceeds 64 levels"}};
+    const auto result =
+      codec<Record>::write_message(this->selector, &bytes, this->value, 0);
+    return result ? compat::expected<std::string, std::string>{std::move(bytes)}
+                  : compat::expected<std::string, std::string>{
+                      compat::unexpected<std::string>{result.error()}};
   }
 };
 
-template <typename Record>
-struct cpp11_deserialize_record {
+template <typename Record, typename Selector>
+struct deserialize_record {
   compat::string_view bytes;
+  const Selector &selector;
 
   template <typename _M>
-  compat::expected<Record, std::string> operator()(
-    omni::record_meta_t<_M>) const {
+  auto operator()(omni::record_meta_t<_M>) const
+    -> compat::expected<Record, std::string> {
     Record value{};
     reader input{this->bytes, 0, 0, {}};
-    return codec<Record>::read_message(&input, &value)
-      ? compat::expected<Record, std::string>{std::move(value)}
-      : compat::expected<Record, std::string>{
-          compat::unexpected<std::string>{std::move(input.error)}};
+    if (!codec<Record>::read_message(this->selector, &input, &value))
+      return compat::unexpected<std::string>{std::move(input.error)};
+    const auto checked = validate_value<Record>::apply(this->selector, &value);
+    return checked ? compat::expected<Record, std::string>{std::move(value)}
+                   : compat::expected<Record, std::string>{
+                       compat::unexpected<std::string>{checked.error()}};
   }
 };
 
-template <typename Record>
-struct cpp11_render_schema {
+template <typename Record, typename Selector>
+struct render_schema {
+  const Selector &selector;
+
   template <typename _M>
-  std::string operator()(omni::record_meta_t<_M>) const {
-    std::string text = "syntax = \"proto3\";\n\n";
-    std::set<std::string> seen;
-    schema<Record>::define(&text, &seen);
-    return text;
+  auto operator()(omni::record_meta_t<_M>) const
+    -> compat::expected<std::string, std::string> {
+    schema_output output{"syntax = \"proto3\";\n\n", {}};
+    const auto result = schema<Record>::define(this->selector, &output);
+    return result
+      ? compat::expected<std::string, std::string>{std::move(output.text)}
+      : compat::expected<std::string, std::string>{
+          compat::unexpected<std::string>{result.error()}};
   }
 };
 
 } // namespace detail
 } // namespace reflected_scope
 
-namespace core {
-
+template <typename StrategyFor>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value))
-auto serialize(const Record &value)
+auto serialize_t<StrategyFor>::
+  operator()(const Record &value) const
   -> compat::expected<std::string, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::cpp11_serialize_record<Record>{value},
+    reflected_scope::detail::serialize_record<Record, StrategyFor>{value,
+      this->strategy_for},
     omni::type_t<Record>{});
 }
 
+template <typename StrategyFor>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value
     && std::is_default_constructible<Record>::value))
-auto deserialize(omni::type_t<Record>, compat::string_view bytes)
+auto deserialize_t<StrategyFor>::
+  operator()(omni::type_t<Record>, compat::string_view bytes) const
   -> compat::expected<Record, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::cpp11_deserialize_record<Record>{bytes},
+    reflected_scope::detail::deserialize_record<Record, StrategyFor>{bytes,
+      this->strategy_for},
     omni::type_t<Record>{});
 }
 
+template <typename StrategyFor>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value))
-std::string render_proto(omni::type_t<Record>) {
+auto render_proto_t<StrategyFor>::
+  operator()(omni::type_t<Record>) const
+  -> compat::expected<std::string, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::cpp11_render_schema<Record>{},
+    reflected_scope::detail::render_schema<Record, StrategyFor>{
+      this->strategy_for},
     omni::type_t<Record>{});
 }
 
-} // namespace core
 } // namespace protobuf
 } // namespace omni

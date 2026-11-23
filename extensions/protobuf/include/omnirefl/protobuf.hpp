@@ -2,58 +2,131 @@
 // Copyright (c) 2024 Sergei Kolesnik
 #pragma once
 
-/** Declaration-order Protobuf mapping for reflected C++ records.
- * serialize writes wire bytes; deserialize maps wire fields into a requested
- * record. render_proto describes the same field numbering as a proto3 schema.
- * No Google runtime is required. Compatible with C++11 and later.
- * Guide: extras/extensions/protobuf/guide/main.cpp.
- */
+/** Protobuf wire mapping and matching proto3 schema generation.
+ * No Google runtime is required. C++11 and later.
+ * Guide: extras/extensions/protobuf/guide/main.cpp. */
 
-#include <omnirefl/extensions/compat.hpp>
+// FIXME: [high] Diagnostics-bearing validators need a shared reporting
+// contract; expected<Record, string> cannot preserve successful warnings.
+// Accept expected-returning validators until that contract is available.
+
+#include <omnirefl/protobuf/strategy.hpp>
 #include <omnirefl/reflected_scope.hpp>
 
 #include <string>
 #include <type_traits>
+#include <utility>
 
 namespace omni {
 namespace protobuf {
-namespace core {
 
-/** Serialize accessible non-static record members into Protobuf wire bytes.
- * Field numbers follow declaration order, starting at one. Reordering fields
- * changes the wire contract. Nested records, enums, vectors, maps, and optional
- * values use the same mapping recursively. */
-OMNI_CONSTRAINED_TEMPLATE((typename Record),
-  (std::is_class<Record>::value && !std::is_const<Record>::value))
-auto serialize(const Record &value)
-  -> compat::expected<std::string, std::string>;
+/** Serialize a reflected record into owned Protobuf bytes. */
+template <typename StrategyFor = strategy_for_t>
+struct serialize_t: detail::strategy_for_updates<serialize_t, StrategyFor> {
+  using tdm_provider = detail::strategy_for_updates<serialize_t, StrategyFor>;
 
-/** Deserialize Protobuf bytes into a value-initialized record.
- * Unknown fields are skipped. Later singular values win, repeated values
- * append, and repeated nested messages merge. Missing fields retain Record{}
- * defaults. Input is borrowed for this call; returned values and errors own
- * their storage. Groups and extensions are not supported.
- *
- * Mapping is guided by reflected field types: a length-delimited wire payload
- * alone cannot distinguish a string, nested message, or packed repetition. */
-OMNI_CONSTRAINED_TEMPLATE((typename Record),
-  (std::is_class<Record>::value && !std::is_const<Record>::value
-    && std::is_default_constructible<Record>::value))
-auto deserialize(omni::type_t<Record> record_type, compat::string_view bytes)
-  -> compat::expected<Record, std::string>;
+  // strategy_for :: type<Record> -> message_strategy
+  StrategyFor strategy_for OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_strategy_for;
 
-/** Render the proto3 schema used by this record's declaration-order mapping. */
-OMNI_CONSTRAINED_TEMPLATE((typename Record),
-  (std::is_class<Record>::value && !std::is_const<Record>::value))
-std::string render_proto(omni::type_t<Record> record_type);
+  /** serialize :: Record -> expected<bytes, string>
+   * Nested records use the same .strategy_for selector.
+   * See \ref message_strategy_t for numbering and field selection. */
+  OMNI_CONSTRAINED_TEMPLATE((typename Record),
+    (std::is_class<Record>::value && !std::is_const<Record>::value))
+  auto operator()(const Record &value) const
+    -> compat::expected<std::string, std::string>;
 
-} // namespace core
+// Before C++17, aggregate bases need constructors for tdm_ updates.
+#if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
+  constexpr serialize_t(): strategy_for{} {}
 
-// There are no bound configuration arguments, so the public entry points
-// expose the core functions directly rather than adding convenience wrappers.
-using core::deserialize;
-using core::render_proto;
-using core::serialize;
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector),
+    (std::is_constructible<StrategyFor, Selector &&>::value))
+  constexpr serialize_t(Selector &&s)
+      : strategy_for(std::forward<Selector>(s)) {}
+#endif
+};
+
+/** Deserialize Protobuf bytes into a value-initialized record. */
+template <typename StrategyFor = strategy_for_t>
+struct deserialize_t: detail::strategy_for_updates<deserialize_t, StrategyFor> {
+  using tdm_provider = detail::strategy_for_updates<deserialize_t, StrategyFor>;
+
+  // strategy_for :: type<Record> -> message_strategy
+  StrategyFor strategy_for OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_strategy_for;
+
+  /** deserialize :: (type<Record>, bytes) -> expected<Record, string>
+   * Unknown fields are skipped; last singular/map entries win. Repeated
+   * values append, while occurrences of a singular embedded message merge.
+   * Missing and nonassignable fields retain Record{} defaults. Nonassignable
+   * fields are not validated individually. Validation checks the assembled
+   * result, including defaults, after all occurrences have been merged.
+   * Validators return expected<T, string-like Error> and preserve values.
+   * Input is borrowed for this call; results and errors own their storage. */
+  OMNI_CONSTRAINED_TEMPLATE((typename Record),
+    (std::is_class<Record>::value && !std::is_const<Record>::value
+      && std::is_default_constructible<Record>::value))
+  auto operator()(omni::type_t<Record>, compat::string_view bytes) const
+    -> compat::expected<Record, std::string>;
+
+// Before C++17, aggregate bases need constructors for tdm_ updates.
+#if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
+  constexpr deserialize_t(): strategy_for{} {}
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector),
+    (std::is_constructible<StrategyFor, Selector &&>::value))
+  constexpr deserialize_t(Selector &&s)
+      : strategy_for(std::forward<Selector>(s)) {}
+#endif
+};
+
+/** Render the proto3 schema used by the configured wire mapping. */
+template <typename StrategyFor = strategy_for_t>
+struct render_proto_t:
+    detail::strategy_for_updates<render_proto_t, StrategyFor> {
+  using tdm_provider =
+    detail::strategy_for_updates<render_proto_t, StrategyFor>;
+
+  // strategy_for :: type<Record> -> message_strategy
+  StrategyFor strategy_for OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_strategy_for;
+
+  /** render_proto :: type<Record> -> expected<string, string>
+   * Uses the same selected fields and numbers as serialize/deserialize.
+   * Invalid numbering or unsupported protobuf representations return errors.
+   * Field validators remain runtime checks, not protobuf schema options.
+   * Names must be valid protobuf identifiers without symbol/JSON-name clashes.
+   */
+  OMNI_CONSTRAINED_TEMPLATE((typename Record),
+    (std::is_class<Record>::value && !std::is_const<Record>::value))
+  auto operator()(omni::type_t<Record>) const
+    -> compat::expected<std::string, std::string>;
+
+// Before C++17, aggregate bases need constructors for tdm_ updates.
+#if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
+  constexpr render_proto_t(): strategy_for{} {}
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector),
+    (std::is_constructible<StrategyFor, Selector &&>::value))
+  constexpr render_proto_t(Selector &&s)
+      : strategy_for(std::forward<Selector>(s)) {}
+#endif
+};
+
+#if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
+inline constexpr serialize_t<> serialize{};
+inline constexpr deserialize_t<> deserialize{};
+inline constexpr render_proto_t<> render_proto{};
+#else
+static constexpr const serialize_t<> &serialize =
+  compat::detail::shared_state<serialize_t<>>::value;
+static constexpr const deserialize_t<> &deserialize =
+  compat::detail::shared_state<deserialize_t<>>::value;
+static constexpr const render_proto_t<> &render_proto =
+  compat::detail::shared_state<render_proto_t<>>::value;
+#endif
 
 } // namespace protobuf
 } // namespace omni
@@ -61,15 +134,12 @@ using core::serialize;
 #include <omnirefl/protobuf/impl.hpp>
 
 #if defined(OMNI_TOOL_RUN)
-// Compatibility wrappers expose their dependencies through value_type and
-// error_type; this mapper does not query their own record metadata.
+// Compatibility wrappers expose dependencies through value_type/error_type;
+// the mapper does not query wrapper record metadata.
 OMNI_SKIP_METADATA(omni::compat::optional<int>,
   omni::compat::expected<int, int>);
 #endif
 
-// TODO: [high] Provide stable explicit field IDs and reserved field numbers;
-// declaration-order numbering is not suitable for evolving published schemas.
-// TODO: [high] Define type-mapping customization before extending the supported
-// representations. Metadata-dependent adapters belong in reflected_scope.
-// TODO: Validate UTF-8 string contents and protobuf schema identifiers.
-// TODO: Consider configurable nesting and input-size limits.
+// TODO: [medium] Support reserved field numbers for deleted schema members.
+// TODO: [medium] Define explicit custom wire representations before adding
+// byte-mapping callbacks; an opaque callback cannot imply a .proto schema.

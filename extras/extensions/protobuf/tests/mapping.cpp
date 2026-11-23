@@ -22,8 +22,8 @@ TEST(protobuf_mapping, round_trips_records_repeated_values_and_maps) {
   EXPECT_TRUE(bytes) << bytes.error();
   if (!bytes)
     return;
-  const auto result = omni::protobuf::deserialize(
-    omni::type_t<wire_models::packet>{}, *bytes);
+  const auto result =
+    omni::protobuf::deserialize(omni::type_t<wire_models::packet>{}, *bytes);
   EXPECT_TRUE(result) << result.error();
   if (!result)
     return;
@@ -60,8 +60,8 @@ TEST(protobuf_mapping, matches_the_published_varint_example) {
 TEST(protobuf_mapping, reads_a_bounded_input_view) {
   const std::string framed{"x\x08\x96\x01y", 5};
   const omni::compat::string_view input{framed.data() + 1, 3};
-  const auto result = omni::protobuf::core::deserialize(
-    omni::type_t<integer_record>{}, input);
+  const auto result =
+    omni::protobuf::deserialize(omni::type_t<integer_record>{}, input);
 
   EXPECT_TRUE(result);
   if (result)
@@ -70,8 +70,7 @@ TEST(protobuf_mapping, reads_a_bounded_input_view) {
 
 TEST(protobuf_mapping, retains_diagnostics_after_input_storage_expires) {
   const auto result = [](std::string bytes) {
-    return omni::protobuf::core::deserialize(
-      omni::type_t<integer_record>{},
+    return omni::protobuf::deserialize(omni::type_t<integer_record>{},
       omni::compat::string_view{bytes.data(), bytes.size()});
   }(std::string{"\x08\x80", 2});
 
@@ -82,9 +81,9 @@ TEST(protobuf_mapping, retains_diagnostics_after_input_storage_expires) {
 
 TEST(protobuf_mapping, accepts_packed_and_unpacked_numeric_repetitions) {
   // packet.samples is field 9: packed [1, 2], followed by unpacked 3.
-  const auto value = omni::protobuf::deserialize(
-    omni::type_t<wire_models::packet>{},
-    std::string("\x4a\x02\x01\x02\x48\x03", 6));
+  const auto value =
+    omni::protobuf::deserialize(omni::type_t<wire_models::packet>{},
+      std::string("\x4a\x02\x01\x02\x48\x03", 6));
   EXPECT_TRUE(value) << value.error();
   if (!value)
     return;
@@ -103,9 +102,9 @@ TEST(protobuf_mapping,
 
 TEST(protobuf_mapping, merges_repeated_occurrences_of_a_nested_message) {
   // packet.nested is field 8: city in the first occurrence, count in the next.
-  const auto value = omni::protobuf::deserialize(
-    omni::type_t<wire_models::packet>{},
-    std::string("\x42\x03\x0a\x01x\x42\x02\x10\x07", 9));
+  const auto value =
+    omni::protobuf::deserialize(omni::type_t<wire_models::packet>{},
+      std::string("\x42\x03\x0a\x01x\x42\x02\x10\x07", 9));
   EXPECT_TRUE(value) << value.error();
   if (!value)
     return;
@@ -118,9 +117,9 @@ struct optional_message {
 };
 
 TEST(protobuf_mapping, merges_present_optional_messages) {
-  const auto result = omni::protobuf::deserialize(
-    omni::type_t<optional_message>{},
-    std::string("\x0a\x03\x0a\x01x\x0a\x02\x10\x07", 9));
+  const auto result =
+    omni::protobuf::deserialize(omni::type_t<optional_message>{},
+      std::string("\x0a\x03\x0a\x01x\x0a\x02\x10\x07", 9));
   EXPECT_TRUE(result) << result.error();
   if (!result)
     return;
@@ -146,8 +145,8 @@ TEST(protobuf_mapping, bounds_nested_map_messages_consistently) {
   EXPECT_TRUE(encoded) << encoded.error();
   if (!encoded)
     return;
-  EXPECT_TRUE(omni::protobuf::deserialize(
-    omni::type_t<recursive_message>{}, *encoded));
+  EXPECT_TRUE(
+    omni::protobuf::deserialize(omni::type_t<recursive_message>{}, *encoded));
   recursive_message deep{};
   node = &deep;
   for (unsigned depth = 0; depth <= omni::protobuf::detail::nesting_limit;
@@ -166,9 +165,8 @@ TEST(protobuf_mapping, rejects_every_truncated_length_delimited_value) {
   // string field is truncated, either in its length or in its payload.
   for (std::size_t cut = 1; cut < encoded->size(); ++cut) {
     SCOPED_TRACE(cut);
-    EXPECT_FALSE(
-      omni::protobuf::deserialize(
-        omni::type_t<text_record>{}, encoded->substr(0, cut)));
+    EXPECT_FALSE(omni::protobuf::deserialize(omni::type_t<text_record>{},
+      encoded->substr(0, cut)));
   }
 }
 
@@ -184,8 +182,8 @@ TEST(protobuf_mapping, rejects_excessive_nesting_while_decoding) {
     omni::protobuf::detail::varint(&message, entry.size());
     message += entry;
   }
-  const auto result = omni::protobuf::deserialize(
-    omni::type_t<recursive_message>{}, message);
+  const auto result =
+    omni::protobuf::deserialize(omni::type_t<recursive_message>{}, message);
   EXPECT_FALSE(result);
   if (!result)
     EXPECT_NE(std::string::npos, result.error().find("nesting"));
@@ -193,8 +191,8 @@ TEST(protobuf_mapping, rejects_excessive_nesting_while_decoding) {
 
 class malformed_protobuf: public testing::TestWithParam<std::string> {};
 TEST_P(malformed_protobuf, rejects_malformed_input_without_returning_a_record) {
-  EXPECT_FALSE(omni::protobuf::deserialize(
-    omni::type_t<wire_models::packet>{}, GetParam()));
+  EXPECT_FALSE(omni::protobuf::deserialize(omni::type_t<wire_models::packet>{},
+    GetParam()));
 }
 INSTANTIATE_TEST_SUITE_P(wire,
   malformed_protobuf,
@@ -207,12 +205,15 @@ INSTANTIATE_TEST_SUITE_P(wire,
     std::string("\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\x02", 11)));
 
 TEST(protobuf_mapping, renders_the_same_numbering_as_the_wire_format) {
-  const auto schema = omni::protobuf::render_proto(
-    omni::type_t<wire_models::packet>{});
-  EXPECT_NE(std::string::npos, schema.find("syntax = \"proto3\";"));
-  EXPECT_NE(std::string::npos, schema.find("int32 id = 1;"));
-  EXPECT_NE(std::string::npos, schema.find("repeated int32 samples = 9;"));
-  EXPECT_NE(std::string::npos, schema.find("map<string, int32> scores = 11;"));
+  const auto schema =
+    omni::protobuf::render_proto(omni::type_t<wire_models::packet>{});
+  EXPECT_TRUE(schema);
+  if (!schema)
+    return;
+  EXPECT_NE(std::string::npos, schema->find("syntax = \"proto3\";"));
+  EXPECT_NE(std::string::npos, schema->find("int32 id = 1;"));
+  EXPECT_NE(std::string::npos, schema->find("repeated int32 samples = 9;"));
+  EXPECT_NE(std::string::npos, schema->find("map<string, int32> scores = 11;"));
 }
 
 #if defined(OMNI_PROTOBUF_ORACLE)
@@ -243,8 +244,8 @@ TEST(protobuf_interoperability, google_reads_omnirefl_output) {
 
 TEST(protobuf_interoperability, omnirefl_reads_google_output) {
   const auto result =
-    omni::protobuf::deserialize(
-      omni::type_t<wire_models::packet>{}, google_encode_sample());
+    omni::protobuf::deserialize(omni::type_t<wire_models::packet>{},
+      google_encode_sample());
   EXPECT_TRUE(result) << result.error();
   if (!result)
     return;

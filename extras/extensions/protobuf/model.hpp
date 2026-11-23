@@ -1,4 +1,6 @@
 #pragma once
+#include <omnirefl/extensions/compat.hpp>
+
 #include <cstdint>
 #include <map>
 #include <string>
@@ -25,8 +27,23 @@ struct packet {
   std::map<std::string, int> scores;
   severity level;
 };
+struct custom_location {
+  std::string city;
+  int count;
+};
+
+struct custom_packet {
+  int id;
+  int hidden;
+  custom_location nested;
+  std::vector<custom_location> places;
+  std::map<std::string, custom_location> routes;
+  omni::compat::optional<custom_location> fallback;
+};
+
 inline packet sample() {
-  return {-7,
+  return {
+    -7,
     9007199254740993ULL,
     true,
     1.25f,

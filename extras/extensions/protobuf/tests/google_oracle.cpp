@@ -43,3 +43,38 @@ omni::compat::expected<wire_models::packet, std::string> google_decode(
     static_cast<wire_models::severity>(message.level()),
   };
 }
+
+std::string google_encode_custom() {
+  wire_models__custom_packet message;
+  message.set_id(7);
+  message.mutable_nested()->set_city("x");
+  message.mutable_nested()->set_count(4);
+  auto *place = message.add_places();
+  place->set_city("y");
+  place->set_count(5);
+  auto *route = &(*message.mutable_routes())["k"];
+  route->set_city("z");
+  route->set_count(6);
+  message.mutable_fallback()->set_city("f");
+  message.mutable_fallback()->set_count(7);
+  return message.SerializeAsString();
+}
+
+omni::compat::expected<wire_models::custom_packet, std::string>
+  google_decode_custom(const std::string &bytes) {
+  wire_models__custom_packet message;
+  if (!message.ParseFromString(bytes))
+    return omni::compat::unexpected<std::string>{"Google rejected the message"};
+  wire_models::custom_packet value{};
+  value.id = message.id();
+  value.nested = {message.nested().city(), message.nested().count()};
+  for (const auto &place : message.places())
+    value.places.push_back({place.city(), place.count()});
+  for (const auto &route : message.routes())
+    value.routes.emplace(route.first,
+      wire_models::custom_location{route.second.city(), route.second.count()});
+  if (message.has_fallback())
+    value.fallback = wire_models::custom_location{message.fallback().city(),
+      message.fallback().count()};
+  return value;
+}
