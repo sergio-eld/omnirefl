@@ -15,7 +15,7 @@ else()
 endif()
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_target "cpp_${_standard}.cbor.test")
-    add_executable(${_target} main.cpp)
+    add_executable(${_target} main.cpp strategy.cpp)
     set_target_properties(${_target} PROPERTIES
         OUTPUT_NAME "cbor_test_cpp_${_standard}"
         CXX_STANDARD ${_standard} CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)

@@ -3,14 +3,18 @@
 
 #pragma once
 
+#include <omnirefl/extensions/static_string.hpp>
 #include <omnirefl/functional.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <map>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -23,8 +27,8 @@ namespace detail {
 
 constexpr unsigned nesting_limit = 64;
 
-inline bool utf8(const char *data, std::size_t size) {
-  for (std::size_t index = 0; index < size;) {
+inline bool utf8(compat::string_view data) {
+  for (std::size_t index = 0; index < data.size();) {
     const auto first = static_cast<unsigned char>(data[index++]);
     if (0x80 > first)
       continue;
@@ -32,7 +36,7 @@ inline bool utf8(const char *data, std::size_t size) {
       : 0xe0 <= first && 0xef >= first                    ? 2
       : 0xf0 <= first && 0xf4 >= first                    ? 3
                                                           : 0;
-    if (!count || count > size - index)
+    if (!count || count > data.size() - index)
       return false;
     std::uint32_t code = first & (0x7f >> count);
     for (unsigned part = 0; part < count; ++part) {
@@ -67,6 +71,19 @@ inline void head(std::string *output, unsigned major, std::uint64_t value) {
     output->push_back(static_cast<char>(value >> (8 * (offset - 1))));
 }
 
+template <typename Selector>
+struct writer {
+  const Selector &strategy_for;
+  std::string bytes;
+  std::string error;
+
+  bool fail(std::string message) {
+    if (this->error.empty())
+      this->error = std::move(message);
+    return false;
+  }
+};
+
 struct reader {
   compat::string_view source;
   std::size_t position;
@@ -82,8 +99,8 @@ struct reader {
   bool head(unsigned *major, std::uint64_t *argument) {
     if (this->position == this->source.size())
       return this->fail("truncated CBOR item");
-    const auto byte = static_cast<unsigned char>(
-      this->source.data()[this->position++]);
+    const auto byte =
+      static_cast<unsigned char>(this->source.data()[this->position++]);
     *major = byte >> 5;
     const unsigned additional = byte & 31;
     if (24 > additional) {
@@ -98,9 +115,8 @@ struct reader {
       return this->fail("truncated CBOR argument");
     *argument = 0;
     for (unsigned index = 0; index < width; ++index)
-      *argument =
-        (*argument << 8) | static_cast<unsigned char>(
-          this->source.data()[this->position++]);
+      *argument = (*argument << 8)
+        | static_cast<unsigned char>(this->source.data()[this->position++]);
     return !(7 == *major && 24 == additional && 32 > *argument)
       || this->fail("invalid CBOR simple value");
   }
@@ -116,16 +132,16 @@ struct reader {
       if (argument > this->source.size() - this->position)
         return this->fail("truncated CBOR string");
       if (3 == major
-        && !utf8(this->source.data() + this->position,
-          static_cast<std::size_t>(argument)))
+        && !utf8(this->source.substr(this->position,
+          static_cast<std::size_t>(argument))))
         return this->fail("invalid UTF-8 text");
       this->position += static_cast<std::size_t>(argument);
       return true;
     }
     if (4 == major || 5 == major || 6 == major) {
       if (6 != major
-        && argument > (this->source.size() - this->position)
-          / (5 == major ? 2 : 1))
+        && argument
+          > (this->source.size() - this->position) / (5 == major ? 2 : 1))
         return this->fail("truncated CBOR container");
       const auto count = 6 == major ? 1 : argument * (5 == major ? 2 : 1);
       ++this->depth;
@@ -148,24 +164,40 @@ using omni::cbor::detail::head;
 using omni::cbor::detail::nesting_limit;
 using omni::cbor::detail::reader;
 using omni::cbor::detail::utf8;
+using omni::cbor::detail::writer;
+
+// Explicit scalar and container specializations take precedence over records,
+// even when compatibility wrappers have their own reflected metadata.
+template <typename Value>
+struct record_codec;
 
 template <typename Value, typename = void>
-struct codec;
+struct codec: record_codec<Value> {};
+
+struct field_names {
+  template <typename... Field>
+  auto operator()(Field... field) const
+    -> std::array<compat::string_view, sizeof...(Field)> {
+    return {{compat::string_view{field.name()}...}};
+  }
+};
 
 template <typename Value>
 struct codec<Value,
   typename std::enable_if<std::is_integral<Value>::value
     && !std::is_same<bool, Value>::value>::type> {
-  static bool write(std::string *output, Value value, unsigned) {
+  template <typename Selector>
+  static bool write(writer<Selector> *output, Value value, unsigned) {
     const bool negative = std::is_signed<Value>::value && 0 > value;
-    head(output,
+    head(&output->bytes,
       negative ? 1 : 0,
       negative ? static_cast<std::uint64_t>(-(value + 1))
                : static_cast<std::uint64_t>(value));
     return true;
   }
 
-  static bool read(reader *input, Value *value) {
+  template <typename Selector>
+  static bool read(const Selector &, reader *input, Value *value) {
     unsigned major = 0;
     std::uint64_t argument = 0;
     if (!input->head(&major, &argument))
@@ -182,15 +214,17 @@ struct codec<Value,
 
 template <>
 struct codec<bool> {
-  static bool write(std::string *output, bool value, unsigned) {
-    output->push_back(value ? '\xf5' : '\xf4');
+  template <typename Selector>
+  static bool write(writer<Selector> *output, bool value, unsigned) {
+    output->bytes.push_back(value ? '\xf5' : '\xf4');
     return true;
   }
-  static bool read(reader *input, bool *value) {
+  template <typename Selector>
+  static bool read(const Selector &, reader *input, bool *value) {
     if (input->position == input->source.size())
       return input->fail("truncated boolean");
-    const auto tag = static_cast<unsigned char>(
-      input->source.data()[input->position++]);
+    const auto tag =
+      static_cast<unsigned char>(input->source.data()[input->position++]);
     if (0xf4 != tag && 0xf5 != tag)
       return input->fail("expected a boolean");
     *value = 0xf5 == tag;
@@ -201,14 +235,16 @@ struct codec<bool> {
 template <typename Value>
 struct codec<Value, typename std::enable_if<std::is_enum<Value>::value>::type> {
   using underlying = typename std::underlying_type<Value>::type;
-  static bool write(std::string *output, Value value, unsigned depth) {
+  template <typename Selector>
+  static bool write(writer<Selector> *output, Value value, unsigned depth) {
     return codec<underlying>::write(output,
       static_cast<underlying>(value),
       depth);
   }
-  static bool read(reader *input, Value *value) {
+  template <typename Selector>
+  static bool read(const Selector &selector, reader *input, Value *value) {
     underlying number{};
-    if (!codec<underlying>::read(input, &number))
+    if (!codec<underlying>::read(selector, input, &number))
       return false;
     *value = static_cast<Value>(number);
     return true;
@@ -225,23 +261,25 @@ struct codec<Value,
   static_assert(std::numeric_limits<Value>::is_iec559,
     "CBOR requires IEEE 754 floats");
 
-  static bool write(std::string *output, Value value, unsigned) {
+  template <typename Selector>
+  static bool write(writer<Selector> *output, Value value, unsigned) {
     using bits = typename std::conditional<4 == sizeof(Value),
       std::uint32_t,
       std::uint64_t>::type;
     bits raw = 0;
     std::memcpy(&raw, &value, sizeof(Value));
-    output->push_back(4 == sizeof(Value) ? '\xfa' : '\xfb');
+    output->bytes.push_back(4 == sizeof(Value) ? '\xfa' : '\xfb');
     for (unsigned offset = sizeof(Value); offset; --offset)
-      output->push_back(static_cast<char>(raw >> (8 * (offset - 1))));
+      output->bytes.push_back(static_cast<char>(raw >> (8 * (offset - 1))));
     return true;
   }
 
-  static bool read(reader *input, Value *value) {
+  template <typename Selector>
+  static bool read(const Selector &, reader *input, Value *value) {
     if (input->position == input->source.size())
       return input->fail("truncated floating-point value");
-    const auto tag = static_cast<unsigned char>(
-      input->source.data()[input->position]);
+    const auto tag =
+      static_cast<unsigned char>(input->source.data()[input->position]);
     unsigned major = 0;
     std::uint64_t argument = 0;
     if (!input->head(&major, &argument))
@@ -278,22 +316,25 @@ struct codec<Value,
 
 template <>
 struct codec<std::string> {
-  static bool write(std::string *output, const std::string &value, unsigned) {
-    if (!utf8(value.data(), value.size()))
-      return false;
-    head(output, 3, value.size());
-    output->append(value);
+  template <typename Selector>
+  static bool
+    write(writer<Selector> *output, const std::string &value, unsigned) {
+    if (!utf8(compat::string_view{value}))
+      return output->fail("invalid UTF-8 text");
+    head(&output->bytes, 3, value.size());
+    output->bytes.append(value);
     return true;
   }
-  static bool read(reader *input, std::string *value) {
+  template <typename Selector>
+  static bool read(const Selector &, reader *input, std::string *value) {
     unsigned major = 0;
     std::uint64_t length = 0;
     if (!input->head(&major, &length))
       return false;
     if (3 != major || length > input->source.size() - input->position)
       return input->fail("expected a complete text string");
-    if (!utf8(input->source.data() + input->position,
-      static_cast<std::size_t>(length)))
+    if (!utf8(input->source.substr(input->position,
+          static_cast<std::size_t>(length))))
       return input->fail("invalid UTF-8 text");
     value->assign(input->source.data() + input->position,
       static_cast<std::size_t>(length));
@@ -304,12 +345,14 @@ struct codec<std::string> {
 
 template <>
 struct codec<bytes> {
-  static bool write(std::string *output, const bytes &value, unsigned) {
-    head(output, 2, value.value.size());
-    output->append(value.value);
+  template <typename Selector>
+  static bool write(writer<Selector> *output, const bytes &value, unsigned) {
+    head(&output->bytes, 2, value.value.size());
+    output->bytes.append(value.value);
     return true;
   }
-  static bool read(reader *input, bytes *value) {
+  template <typename Selector>
+  static bool read(const Selector &, reader *input, bytes *value) {
     unsigned major = 0;
     std::uint64_t length = 0;
     if (!input->head(&major, &length))
@@ -325,24 +368,28 @@ struct codec<bytes> {
 
 template <typename Value>
 struct codec<compat::optional<Value>> {
-  static bool write(std::string *output,
+  template <typename Selector>
+  static bool write(writer<Selector> *output,
     const compat::optional<Value> &value,
     unsigned depth) {
     if (value)
       return codec<Value>::write(output, *value, depth);
-    output->push_back('\xf6');
+    output->bytes.push_back('\xf6');
     return true;
   }
-  static bool read(reader *input, compat::optional<Value> *value) {
+  template <typename Selector>
+  static bool read(const Selector &selector,
+    reader *input,
+    compat::optional<Value> *value) {
     if (input->position < input->source.size()
-      && 0xf6 == static_cast<unsigned char>(
-        input->source.data()[input->position])) {
+      && 0xf6
+        == static_cast<unsigned char>(input->source.data()[input->position])) {
       ++input->position;
       *value = compat::nullopt;
       return true;
     }
     Value result{};
-    if (!codec<Value>::read(input, &result))
+    if (!codec<Value>::read(selector, input, &result))
       return false;
     *value = std::move(result);
     return true;
@@ -351,19 +398,22 @@ struct codec<compat::optional<Value>> {
 
 template <typename Value>
 struct codec<std::vector<Value>> {
-  static bool write(std::string *output,
+  template <typename Selector>
+  static bool write(writer<Selector> *output,
     const std::vector<Value> &values,
     unsigned depth) {
     if (nesting_limit <= depth)
-      return false;
-    head(output, 4, values.size());
+      return output->fail("CBOR nesting exceeds 64 levels");
+    head(&output->bytes, 4, values.size());
     for (const auto &value : values) {
       if (!codec<Value>::write(output, value, depth + 1))
         return false;
     }
     return true;
   }
-  static bool read(reader *input, std::vector<Value> *values) {
+  template <typename Selector>
+  static bool
+    read(const Selector &selector, reader *input, std::vector<Value> *values) {
     unsigned major = 0;
     std::uint64_t size = 0;
     if (!input->head(&major, &size))
@@ -376,7 +426,7 @@ struct codec<std::vector<Value>> {
     ++input->depth;
     for (std::uint64_t index = 0; index < size; ++index) {
       Value value{};
-      if (!codec<Value>::read(input, &value))
+      if (!codec<Value>::read(selector, input, &value))
         return false;
       values->push_back(std::move(value));
     }
@@ -387,12 +437,13 @@ struct codec<std::vector<Value>> {
 
 template <typename Key, typename Value>
 struct codec<std::map<Key, Value>> {
-  static bool write(std::string *output,
+  template <typename Selector>
+  static bool write(writer<Selector> *output,
     const std::map<Key, Value> &values,
     unsigned depth) {
     if (nesting_limit <= depth)
-      return false;
-    head(output, 5, values.size());
+      return output->fail("CBOR nesting exceeds 64 levels");
+    head(&output->bytes, 5, values.size());
     for (const auto &entry : values) {
       if (!codec<Key>::write(output, entry.first, depth + 1)
         || !codec<Value>::write(output, entry.second, depth + 1))
@@ -400,7 +451,10 @@ struct codec<std::map<Key, Value>> {
     }
     return true;
   }
-  static bool read(reader *input, std::map<Key, Value> *values) {
+  template <typename Selector>
+  static bool read(const Selector &selector,
+    reader *input,
+    std::map<Key, Value> *values) {
     unsigned major = 0;
     std::uint64_t size = 0;
     if (!input->head(&major, &size))
@@ -414,7 +468,8 @@ struct codec<std::map<Key, Value>> {
     for (std::uint64_t index = 0; index < size; ++index) {
       Key key{};
       Value value{};
-      if (!codec<Key>::read(input, &key) || !codec<Value>::read(input, &value))
+      if (!codec<Key>::read(selector, input, &key)
+        || !codec<Value>::read(selector, input, &value))
         return false;
       (*values)[std::move(key)] = std::move(value);
     }
@@ -423,77 +478,114 @@ struct codec<std::map<Key, Value>> {
   }
 };
 
-// C++11 compat for generic capturing lambdas traversing bound record fields.
-struct cpp11_write_fields {
-  std::string &output;
+// C++11 named visitors retain typed bindings without generic lambdas.
+template <typename Selector>
+struct write_field {
+  writer<Selector> *output;
   unsigned depth;
-  bool &valid;
 
-  template <typename Record, typename _F>
-  void operator()(omni::data_member_binding_t<Record, _F> field) const {
-    if (this->valid)
-      this->valid = codec<std::string>::write(
-        &this->output, field.name(), this->depth)
-        && codec<typename decltype(field)::type>::write(
-          &this->output, field.value(), this->depth);
+  template <typename Field>
+  auto operator()(compat::monostate, Field field) const
+    -> compat::expected<compat::monostate, std::string> {
+    if (!codec<std::string>::write(this->output, field.name(), this->depth)
+      || !codec<compat::remove_cv_t<typename Field::type>>::write(this->output,
+        field.value(),
+        this->depth))
+      return compat::unexpected<std::string>{this->output->error};
+    return compat::monostate{};
   }
 };
 
 template <typename Field>
-typename std::enable_if<Field::has_reference_access(), bool>::type
-  read_bound(reader *input, Field field) {
-  return codec<typename Field::type>::read(input, &field.ref());
+bool fits_field(Field, const typename Field::type &, std::true_type) {
+  return true;
 }
 
 template <typename Field>
-typename std::enable_if<!Field::has_reference_access(), bool>::type
-  read_bound(reader *input, Field field) {
-  typename Field::type value{};
-  if (!codec<typename Field::type>::read(input, &value))
-    return false;
-  field.set_value(value);
-  return field.value() == value || input->fail("value does not fit the field");
+bool fits_field(Field field,
+  const typename Field::type &value,
+  std::false_type) {
+  return field.value() == value;
 }
 
-struct cpp11_read_field {
-  reader &input;
-  const std::string &name;
-  bool &found;
-  bool &valid;
+template <typename Selector, std::size_t Size>
+struct read_field {
+  const Selector &selector;
+  reader *input;
+  compat::string_view canonical;
+  const std::string &spelling;
+  const std::array<compat::string_view, Size> &names;
+  std::array<compat::optional<std::string>, Size> *spellings;
 
-  template <typename Record, typename _F>
-  void operator()(omni::data_member_binding_t<Record, _F> field) const {
-    if (this->name == field.name()) {
-      this->found = true;
-      this->valid = read_bound(&this->input, field);
-    }
+  template <typename Field>
+  auto operator()(bool found, Field field) const
+    -> compat::expected<bool, std::string> {
+    if (found || this->canonical != field.name())
+      return found;
+    const auto index = static_cast<std::size_t>(
+      std::find(this->names.begin(), this->names.end(), this->canonical)
+      - this->names.begin());
+    auto &previous = (*this->spellings)[index];
+    if (previous && *previous != this->spelling)
+      return compat::unexpected<std::string>{
+        "conflicting CBOR field spellings"};
+    previous = this->spelling;
+    // Each occurrence is a replacement value. Reusing field.ref() would merge
+    // duplicate nested records and retain members from an overwritten value.
+    typename Field::type value{};
+    if (!codec<typename Field::type>::read(this->selector, this->input, &value))
+      return compat::unexpected<std::string>{this->input->error};
+    field.set_value(std::move(value));
+    if (!fits_field(field,
+          value,
+          compat::bool_constant<Field::has_reference_access()>{}))
+      return compat::unexpected<std::string>{"value does not fit the field"};
+    return true;
   }
 };
 
 template <typename Value>
-struct codec<Value,
-  typename std::enable_if<std::is_class<Value>::value
-    && !std::is_same<std::string, Value>::value
-    && !std::is_same<bytes, Value>::value
-    && !omni::traits::is<std::vector, Value>()
-    && !omni::traits::is<std::map, Value>()
-    && !omni::traits::is<compat::optional, Value>()>::type> {
-  static bool write(std::string *output, const Value &value, unsigned depth) {
+struct record_codec {
+  template <typename Selector>
+  static bool
+    write(writer<Selector> *output, const Value &value, unsigned depth) {
     static_assert(!omni::meta_for<Value>::is_union(),
       "CBOR mapping does not support unions");
     if (nesting_limit <= depth)
-      return false;
+      return output->fail("CBOR nesting exceeds 64 levels");
+    const auto strategy =
+      compat::invoke(output->strategy_for, omni::type_t<Value>{});
+    static_assert(mapping::is_record_strategy<decltype(strategy)>::value,
+      "CBOR strategy_for returns mapping::record_strategy_t");
+    const auto names = compat::apply(field_names{},
+      omni::meta_for<Value>::accessible_data_members()
+        | omni::fn::filter(
+          omni::fn::is_non_static && omni::fn::is_non_functional));
+    if (!mapping::valid_record_strategy(names, strategy))
+      return output->fail("invalid record strategy names");
     const auto binding = omni::meta_for<Value>::bind(value);
     const auto fields = binding.accessible_data_members()
-      | omni::fn::filter<omni::fn::non_static>();
-    head(output, 5, std::tuple_size<decltype(fields)>::value);
-    bool valid = true;
-    fields | omni::fn::each(cpp11_write_fields{*output, depth + 1, valid});
-    return valid;
+      | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
+      | omni::fn::filter(strategy.filter_fields);
+    head(&output->bytes, 5, std::tuple_size<decltype(fields)>::value);
+    return bool(omni::fn::try_fold(write_field<Selector>{output, depth + 1},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      fields));
   }
-  static bool read(reader *input, Value *value) {
+
+  template <typename Selector>
+  static bool read(const Selector &selector, reader *input, Value *value) {
     static_assert(!omni::meta_for<Value>::is_union(),
       "CBOR mapping does not support unions");
+    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
+    static_assert(mapping::is_record_strategy<decltype(strategy)>::value,
+      "CBOR strategy_for returns mapping::record_strategy_t");
+    const auto names = compat::apply(field_names{},
+      omni::meta_for<Value>::accessible_data_members()
+        | omni::fn::filter(
+          omni::fn::is_non_static && omni::fn::is_non_functional));
+    if (!mapping::valid_record_strategy(names, strategy))
+      return input->fail("invalid record strategy names");
     unsigned major = 0;
     std::uint64_t size = 0;
     if (!input->head(&major, &size))
@@ -503,17 +595,40 @@ struct codec<Value,
     if (nesting_limit <= input->depth)
       return input->fail("CBOR nesting exceeds 64 levels");
     const auto binding = omni::meta_for<Value>::bind(*value);
+    const auto fields = binding.accessible_data_members()
+      | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
+      | omni::fn::filter(strategy.filter_fields)
+      | omni::fn::filter(omni::fn::is_assignable);
+    // The first recognized spelling distinguishes duplicate identical keys
+    // from conflicting canonical/alias keys without giving map order priority.
+    std::array<compat::optional<std::string>,
+      std::tuple_size<decltype(names)>::value>
+      spellings{};
     ++input->depth;
     for (std::uint64_t index = 0; index < size; ++index) {
       std::string name;
-      if (!codec<std::string>::read(input, &name))
+      if (!codec<std::string>::read(selector, input, &name))
         return false;
-      bool found = false;
-      bool valid = true;
-      binding.accessible_data_members()
-        | omni::fn::filter<omni::fn::non_static>()
-        | omni::fn::each(cpp11_read_field{*input, name, found, valid});
-      if (!valid || (!found && !input->skip()))
+      const bool direct =
+        std::find(names.begin(), names.end(), compat::string_view{name})
+        != names.end();
+      const auto alias = direct
+        ? compat::optional<compat::string_view>{}
+        : mapping::resolve_alias(strategy.aliases_by_name, name);
+      const compat::string_view canonical =
+        alias ? *alias : compat::string_view{name};
+      const auto found = omni::fn::try_fold(
+        read_field<Selector, std::tuple_size<decltype(names)>::value>{selector,
+          input,
+          canonical,
+          name,
+          names,
+          &spellings},
+        compat::expected<bool, std::string>{false},
+        fields);
+      if (!found)
+        return input->fail(found.error());
+      if (!*found && !input->skip())
         return false;
     }
     --input->depth;
@@ -521,66 +636,323 @@ struct codec<Value,
   }
 };
 
+// Validation sees only surviving values, after structural/type decoding has
+// completed. Earlier invalid wire values still fail during decoding.
 template <typename Value>
-struct cpp11_serialize {
-  const Value &value;
+struct record_validation;
 
-  template <typename _M>
-  compat::expected<std::string, std::string> operator()(
-    omni::record_meta_t<_M>) const {
-    std::string output;
-    return codec<Value>::write(&output, this->value, 0)
-      ? compat::expected<std::string, std::string>{std::move(output)}
-      : compat::expected<std::string, std::string>{
-          compat::unexpected<std::string>{
-            "invalid UTF-8 text or CBOR nesting exceeds 64 levels"}};
+template <typename Value>
+struct scalar_validation {
+  template <typename Selector>
+  static auto apply(const Selector &, Value *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+};
+
+// Wrapper specializations below must win over generic reflected metadata.
+template <typename Value, typename = void>
+struct validate_value:
+    compat::conditional_t<omni::is_reflected_record<Value>::value,
+      record_validation<Value>,
+      scalar_validation<Value>> {};
+
+// Explicit bytes are a scalar representation, not a user record.
+template <>
+struct validate_value<bytes>: scalar_validation<bytes> {};
+
+template <typename Value, typename Allocator>
+struct validate_value<std::vector<Value, Allocator>> {
+  template <typename Selector>
+  static auto apply(const Selector &selector,
+    std::vector<Value, Allocator> *values)
+    -> compat::expected<compat::monostate, std::string> {
+    for (auto &value : *values) {
+      const auto checked =
+        validate_value<Value>::apply(selector, std::addressof(value));
+      if (!checked)
+        return checked;
+    }
+    return compat::monostate{};
+  }
+};
+
+// vector<bool> exposes proxy references; Boolean elements have no nested
+// fields.
+template <typename Allocator>
+struct validate_value<std::vector<bool, Allocator>> {
+  template <typename Selector>
+  static auto apply(const Selector &, std::vector<bool, Allocator> *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+};
+
+template <typename Key, typename Value, typename Compare, typename Allocator>
+struct validate_value<std::map<Key, Value, Compare, Allocator>> {
+  template <typename Selector>
+  static auto apply(const Selector &selector,
+    std::map<Key, Value, Compare, Allocator> *values)
+    -> compat::expected<compat::monostate, std::string> {
+    for (auto &entry : *values) {
+      const auto checked =
+        validate_value<Value>::apply(selector, std::addressof(entry.second));
+      if (!checked)
+        return checked;
+    }
+    return compat::monostate{};
   }
 };
 
 template <typename Value>
-struct cpp11_deserialize {
-  compat::string_view source;
+struct validate_value<compat::optional<Value>> {
+  template <typename Selector>
+  static auto apply(const Selector &selector, compat::optional<Value> *value)
+    -> compat::expected<compat::monostate, std::string> {
+    return *value
+      ? validate_value<Value>::apply(selector, std::addressof(**value))
+      : compat::expected<compat::monostate, std::string>{compat::monostate{}};
+  }
+};
+
+template <typename Check, typename Value, typename = void>
+struct is_validator_for: std::false_type {};
+
+template <typename Check, typename Value>
+struct is_validator_for<Check,
+  Value,
+  compat::void_t<typename compat::decay_t<
+    compat::invoke_result_t<Check, Value &&>>::value_type>>:
+    std::is_same<Value,
+      typename compat::decay_t<
+        compat::invoke_result_t<Check, Value &&>>::value_type> {};
+
+template <bool AcceptsValue>
+struct validate_with_case;
+
+template <>
+struct validate_with_case<false> {
+  template <typename Check, typename Value>
+  auto operator()(const Check &, Value *) const
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::unexpected<std::string>{
+      "field validator does not accept its configured value type"};
+  }
+};
+
+template <>
+struct validate_with_case<true> {
+  template <typename Check, typename Value>
+  auto operator()(const Check &check, Value *value) const
+    -> compat::expected<compat::monostate, std::string> {
+    auto checked = compat::invoke(check, std::move(*value));
+    static_assert(traits::is_expected_like<decltype(checked)>::value,
+      "CBOR validators return expected<T, string-like Error>");
+    if (!checked) {
+      const compat::string_view error{checked.error()};
+      return compat::unexpected<std::string>{error.empty()
+          ? std::string{}
+          : std::string{error.data(), error.size()}};
+    }
+    *value = std::move(*checked);
+    return compat::monostate{};
+  }
+};
+
+template <typename Value>
+struct validate_with {
+  Value *value;
+
+  template <typename Check>
+  auto operator()(compat::monostate, const Check &check) const
+    -> compat::expected<compat::monostate, std::string> {
+    return validate_with_case<is_validator_for<const Check &, Value>::value>{}(
+      check,
+      this->value);
+  }
+};
+
+template <typename Field, typename Value>
+struct validate_group {
+  Field field;
+  Value *value;
+
+  template <typename Group, std::size_t... Index>
+  auto apply(const Group &group, compat::index_sequence<Index...>) const
+    -> compat::expected<compat::monostate, std::string> {
+    return omni::fn::try_fold(validate_with<Value>{this->value},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      std::tie(std::get<Index + 1>(group)...));
+  }
+
+  template <typename Group>
+  auto selected(const Group &, std::false_type) const
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+
+  template <typename Group>
+  auto selected(const Group &group, std::true_type) const
+    -> compat::expected<compat::monostate, std::string> {
+    return this->apply(group,
+      compat::make_index_sequence<std::tuple_size<Group>::value - 1>{});
+  }
+
+  template <typename Group>
+  auto select(const Group &group, std::true_type) const
+    -> compat::expected<compat::monostate, std::string> {
+    using key_type = typename std::tuple_element<0, Group>::type;
+    return this->selected(group,
+      compat::bool_constant<key_type::equals(Field{}.name())>{});
+  }
+
+  template <typename Group>
+  auto select(const Group &group, std::false_type) const
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::string_view{std::get<0>(group)}
+        == compat::string_view{this->field.name()}
+      ? this->selected(group, std::true_type{})
+      : compat::expected<compat::monostate, std::string>{compat::monostate{}};
+  }
+
+  template <typename Group>
+  auto operator()(compat::monostate, const Group &group) const
+    -> compat::expected<compat::monostate, std::string> {
+    return this->select(group,
+      compat::bool_constant<
+        traits::is_specialization_of<omni::cpp11_static_string,
+          decltype(std::get<0>(group))>()>{});
+  }
+};
+
+template <typename Selector, typename Groups>
+struct validate_field {
+  const Selector &selector;
+  const Groups &groups;
+
+  template <typename Field>
+  auto operator()(compat::monostate, Field field) const
+    -> compat::expected<compat::monostate, std::string> {
+    typename Field::type value = std::move(field).value();
+    const auto nested =
+      validate_value<typename Field::type>::apply(this->selector,
+        std::addressof(value));
+    if (!nested)
+      return nested;
+    const auto checked = omni::fn::try_fold(
+      validate_group<typename Field::meta, typename Field::type>{{},
+        std::addressof(value)},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      this->groups);
+    if (!checked)
+      return checked;
+    field.set_value(std::move(value));
+    return compat::monostate{};
+  }
+};
+
+template <typename Value>
+struct record_validation {
+  template <typename Selector>
+  static auto apply(const Selector &selector, Value *value)
+    -> compat::expected<compat::monostate, std::string> {
+    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto names = compat::apply(field_names{},
+      omni::meta_for<Value>::accessible_data_members()
+        | omni::fn::filter(
+          omni::fn::is_non_static && omni::fn::is_non_functional));
+    if (!mapping::valid_record_strategy(names, strategy))
+      return compat::unexpected<std::string>{"invalid record strategy names"};
+    const auto binding = omni::meta_for<Value>::bind(*value);
+    const auto checked = omni::fn::try_fold(
+      validate_field<Selector, decltype(strategy.validate_fields)>{selector,
+        strategy.validate_fields},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      binding.accessible_data_members()
+        | omni::fn::filter(
+          omni::fn::is_non_static && omni::fn::is_non_functional)
+        | omni::fn::filter(strategy.filter_fields)
+        | omni::fn::filter(omni::fn::is_assignable));
+    if (!checked)
+      return checked;
+    return finish(strategy.finalize, value);
+  }
+
+  static auto finish(const omni::fn::identity &, Value *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+
+  template <typename Finalize>
+  static auto finish(const Finalize &finalize, Value *value)
+    -> compat::expected<compat::monostate, std::string> {
+    return validate_with_case<
+      is_validator_for<const Finalize &, Value>::value>{}(finalize, value);
+  }
+};
+
+template <typename Value, typename Selector>
+struct serialize_record {
+  const Value &value;
+  const Selector &selector;
 
   template <typename _M>
-  compat::expected<Value, std::string> operator()(
-    omni::record_meta_t<_M>) const {
+  auto operator()(omni::record_meta_t<_M>) const
+    -> compat::expected<std::string, std::string> {
+    writer<Selector> output{this->selector, {}, {}};
+    if (!codec<Value>::write(&output, this->value, 0))
+      return compat::unexpected<std::string>{std::move(output.error)};
+    return std::move(output.bytes);
+  }
+};
+
+template <typename Value, typename Selector>
+struct deserialize_record {
+  compat::string_view source;
+  const Selector &selector;
+
+  template <typename _M>
+  auto operator()(omni::record_meta_t<_M>) const
+    -> compat::expected<Value, std::string> {
     Value value{};
-    reader input{
-      /*source=*/this->source,
-      /*position=*/0,
-      /*depth=*/0,
-      /*error=*/{},
-    };
-    const bool valid = codec<Value>::read(&input, &value);
-    return valid && input.position == input.source.size()
-      ? compat::expected<Value, std::string>{std::move(value)}
-      : compat::expected<Value, std::string>{compat::unexpected<std::string>{
-          valid ? "trailing CBOR data" : std::move(input.error)}};
+    reader input{this->source, 0, 0, {}};
+    if (!codec<Value>::read(this->selector, &input, &value))
+      return compat::unexpected<std::string>{std::move(input.error)};
+    if (input.position != input.source.size())
+      return compat::unexpected<std::string>{"trailing CBOR data"};
+    const auto checked = validate_value<Value>::apply(this->selector, &value);
+    if (!checked)
+      return compat::unexpected<std::string>{checked.error()};
+    return value;
   }
 };
 
 } // namespace detail
 } // namespace reflected_scope
 
-namespace core {
-
-OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Value), (std::is_class<Value>::value))
-auto serialize(const Value &value)
+template <typename StrategyFor>
+OMNI_CONSTRAINED_TEMPLATE_REDECL(
+  (typename Value), (std::is_class<Value>::value))
+auto serialize_t<StrategyFor>::operator()(const Value &value) const
   -> compat::expected<std::string, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::cpp11_serialize<Value>{/*value=*/value},
+    reflected_scope::detail::serialize_record<Value, StrategyFor>{value,
+      this->strategy_for},
     omni::type_t<Value>{});
 }
 
+template <typename StrategyFor>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Value),
   (std::is_class<Value>::value && !std::is_const<Value>::value
     && std::is_default_constructible<Value>::value))
-auto deserialize(omni::type_t<Value> type, compat::string_view source)
+auto deserialize_t<StrategyFor>::
+  operator()(omni::type_t<Value>, compat::string_view source) const
   -> compat::expected<Value, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::cpp11_deserialize<Value>{/*source=*/source}, type);
+    reflected_scope::detail::deserialize_record<Value, StrategyFor>{source,
+      this->strategy_for},
+    omni::type_t<Value>{});
 }
 
-} // namespace core
 } // namespace cbor
 } // namespace omni
