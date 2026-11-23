@@ -29,14 +29,18 @@ int main(int argc, char **argv) {
   if (2 == argc) {
     const std::string option = argv[1];
     if ("--help" == option || "-h" == option) {
-      std::cout << "Usage: cli_example INPUT [PATHS...] [OPTIONS]\n"
-                << omni::cli::render_help(
-                     omni::type_t<file_cli::arguments>{});
+      const auto help =
+        omni::cli::render_help(omni::type_t<file_cli::arguments>{});
+      if (!help) {
+        std::cerr << help.error() << '\n';
+        return 2;
+      }
+      std::cout << "Usage: cli_example INPUT [PATHS...] [OPTIONS]\n" << *help;
       return 0;
     }
   }
-  const auto args = omni::cli::deserialize(
-    omni::type_t<file_cli::arguments>{}, argc, argv);
+  const auto args =
+    omni::cli::deserialize(omni::type_t<file_cli::arguments>{}, argc, argv);
   if (!args) {
     std::cerr << args.error() << '\n';
     return 2;

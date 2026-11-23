@@ -68,7 +68,8 @@ omni::compat::expected<Record, std::string> parse(
     std::back_inserter(argv),
     [](const std::string &arg) { return arg.c_str(); });
   return omni::cli::deserialize(omni::type_t<Record>{},
-    static_cast<int>(argv.size()), argv.data());
+    static_cast<int>(argv.size()),
+    argv.data());
 }
 
 TEST(cli_mapping, maps_named_values_flags_and_enum_names) {
@@ -174,10 +175,13 @@ TEST(cli_mapping, rejects_ambiguous_short_aliases_but_accepts_long_names) {
 TEST(cli_mapping, help_uses_declaration_documentation) {
   const auto help =
     omni::cli::render_help(omni::type_t<cli_models::arguments>{});
-  EXPECT_NE(std::string::npos, help.find("--input VALUE"));
-  EXPECT_NE(std::string::npos, help.find("Input path."));
-  EXPECT_NE(std::string::npos, help.find("-j, --jobs VALUE"));
-  EXPECT_NE(std::string::npos, help.find("--help"));
+  EXPECT_TRUE(help);
+  if (!help)
+    return;
+  EXPECT_NE(std::string::npos, help->find("--input VALUE"));
+  EXPECT_NE(std::string::npos, help->find("Input path."));
+  EXPECT_NE(std::string::npos, help->find("-j, --jobs VALUE"));
+  EXPECT_NE(std::string::npos, help->find("--help"));
 }
 
 TEST(cli_mapping, rejects_bitfield_truncation) {
@@ -210,11 +214,12 @@ TEST(cli_mapping, prefers_a_literal_no_prefix_field) {
 }
 
 TEST(cli_mapping, rejects_invalid_argv) {
-  EXPECT_FALSE(omni::cli::deserialize(
-    omni::type_t<cli_models::signed_number>{}, 1, nullptr));
+  EXPECT_FALSE(omni::cli::deserialize(omni::type_t<cli_models::signed_number>{},
+    1,
+    nullptr));
   const char *args[] = {"tool", nullptr};
-  EXPECT_FALSE(omni::cli::deserialize(
-    omni::type_t<cli_models::signed_number>{}, 2, args));
+  EXPECT_FALSE(
+    omni::cli::deserialize(omni::type_t<cli_models::signed_number>{}, 2, args));
 }
 
 TEST(cli_mapping, rejects_names_that_conflict_with_unix_option_syntax) {
