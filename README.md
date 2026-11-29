@@ -473,7 +473,7 @@ In your consumer's `conanfile.txt`:
 
 ```ini
 [requires]
-omnirefl/0.0.7
+omnirefl/0.0.8
 
 [generators]
 CMakeDeps

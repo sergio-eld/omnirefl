@@ -1,4 +1,4 @@
 sources:
-  "0.0.7":
-    url: "https://github.com/sergio-eld/omnirefl/releases/download/v0.0.7/omnirefl-cosmo-universal-0.0.7-493fc6520887.tar.gz"
-    sha256: "c377cae3b73f129e6232418d0e578d91688f515dac20965b7ff275cecac265e0"
+  "0.0.8":
+    url: "https://github.com/sergio-eld/omnirefl/releases/download/v0.0.8/omnirefl-cosmo-universal-0.0.8-b8b62af0e78d.tar.gz"
+    sha256: "5c8b564be02416cdd97ec426b0a132b02465ad9fbf8ad4ce81144ebedaf9865b"
