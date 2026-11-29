@@ -13,7 +13,7 @@ from conan.tools.scm import Git
 
 class OmnireflConan(ConanFile):
     name = "omnirefl"
-    version = "0.0.7"
+    version = "0.0.8"
     license = "MIT"
     homepage = "https://omnirefl.io"
     url = "https://github.com/sergio-eld/omnirefl"
