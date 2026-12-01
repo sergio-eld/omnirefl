@@ -813,7 +813,8 @@ TEST(mapping_policy, checks_callbacks_against_the_record) {
     omni::fn::default_value<policy_contract_examples::invalid_filter>{});
 
   EXPECT_TRUE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{}, policy_examples::interval_policy));
+    omni::type_t<policy_examples::interval>{},
+    policy_examples::interval_policy));
   EXPECT_FALSE(omni::mapping::valid_record_policy(
     omni::type_t<policy_examples::interval>{}, invalid_validator));
   EXPECT_FALSE(omni::mapping::valid_record_policy(
@@ -822,4 +823,102 @@ TEST(mapping_policy, checks_callbacks_against_the_record) {
     omni::type_t<policy_examples::interval>{},
     omni::mapping::record_policy.tdm_finalize(
       omni::fn::default_value<policy_examples::nonnegative>{})));
+}
+
+namespace policy_defaults {
+
+struct produce_integer {
+  int value;
+
+  template <typename Field>
+  int operator()(Field) const { return this->value; }
+};
+
+struct defaults {
+  int value;
+
+  auto operator()(const std::tuple<> &) const
+    -> std::tuple<std::tuple<std::string, produce_integer>> {
+    return {std::make_tuple(std::string{"begin"}, produce_integer{this->value})};
+  }
+};
+
+} // namespace policy_defaults
+
+struct missing_default_case {
+  std::string name;
+  std::string document;
+  int fallback;
+  omni::compat::optional<int> expected;
+  std::string diagnostics;
+};
+
+class missing_field_defaults:
+    public testing::TestWithParam<missing_default_case> {};
+
+TEST_P(missing_field_defaults, deserializes_with_field_defaults) {
+  const auto &input = GetParam();
+  const auto policy = policy_examples::interval_policy
+    .tdm_defaults_by_name(policy_defaults::defaults{input.fallback});
+  const auto mapping = omni::ryml::reflected_scope::map_object_node
+    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
+      return policy;
+    });
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [&mapping](const decltype(
+      omni::ryml::reflected_scope::fn::mapping_to_type) &) {
+      return serialization_test::select_mapping<policy_examples::interval,
+        decltype(mapping)>{mapping};
+    });
+  const auto result = deserialize(
+    omni::type_t<policy_examples::interval>{}, input.document);
+
+  EXPECT_EQ(static_cast<bool>(input.expected), static_cast<bool>(result.value));
+  EXPECT_EQ(input.diagnostics, result.diagnostics);
+  if (input.expected && result.value)
+    EXPECT_EQ(*input.expected, result.value->begin);
+}
+
+INSTANTIATE_TEST_SUITE_P(mapping_policy, missing_field_defaults,
+  testing::Values(
+    missing_default_case{"missing", R"({"finish":5,"label":"ok"})",
+      3, 3, ""},
+    missing_default_case{"supplied", R"({"start":4,"finish":5,"label":"ok"})",
+      3, 4, ""},
+    missing_default_case{"null", R"({"start":null,"finish":5,"label":"ok"})",
+      3, omni::compat::nullopt, "/start: expected integer, found null"},
+    missing_default_case{"invalid", R"({"start":"bad","finish":5,"label":"ok"})",
+      3, omni::compat::nullopt, "/start: expected integer, found scalar"},
+    missing_default_case{"invalid_default", R"({"finish":5,"label":"ok"})",
+      -1, omni::compat::nullopt, "/begin: \"\" is out of range"}),
+  [](const testing::TestParamInfo<missing_default_case> &input) {
+    return input.param.name;
+  });
+
+TEST(mapping_policy, checks_missing_field_default_producers) {
+  const auto valid = omni::mapping::record_policy
+    .tdm_defaults_by_name(policy_defaults::defaults{3});
+  const auto unknown = omni::mapping::record_policy
+    .tdm_defaults_by_name([](const std::tuple<> &) {
+      return std::make_tuple(std::make_tuple("beign",
+        policy_defaults::produce_integer{3}));
+    });
+  const auto wrong_type = omni::mapping::record_policy
+    .tdm_defaults_by_name([](const std::tuple<> &) {
+      return std::make_tuple(std::make_tuple("label",
+        policy_defaults::produce_integer{3}));
+    });
+
+  EXPECT_TRUE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, valid));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, unknown));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, wrong_type));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{},
+    omni::mapping::record_policy.tdm_defaults_by_name(
+      [](const std::tuple<> &) {
+        return std::make_tuple("begin", policy_defaults::produce_integer{3});
+      })));
 }

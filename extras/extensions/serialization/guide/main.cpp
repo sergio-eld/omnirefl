@@ -64,6 +64,7 @@
  *   advanced.composed_record_mapping - nested lookup for vector elements
  *   advanced.mutating_scalar_mapping - exceptional pointer-only conversion
  *   advanced.mutating_record_mapping - existing records and state delegation
+ *   advanced.missing_field_defaults - values for omitted input fields
  *   advanced.record_policy - share field selection between reader and writer
  *   advanced.policy_aliases - alternate record field and enum names
  *   advanced.field_validation - validate decoded fields without changing them
@@ -1713,6 +1714,45 @@ TEST(advanced, record_policy) {
     EXPECT_TRUE(result.value->secret.empty());
   }
 }
+
+namespace missing_defaults {
+
+struct settings {
+  unsigned retries = 3;
+};
+
+} // namespace missing_defaults
+
+/** `.policy.defaults_by_name` supplies values for missing input fields.
+ * Each producer receives the field metadata and returns its value. Supplied
+ * nulls and invalid input still fail normally; defaults undergo field
+ * validation. An empty table preserves the normal missing-field rules. */
+TEST(advanced, missing_field_defaults) {
+  constexpr auto policy = omni::mapping::record_policy
+    .tdm_defaults_by_name([](auto) {
+      return std::make_tuple(std::pair{"retries", [](auto) { return 7U; }});
+    });
+  static_assert(omni::mapping::valid_record_policy(
+    omni::type<missing_defaults::settings>, policy));
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [policy](auto) {
+      return [policy]<typename T>(omni::ryml::schema_path auto path,
+        omni::type_t<T> type) {
+        if constexpr (std::is_same_v<T, missing_defaults::settings>)
+          return omni::ryml::reflected_scope::map_object_node.tdm_policy(
+            [policy](auto) { return policy; });
+        else
+          return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
+      };
+    });
+  const omni::ryml::with_diagnostics_t result = deserialize(
+    omni::type<missing_defaults::settings>, "{}");
+
+  EXPECT_TRUE(result.value);
+  if (result.value)
+    EXPECT_EQ(7U, result.value->retries);
+}
+
 
 namespace policy_aliases {
 

@@ -6,6 +6,8 @@
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/reflected_scope.hpp>
 
+#include <functional>
+
 namespace omni {
 namespace mapping {
 namespace detail {
@@ -25,7 +27,8 @@ struct policy_validator_for: std::false_type {};
 
 template <typename Check, typename T>
 struct policy_validator_for<Check, T, compat::void_t<
-    typename compat::decay_t<compat::invoke_result_t<Check, T &&>>::value_type>>:
+    typename compat::decay_t<
+      compat::invoke_result_t<Check, T &&>>::value_type>>:
     compat::conjunction<
       std::is_same<T, typename compat::decay_t<
         compat::invoke_result_t<Check, T &&>>::value_type>,
@@ -92,12 +95,107 @@ OMNI_CPP14_CONSTEXPR bool valid_field_callbacks(const Groups &groups,
   return true;
 }
 
+template <typename Field, typename Producer, typename = void>
+struct policy_default_for: std::false_type {};
+
+template <typename Field, typename Producer>
+struct policy_default_for<Field, Producer, compat::void_t<
+    compat::invoke_result_t<const Producer &, Field>>>:
+    std::is_constructible<typename Field::type,
+      compat::invoke_result_t<const Producer &, Field>> {};
+
+// Name selection precedes callback instantiation for type-carried keys.
+// A null destination queries availability without producing a value.
+template <typename Field>
+struct record_field_default {
+  compat::optional<typename Field::type> *into;
+  bool found;
+
+  template <typename Group>
+  void store(const Group &group, std::true_type) {
+    this->found = true;
+    if (this->into)
+      this->into->emplace(compat::invoke(std::get<1>(group), Field{}));
+  }
+
+  template <typename Group>
+  void store(const Group &, std::false_type) {}
+
+  template <typename Group>
+  void selected(const Group &, std::false_type) {}
+
+  template <typename Group>
+  void selected(const Group &group, std::true_type) {
+    this->store(group, policy_default_for<Field,
+      typename std::tuple_element<1, Group>::type>{});
+  }
+
+  template <typename Group>
+  void select(const Group &group, std::true_type) {
+    this->selected(group, compat::bool_constant<
+      std::tuple_element<0, Group>::type::equals(Field::name())>{});
+  }
+
+  template <typename Group>
+  void select(const Group &group, std::false_type) {
+    if (compat::string_view{std::get<0>(group)} == Field::name())
+      this->selected(group, std::true_type{});
+  }
+
+  template <typename Group>
+  void operator()(const Group &group) {
+    this->select(group, is_policy_string_token<
+      typename std::tuple_element<0, Group>::type>{});
+  }
+};
+
+template <typename Field, typename Group>
+constexpr bool valid_selected_default(std::false_type) { return true; }
+
+template <typename Field, typename Group>
+constexpr bool valid_selected_default(std::true_type) {
+  return policy_default_for<Field,
+    typename std::tuple_element<1, Group>::type>::value;
+}
+
+template <typename Field, typename Group>
+constexpr bool valid_named_default(const Group &, std::true_type) {
+  return valid_selected_default<Field, Group>(compat::bool_constant<
+    std::tuple_element<0, Group>::type::equals(Field::name())>{});
+}
+
+template <typename Field, typename Group>
+OMNI_CPP14_CONSTEXPR bool valid_named_default(const Group &group,
+  std::false_type) {
+  return compat::string_view{std::get<0>(group)} != Field::name()
+    || valid_selected_default<Field, Group>(std::true_type{});
+}
+
+template <typename Field, typename Groups, std::size_t... Index>
+OMNI_CPP14_CONSTEXPR bool valid_field_defaults(const Groups &groups,
+  compat::index_sequence<Index...>) {
+  const bool valid[] = {true,
+    valid_named_default<Field>(std::get<Index>(groups),
+      is_policy_string_token<typename std::tuple_element<0,
+        typename std::tuple_element<Index, Groups>::type>::type>{})...};
+  for (const bool entry : valid)
+    if (!entry)
+      return false;
+  return true;
+}
+
 template <typename Policy>
 struct record_policy_check {
   const Policy &policy;
 
+  template <typename Fields>
+  constexpr bool fields(omni::type_t<Fields>, std::false_type) const {
+    return false;
+  }
+
   template <typename... Field>
-  OMNI_CPP14_CONSTEXPR bool fields(omni::type_t<std::tuple<Field...>>) const {
+  OMNI_CPP14_CONSTEXPR bool fields(omni::type_t<std::tuple<Field...>>,
+    std::true_type) const {
     const std::array<compat::string_view, sizeof...(Field)> names{{
       Field::name()...}};
     if (!mapping::valid_record_policy(names, this->policy))
@@ -107,7 +205,10 @@ struct record_policy_check {
       (policy_filter_for<decltype(this->policy.filter_fields), Field>::value
         && valid_field_callbacks<Field>(this->policy.validate_fields,
           compat::make_index_sequence<std::tuple_size<
-            decltype(this->policy.validate_fields)>::value>{}))...};
+            decltype(this->policy.validate_fields)>::value>{})
+        && valid_field_defaults<Field>(this->policy.defaults_by_name,
+          compat::make_index_sequence<std::tuple_size<
+            decltype(this->policy.defaults_by_name)>::value>{}))...};
     for (const bool entry : valid)
       if (!entry)
         return false;
@@ -117,7 +218,8 @@ struct record_policy_check {
   template <typename Meta>
   OMNI_CPP14_CONSTEXPR bool operator()(omni::record_meta_t<Meta> record) const {
     return this->fields(omni::type_t<
-        typename decltype(record)::accessible_data_members_t>{})
+        typename decltype(record)::accessible_data_members_t>{},
+        record_policy_shape<Policy>{})
       && (std::is_same<compat::decay_t<decltype(this->policy.finalize)>,
             omni::fn::identity>::value
         || policy_validator_for<decltype((this->policy.finalize)),
@@ -127,7 +229,7 @@ struct record_policy_check {
 
 } // namespace detail
 
-/** (QoL) Check policy names, filter, validators, and finalizer against a record.
+/** (QoL) Check policy names and callback contracts against a record.
  * Does not invoke validators or the finalizer. Typed dictionary keys avoid
  * probing a generic validator against unrelated fields. Opaque alias resolvers
  * retain responsibility for their returned names.

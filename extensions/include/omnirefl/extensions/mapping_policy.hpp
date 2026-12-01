@@ -43,7 +43,7 @@ struct enum_policy_t:
 #endif
 };
 
-/** Record field selection, aliases, validation, and output null policy.
+/** Record field selection, aliases, validation, defaults, and null output.
  * Predicates are stateless, default-constructible, and return Boolean traits.
  * Validators preserve successfully checked values; Error is interpreted by
  * the consuming extension. Type-carried keys such as OMNI_META_STRING("age")
@@ -58,12 +58,13 @@ template <typename FilterFields = decltype(
   typename AliasesByName = std::tuple<>,
   typename ValidateFields = std::tuple<>,
   typename Finalize = omni::fn::identity,
-  typename KeepNulls = compat::monostate>
+  typename KeepNulls = compat::monostate,
+  typename DefaultsByName = std::tuple<>>
 struct record_policy_t:
     detail::record_policy_updates<FilterFields, AliasesByName,
-      ValidateFields, Finalize, KeepNulls> {
+      ValidateFields, Finalize, KeepNulls, DefaultsByName> {
   using tdm_provider = detail::record_policy_updates<FilterFields,
-    AliasesByName, ValidateFields, Finalize, KeepNulls>;
+    AliasesByName, ValidateFields, Finalize, KeepNulls, DefaultsByName>;
 
   /** Unary predicate selecting fields to map; defaults to
    * `fn::is_non_static && fn::is_non_functional`. */
@@ -95,6 +96,12 @@ struct record_policy_t:
   KeepNulls keep_nulls OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_keep_nulls;
 
+  /** Values produced for missing input fields, before field validation.
+   * Supplied nulls and invalid values do not use these defaults. */
+  // defaults_by_name :: {field_name: (field_meta -> field_value)}
+  DefaultsByName defaults_by_name OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_defaults_by_name;
+
   static_assert(std::is_same<compat::monostate, KeepNulls>::value
       || std::is_same<bool, KeepNulls>::value
       || std::is_same<std::false_type, KeepNulls>::value
@@ -106,21 +113,23 @@ struct record_policy_t:
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr record_policy_t()
     : filter_fields{}, aliases_by_name{}, validate_fields{}, finalize{},
-      keep_nulls{} {}
+      keep_nulls{}, defaults_by_name{} {}
 
 private:
-  template <typename, typename, typename, typename, typename>
+  template <typename, typename, typename, typename, typename, typename>
   friend struct detail::record_policy_updates;
 
   template <typename Filter, typename Aliases, typename Validators,
-    typename Finish, typename Nulls>
+    typename Finish, typename Nulls, typename Defaults>
   constexpr record_policy_t(Filter &&filter, Aliases &&aliases,
-    Validators &&validators, Finish &&finish, Nulls &&nulls)
+    Validators &&validators, Finish &&finish, Nulls &&nulls,
+    Defaults &&defaults)
     : filter_fields(std::forward<Filter>(filter)),
       aliases_by_name(std::forward<Aliases>(aliases)),
       validate_fields(std::forward<Validators>(validators)),
       finalize(std::forward<Finish>(finish)),
-      keep_nulls(std::forward<Nulls>(nulls)) {}
+      keep_nulls(std::forward<Nulls>(nulls)),
+      defaults_by_name(std::forward<Defaults>(defaults)) {}
 #endif
 };
 
@@ -357,6 +366,46 @@ OMNI_CPP14_CONSTEXPR bool valid_field_groups(const Names &names,
   return true;
 }
 
+// Check tuple shapes before indexing entries, so malformed tables yield false
+// instead of errors from tuple_element/get deep inside policy checking.
+template <typename Group, std::size_t Minimum, std::size_t Maximum,
+  typename = void>
+struct policy_group_shape: std::false_type {};
+
+template <typename Group, std::size_t Minimum, std::size_t Maximum>
+struct policy_group_shape<Group, Minimum, Maximum, compat::void_t<
+    decltype(std::tuple_size<Group>::value)>>:
+    compat::bool_constant<(std::tuple_size<Group>::value >= Minimum
+      && std::tuple_size<Group>::value <= Maximum)> {};
+
+template <typename Groups, std::size_t Minimum, std::size_t Maximum,
+  std::size_t... Index>
+constexpr auto policy_groups_shape(compat::index_sequence<Index...>)
+  -> compat::conjunction<policy_group_shape<
+    typename std::tuple_element<Index, Groups>::type, Minimum, Maximum>...> {
+  return {};
+}
+
+template <typename Groups, std::size_t Minimum,
+  std::size_t Maximum = static_cast<std::size_t>(-1), typename = void>
+struct policy_dictionary_shape: std::false_type {};
+
+template <typename Groups, std::size_t Minimum, std::size_t Maximum>
+struct policy_dictionary_shape<Groups, Minimum, Maximum, compat::void_t<
+    decltype(std::tuple_size<Groups>::value)>>:
+    decltype(policy_groups_shape<Groups, Minimum, Maximum>(
+      compat::make_index_sequence<std::tuple_size<Groups>::value>{})) {};
+
+template <typename Policy>
+using record_policy_shape = compat::conjunction<
+  compat::disjunction<compat::is_invocable<
+    const decltype(std::declval<Policy>().aliases_by_name) &,
+    compat::string_view>, policy_dictionary_shape<
+      decltype(std::declval<Policy>().aliases_by_name), 1>>,
+  policy_dictionary_shape<decltype(std::declval<Policy>().validate_fields), 1>,
+  policy_dictionary_shape<decltype(std::declval<Policy>().defaults_by_name),
+    2, 2>>;
+
 } // namespace detail
 
 /** Canonical-name existence and disjoint aliases against known names.
@@ -375,16 +424,34 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
   (compat::is_invocable<const Aliases &, compat::string_view>::value))
 constexpr bool valid_aliases(const Names &, const Aliases &) { return true; }
 
+namespace detail {
+
+template <typename Names, typename Policy>
+constexpr bool check_record_policy_names(const Names &, const Policy &,
+  std::false_type) { return false; }
+
+template <typename Names, typename Policy>
+OMNI_CPP14_CONSTEXPR bool check_record_policy_names(const Names &names,
+  const Policy &policy, std::true_type) {
+  return mapping::valid_aliases(names, policy.aliases_by_name)
+    && valid_field_groups(names, policy.validate_fields,
+      compat::make_index_sequence<std::tuple_size<
+        decltype(policy.validate_fields)>::value>{})
+    && valid_field_groups(names, policy.defaults_by_name,
+      compat::make_index_sequence<std::tuple_size<
+        decltype(policy.defaults_by_name)>::value>{});
+}
+
+} // namespace detail
+
 /** Check dictionary names and aliases against known field names.
  * For callback checks against a record type, include
  * `omnirefl/extensions/reflected_mapping_policy.hpp` and pass `type<T>`. */
 template <typename Names, typename Policy>
 OMNI_CPP14_CONSTEXPR bool valid_record_policy(const Names &names,
   const Policy &policy) {
-  return valid_aliases(names, policy.aliases_by_name)
-    && detail::valid_field_groups(names, policy.validate_fields,
-      compat::make_index_sequence<std::tuple_size<
-        decltype(policy.validate_fields)>::value>{});
+  return detail::check_record_policy_names(names, policy,
+    detail::record_policy_shape<Policy>{});
 }
 
 } // namespace mapping
