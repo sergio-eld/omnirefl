@@ -5912,7 +5912,12 @@ collected_dependencies recursively_collect_dependency_types(
 
     clang::CXXRecordDecl *cur_definition = cur_decl->getDefinition();
 
-    if (!cur_definition) {
+    // Compound routes need only template arguments. Alias-only tuples can
+    // remain uninstantiated with MSVC's library and libc++.
+    const bool is_compound_dependency =
+      meta::is_compound_dependency_route(cur_decl);
+
+    if (!cur_definition && !is_compound_dependency) {
       auto *specialization =
         llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(cur_decl);
 
@@ -5986,7 +5991,7 @@ collected_dependencies recursively_collect_dependency_types(
       }
     }
 
-    if (!cur_definition) {
+    if (!cur_definition && !is_compound_dependency) {
       log(log_level::info, [cur_decl] {
         return std::format(
           "\nincomplete dependency type skipped: '{}'. "
@@ -5997,21 +6002,20 @@ collected_dependencies recursively_collect_dependency_types(
       continue;
     }
 
-    cur_decl = cur_definition;
+    if (cur_definition)
+      cur_decl = cur_definition;
 
     const clang::TagType *cur_type =
       meta::map_decl_to_canonical_type(ast, cur_decl);
 
     const bool in_std = cur_decl->isInStdNamespace();
-    const bool is_compound_dependency =
-      meta::is_compound_dependency_route(cur_decl);
     const bool is_excluded = !pending.is_root
       && !metadata_skips.empty()
       && metadata_skips.contains(
         meta::reflectable_type_id(ast, cur_type));
 
     // Virtual bases prevent record metadata, not discovery through aliases.
-    if (!is_excluded && meta::has_virtual_bases(*cur_decl)) {
+    if (cur_definition && !is_excluded && meta::has_virtual_bases(*cur_decl)) {
       skipped_virtual_base_dependencies.emplace(concrete_id(cur_type));
 
       continue;
@@ -6047,36 +6051,38 @@ collected_dependencies recursively_collect_dependency_types(
     if (!visited.emplace(dependency_parent, cur_decl).second)
       continue;
 
-    for (std::string_view name : meta::k_supported_member_aliases) {
-      clang::LookupResult lookup(sema,
-        &ast.Idents.get(llvm::StringRef{name}),
-        point_of_instantiation,
-        clang::Sema::LookupMemberName);
-      // Optional protocols follow C++ lookup, including inheritance and hiding.
-      lookup.suppressDiagnostics();
-      if (!sema.LookupQualifiedName(lookup, cur_decl)
-        || !lookup.isSingleResult()
-        || clang::AS_public != lookup.begin().getAccess())
-        continue;
+    if (cur_definition) {
+      for (std::string_view name : meta::k_supported_member_aliases) {
+        clang::LookupResult lookup(sema,
+          &ast.Idents.get(llvm::StringRef{name}),
+          point_of_instantiation,
+          clang::Sema::LookupMemberName);
+        // Follow C++ lookup, including inherited aliases and hiding.
+        lookup.suppressDiagnostics();
+        if (!sema.LookupQualifiedName(lookup, cur_decl)
+          || !lookup.isSingleResult()
+          || clang::AS_public != lookup.begin().getAccess())
+          continue;
 
-      const auto *alias = llvm::dyn_cast<clang::TypedefNameDecl>(
-        lookup.getFoundDecl()->getUnderlyingDecl());
-      if (!alias)
-        continue;
+        const auto *alias = llvm::dyn_cast<clang::TypedefNameDecl>(
+          lookup.getFoundDecl()->getUnderlyingDecl());
+        if (!alias)
+          continue;
 
-      std::optional public_access_path = pending.public_access_path;
+        std::optional public_access_path = pending.public_access_path;
 
-      if (public_access_path) {
-        public_access_path->steps.emplace_back(
-          meta::type_access_path::member_type{
-            .name = alias->getNameAsString(),
-          });
+        if (public_access_path) {
+          public_access_path->steps.emplace_back(
+            meta::type_access_path::member_type{
+              .name = alias->getNameAsString(),
+            });
+        }
+
+        enqueue(dependency_parent,
+          ast.getCanonicalType(alias->getUnderlyingType().getUnqualifiedType())
+            .getTypePtr(),
+          std::move(public_access_path));
       }
-
-      enqueue(dependency_parent,
-        ast.getCanonicalType(alias->getUnderlyingType().getUnqualifiedType())
-          .getTypePtr(),
-        std::move(public_access_path));
     }
 
     // Dependency route only:
