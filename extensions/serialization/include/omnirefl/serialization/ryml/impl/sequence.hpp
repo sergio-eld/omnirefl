@@ -18,10 +18,8 @@ namespace detail {
 // REFACTORME: [high] Replace hardcoded string/integer/Boolean/enum dispatch
 // once schema rendering establishes representation/conversion responsibility.
 // TODO: [medium] Define YAML key semantics beyond this scalar-text subset.
-OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
-  (traits::is_string_like<T>::value))
-auto parse_object_key(const State &, ::ryml::ConstNodeRef node,
-  omni::type_t<T>)
+OMNI_CONSTRAINED_TEMPLATE((typename T), (traits::is_string_like<T>::value))
+auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
   -> compat::expected<T, issue> {
   using text_type = compat::remove_cvref_t<decltype(adapt::as_string(
     std::declval<const T &>()))>;
@@ -32,11 +30,10 @@ auto parse_object_key(const State &, ::ryml::ConstNodeRef node,
     char, typename text_type::traits_type>{node.key().str, node.key().len});
 }
 
-OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
+OMNI_CONSTRAINED_TEMPLATE((typename T),
   (std::is_integral<T>::value && !std::is_same<bool, T>::value
     && !traits::is_string_like<T>::value))
-auto parse_object_key(const State &, ::ryml::ConstNodeRef node,
-  omni::type_t<T>)
+auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
   -> compat::expected<T, issue> {
   if (!node.key().is_integer())
     return compat::unexpected<issue>{core::make_issue(
@@ -48,16 +45,23 @@ auto parse_object_key(const State &, ::ryml::ConstNodeRef node,
     });
 }
 
-OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
+OMNI_CONSTRAINED_TEMPLATE((typename T),
   (std::is_same<bool, T>::value && !traits::is_string_like<T>::value))
-auto parse_object_key(const State &, ::ryml::ConstNodeRef node,
-  omni::type_t<T>)
+auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
   -> compat::expected<T, issue> {
   return core::parse_boolean({node.key().str, node.key().len})
     .transform_error([node](compat::string_view) {
       return core::make_issue(json::issue_code::invalid_scalar,
         json::value_kind::boolean, node);
     });
+}
+
+// Only enum conversion needs selection state. Keep other parser bodies
+// independent of path/depth specializations.
+template <typename T, typename State>
+auto parse_object_key(const State &, ::ryml::ConstNodeRef node,
+  omni::type_t<T> type) -> decltype(parse_object_key(node, type)) {
+  return parse_object_key(node, type);
 }
 
 template <typename Policy, typename Check>
