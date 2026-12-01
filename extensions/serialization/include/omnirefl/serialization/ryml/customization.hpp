@@ -186,6 +186,8 @@ using default_mapping_to_type = typename traits::select<
     map_integer_node_t<>>,
   traits::case_<std::is_floating_point<T>::value,
     map_number_node_t<>>,
+  traits::case_<traits::is_variant_like<T>::value,
+    map_node_to_variant_like_t>,
   traits::case_<traits::is_optional<T>::value,
     map_value_node_t<>>,
   traits::case_<omni::ryml::detail::is_mapped_range<T>::value,
@@ -211,6 +213,7 @@ using default_mapping_from_type = typename traits::select<
   traits::case_<std::is_same<bool, T>::value, map_boolean_t>,
   traits::case_<std::is_integral<T>::value, map_integral_t>,
   traits::case_<std::is_floating_point<T>::value, map_floating_point_t>,
+  traits::case_<traits::is_variant_like<T>::value, map_variant_like_t>,
   traits::case_<traits::is_optional<T>::value, map_optional_like_t>,
   traits::case_<omni::ryml::detail::is_mapped_range<const T>::value,
     map_range_t<>>,
@@ -397,3 +400,5 @@ static constexpr const mapping_from_type_t &mapping_from_type =
 } // namespace reflected_scope
 } // namespace ryml
 } // namespace omni
+
+#include <omnirefl/serialization/ryml/impl/variant.hpp>

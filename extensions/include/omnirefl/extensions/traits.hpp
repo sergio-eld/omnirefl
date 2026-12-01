@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -255,6 +256,24 @@ struct key_value: detail::default_key_value<Range> {};
 template <typename Range, typename = void>
 struct has_unique_key: detail::default_has_unique_key<Range> {};
 
+/** Alternative types and const visitation for a variant-like value.
+ * Specialize for other variant APIs. The variant must also be constructible
+ * from each alternative. */
+template <typename Variant>
+struct variant_access {};
+
+template <typename... Alternatives>
+struct variant_access<compat::variant<Alternatives...>> {
+  using alternatives_t = std::tuple<Alternatives...>;
+
+  template <typename Visitor>
+  auto operator()(Visitor &&visitor,
+    const compat::variant<Alternatives...> &value) const
+    -> decltype(compat::visit(std::forward<Visitor>(visitor), value)) {
+    return compat::visit(std::forward<Visitor>(visitor), value);
+  }
+};
+
 } // namespace cp
 } // namespace traits
 
@@ -336,6 +355,15 @@ auto replace(Range *into, Position position, Args &&...args)
     std::forward<Args>(args)...)) {
   return traits::cp::replace<Range>{}(into, position,
     std::forward<Args>(args)...);
+}
+
+/** Visit the active alternative through the variant adapter. */
+template <typename Visitor, typename Variant>
+auto visit_variant(Visitor &&visitor, const Variant &value)
+  -> decltype(traits::cp::variant_access<Variant>{}(
+    std::forward<Visitor>(visitor), value)) {
+  return traits::cp::variant_access<Variant>{}(
+    std::forward<Visitor>(visitor), value);
 }
 
 } // namespace adapt
@@ -429,6 +457,24 @@ struct is_optional<T,
 #if defined(__cpp_concepts) && 201907L <= __cpp_concepts
 template <typename T>
 concept optional_like = is_optional<T>::value;
+#endif
+
+/** Alternatives declared by the variant adapter. */
+template <typename T>
+using variant_alternatives_t = typename cp::variant_access<
+  compat::remove_cvref_t<T>>::alternatives_t;
+
+/** Whether a variant adapter supplies its alternatives. */
+template <typename T, typename = void>
+struct is_variant_like: std::false_type {};
+
+template <typename T>
+struct is_variant_like<T, compat::void_t<variant_alternatives_t<T>>>:
+    std::true_type {};
+
+#if defined(__cpp_concepts) && 201907L <= __cpp_concepts
+template <typename T>
+concept variant_like = is_variant_like<T>::value;
 #endif
 
 // TODO: [high] Document the generalized operation-adapter pattern:

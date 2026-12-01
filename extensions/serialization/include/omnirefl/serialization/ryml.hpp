@@ -70,7 +70,7 @@ struct reflect_as_root:
     compat::negation<compat::disjunction<std::is_arithmetic<T>,
       traits::is_string_like<T>,
       detail::is_mapped_range<T>,
-      traits::is_optional<T>>> {};
+      traits::is_optional<T>, traits::is_variant_like<T>>> {};
 
 } // namespace cp
 

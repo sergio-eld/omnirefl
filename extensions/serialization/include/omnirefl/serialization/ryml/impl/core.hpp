@@ -664,6 +664,10 @@ inline std::string render_diagnostics_t::operator()(const ::ryml::Tree &tree,
       message += "warning: ";
 
     switch (entry.reason) {
+    case json::issue_code::no_matching_alternative:
+      message += "value does not match any allowed alternative";
+      break;
+
     case json::issue_code::depth_limit_exceeded:
       message += "tree depth limit exceeded";
       break;

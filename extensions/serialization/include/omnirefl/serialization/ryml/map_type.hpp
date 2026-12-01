@@ -239,6 +239,29 @@ static constexpr const map_string_like_t &map_string_like =
   compat::detail::shared_state<map_string_like_t>::value;
 #endif
 
+/** Writes the active variant alternative through local mapping selection.
+ * Shares the representation restrictions of `map_node_to_variant_like`.
+ *
+```
+map_variant_like :: (state, const T&) -> node
+```
+ *
+ * @pre The variant has an active alternative. */
+struct map_variant_like_t final: detail::with_depth_exceeded_operator {
+  using detail::with_depth_exceeded_operator::operator();
+
+  OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
+    (traits::is_variant_like<T>::value && is_write_state<State>::value))
+  auto operator()(State state, const T &value) const -> ::ryml::NodeRef;
+};
+
+#if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
+inline constexpr map_variant_like_t map_variant_like{};
+#else
+static constexpr const map_variant_like_t &map_variant_like =
+  compat::detail::shared_state<map_variant_like_t>::value;
+#endif
+
 /** Maps an optional's value through state.select_mapping, or writes null.
  * Enclosing record/range mappings decide whether empty optionals are omitted.
  *

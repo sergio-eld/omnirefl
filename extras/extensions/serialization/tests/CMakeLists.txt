@@ -26,7 +26,7 @@ foreach(_standard IN LISTS _supported_cpp_standards)
     set(_test_target "cpp_${_standard}.json_ryml.test")
     add_executable(${_test_target} smoke/main.cpp smoke/scalar_roots.cpp
         smoke/custom_mapping.cpp serialization.cpp scalar_roots.cpp
-        keep_nulls.cpp sequence_roots.cpp associative_keys.cpp
+        keep_nulls.cpp sequence_roots.cpp associative_keys.cpp variant_mapping.cpp
         json_mapping.cpp alias_mapping.cpp to_record.cpp to_enum.cpp to_range.cpp
         string_mapping.cpp
         container_discovery.cpp optional_mapping.cpp type_mapping.cpp
@@ -104,7 +104,7 @@ endforeach()
 
 # These targets compile only when CTest requests the expected failure.
 foreach(_standard IN LISTS _supported_cpp_standards)
-    set(_negative_cases missing_mapping)
+    set(_negative_cases missing_mapping ambiguous_variant)
     if(_standard GREATER_EQUAL 14)
         list(APPEND _negative_cases conflicting_mapping)
     endif()
@@ -119,6 +119,8 @@ foreach(_standard IN LISTS _supported_cpp_standards)
         omni_reflected_target(${_target})
         if(_case STREQUAL "missing_mapping")
             set(_message "No node mapping: specialize")
+        elseif(_case STREQUAL "ambiguous_variant")
+            set(_message "Ambiguous variant alternatives")
         else()
             set(_message "Specialize either cp::to_type_t or cp::to_type, not both")
         endif()
