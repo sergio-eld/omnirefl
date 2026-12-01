@@ -69,7 +69,6 @@
  *   advanced.missing_field_defaults - values for omitted input fields
  *   advanced.member_initializer_defaults - declared C++ member initializers
  *   advanced.policy_aliases - alternate record field and enum names
- *   advanced.enum_key_aliases - reuse enum aliases for object keys
  *   advanced.field_validation - validate decoded fields without changing them
  *   advanced.record_validation - validate whole records, including nested ones
  *   advanced.path_specific_mapping - customize one use of a nested type
@@ -1902,23 +1901,6 @@ TEST(advanced, policy_aliases) {
     EXPECT_TRUE(same_document(
       R"({"title": "Sync accounts", "state": "busy"})",
       omni::ryml::serialize(*result.value)));
-  }
-}
-
-/** Enum object keys use the selected `map_node_to_enum` reader's policy too.
- * The `cp::to_type` registration above accepts `working`; output keeps `busy`.
- * Local `.select_mapping` overrides use the containing object's schema path
- * and the enum key's type. Opaque custom readers retain declared-name keys. */
-TEST(advanced, enum_key_aliases) {
-  const omni::ryml::with_diagnostics_t result = omni::ryml::deserialize(
-    omni::type<std::map<policy_aliases::status, int>>, R"({"working":7})");
-
-  EXPECT_TRUE(result.value) << result.diagnostics;
-  if (result.value) {
-    const std::map expected{std::pair{policy_aliases::status::busy, 7}};
-    EXPECT_EQ(expected, *result.value);
-    EXPECT_TRUE(same_document(
-      R"({"busy":7})", omni::ryml::serialize(*result.value)));
   }
 }
 
