@@ -950,3 +950,39 @@ TEST(mapping_policy, supplies_a_missing_field_from_a_nullary_lambda) {
   if (result.value)
     EXPECT_EQ(fallback, result.value->begin);
 }
+
+namespace policy_defaults {
+
+struct declared_initializer {
+  auto operator()(const std::tuple<> &) const
+    -> std::tuple<std::pair<std::string,
+      omni::fn::from_member_initializer_t>> {
+    return {std::make_pair(std::string{"label"},
+      omni::fn::from_member_initializer)};
+  }
+};
+
+} // namespace policy_defaults
+
+TEST(mapping_policy, uses_the_declared_member_initializer) {
+  const auto policy = policy_examples::interval_policy
+    .tdm_defaults_by_name(policy_defaults::declared_initializer{});
+  const auto mapping = omni::ryml::reflected_scope::map_object_node
+    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
+      return policy;
+    });
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
+      return serialization_test::select_mapping<policy_examples::interval,
+        decltype(mapping)>{mapping};
+    });
+  const auto result = deserialize(omni::type_t<policy_examples::interval>{},
+    R"({"start":1,"finish":3})");
+
+  EXPECT_TRUE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, policy));
+  EXPECT_TRUE(result.value);
+  EXPECT_TRUE(result.diagnostics.empty());
+  if (result.value)
+    EXPECT_EQ("private", result.value->label);
+}

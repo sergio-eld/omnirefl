@@ -1,6 +1,6 @@
 #pragma once
 
-/** Record-aware checks for shared mapping policies. */
+/** Record-aware policy checks and declared-member initializer producers. */
 
 #include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/extensions/traits.hpp>
@@ -111,8 +111,8 @@ OMNI_CPP14_CONSTEXPR bool valid_field_callbacks(const Groups &groups,
 // Preserve metadata-aware producers when both callable forms are available.
 template <typename Producer, typename Field>
 auto invoke_default_producer(const Producer &producer, Field field)
-  -> decltype(compat::invoke(producer, field)) {
-  return compat::invoke(producer, field);
+  -> decltype(compat::invoke(producer, std::move(field))) {
+  return compat::invoke(producer, std::move(field));
 }
 
 OMNI_CONSTRAINED_TEMPLATE((typename Producer, typename Field),
@@ -258,6 +258,22 @@ struct record_policy_check {
 };
 
 } // namespace detail
+
+/** (QoL) Copy a field's accessible declared member initializer.
+ * from_member_initializer :: field_meta -> field_value
+ * Requires `has_default_value_access()` and a copyable field value. Uses the
+ * cached value exposed by reflection; never substitutes `T{}` or constructs
+ * the enclosing record. */
+struct from_member_initializer_t {
+  OMNI_CONSTRAINED_TEMPLATE((typename Field),
+    (traits::is<omni::data_member_meta_t, Field>()
+      && Field::has_default_value_access()
+      && std::is_copy_constructible<typename Field::type>::value))
+  auto operator()(Field) const -> typename Field::type {
+    return Field::default_value();
+  }
+};
+
 } // namespace reflected_scope
 
 /** (QoL) Check policy names and callback contracts against a record.
@@ -275,8 +291,21 @@ constexpr bool valid_record_policy(omni::type_t<Record> type,
 }
 
 } // namespace mapping
+
+namespace fn {
+
+using mapping::reflected_scope::from_member_initializer_t;
+
+#if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
+inline constexpr from_member_initializer_t from_member_initializer{};
+#else
+static constexpr const from_member_initializer_t &from_member_initializer =
+  compat::detail::shared_state<from_member_initializer_t>::value;
+#endif
+
+} // namespace fn
 } // namespace omni
 
-// TODO: [medium] Add a declared-member initializer producer. Specify limits
-// for inaccessible initializers, restricted construction, and noncopyable
-// values; never substitute T{}.
+// TODO: [medium] Consider initializer access with restricted construction or
+// noncopyable values. Keep inaccessible member initializers explicit failures;
+// never substitute T{}.
