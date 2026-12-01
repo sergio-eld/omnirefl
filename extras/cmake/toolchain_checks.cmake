@@ -61,6 +61,21 @@ int main() { return 0; }
     set(${result} "${_omnirefl_has_cxx20_language}" PARENT_SCOPE)
 endfunction()
 
+function(omnirefl_check_cxx20_concepts result)
+    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+    check_cxx_source_compiles([[
+#include <concepts>
+#include <iterator>
+constexpr bool accepts_integer(std::integral auto value) { return value == 42; }
+static_assert(accepts_integer(42));
+static_assert(std::input_iterator<const int *>);
+int main() { return 0; }
+]] _omnirefl_cxx20_concepts_probe)
+    set(${result} "${_omnirefl_cxx20_concepts_probe}" PARENT_SCOPE)
+endfunction()
+
 function(omnirefl_check_cxx23_library result)
     # Keep the probe's language and link settings local to this function.
     set(CMAKE_CXX_STANDARD 23)

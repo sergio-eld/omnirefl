@@ -9,34 +9,6 @@ if(NOT DEFINED CMAKE_CXX_STANDARD
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
-include(CheckCXXSourceCompiles)
-
-function(_json_ryml_check_cxx20_library result)
-    set(_supported OFF)
-    if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
-        set(CMAKE_CXX_STANDARD 20)
-        set(CMAKE_CXX_STANDARD_REQUIRED ON)
-        set(CMAKE_CXX_EXTENSIONS OFF)
-        check_cxx_source_compiles([[
-#include <concepts>
-#include <iterator>
-constexpr bool accepts_integer(std::integral auto value) { return value == 42; }
-static_assert(accepts_integer(42));
-static_assert(std::input_iterator<const int *>);
-int main() { return 0; }
-]] _json_ryml_cxx20_library_probe)
-        set(_supported "${_json_ryml_cxx20_library_probe}")
-    endif()
-    set(${result} "${_supported}" PARENT_SCOPE)
-endfunction()
-
-_json_ryml_check_cxx20_library(_json_ryml_has_cxx20_library)
-if(NOT _json_ryml_has_cxx20_library)
-    message(STATUS "omnirefl: skipping json_ryml.guide: "
-        "C++20 <concepts> and iterator concepts are not available")
-    return()
-endif()
-
 if(NOT TARGET omni::serialization)
     find_package(omnirefl CONFIG REQUIRED COMPONENTS serialization)
 endif()

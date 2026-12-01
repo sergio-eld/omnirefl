@@ -48,6 +48,9 @@ if(BUILD_EXAMPLES)
     endif()
 
     omnirefl_check_cxx20_language(_examples_has_guide_features)
+    if(_examples_has_guide_features)
+        omnirefl_check_cxx20_concepts(_examples_has_guide_concepts)
+    endif()
 
     if(DEFINED BUILD_EXTENSIONS AND NOT BUILD_EXTENSIONS)
         message(STATUS
@@ -55,6 +58,9 @@ if(BUILD_EXAMPLES)
     elseif(NOT _examples_has_guide_features)
         message(STATUS "omnirefl: skipping json_ryml.guide: "
             "C++20 language features are not available")
+    elseif(NOT _examples_has_guide_concepts)
+        message(STATUS "omnirefl: skipping json_ryml.guide: "
+            "C++20 <concepts> and iterator concepts are not available")
     else()
         add_subdirectory(extensions/serialization/guide
             "${CMAKE_BINARY_DIR}/extensions/serialization/guide")
