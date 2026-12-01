@@ -14,17 +14,23 @@ namespace ryml {
 namespace detail {
 
 // Discovery must reach both an enum key and the mapped type, even in an empty
-// root map. The named wrapper exposes the range through dependency discovery's
-// supported `type` alias; it never participates in schema paths or mapping.
+// root map. Expose the adapter-derived aliases so opaque custom ranges need no
+// nested aliases of their own. This root never participates in schema paths.
+// REFACTORME: [high] Review adapter involvement in key conversion/discovery;
+// this boundary may change when schema rendering is implemented.
 template <typename T>
-struct associative_reflection_root { using type = T; };
+struct associative_reflection_root {
+  using key_type = traits::key_type_t<T>;
+  using mapped_type = traits::mapped_type_t<T>;
+};
 
 template <typename T, bool KeyValue = traits::is_key_value<T>::value>
 struct reflection_range_type: discovered_range_type<T> {};
 
 template <typename T>
 struct reflection_range_type<T, true> {
-  using type = compat::conditional_t<std::is_enum<traits::key_type_t<T>>::value,
+  using type = compat::conditional_t<std::is_enum<traits::key_type_t<T>>::value
+      && !traits::is_string_like<traits::key_type_t<T>>::value,
     associative_reflection_root<T>, typename discovered_range_type<T>::type>;
 };
 
