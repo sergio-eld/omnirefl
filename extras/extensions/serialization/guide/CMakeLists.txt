@@ -2,12 +2,9 @@ cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 
 project(json_ryml.guide LANGUAGES CXX)
 
-# The serialization extension supports C++11; preserve newer compiler defaults.
-if(NOT DEFINED CMAKE_CXX_STANDARD
-    AND CMAKE_CXX_STANDARD_COMPUTED_DEFAULT STREQUAL "98")
-    set(CMAKE_CXX_STANDARD 11)
-    set(CMAKE_CXX_STANDARD_REQUIRED ON)
-endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(NOT TARGET omni::serialization)
     find_package(omnirefl CONFIG REQUIRED COMPONENTS serialization)
@@ -34,11 +31,6 @@ if(NOT TARGET gtest_main)
 endif()
 
 add_executable(json_ryml.guide main.cpp)
-# The guide uses concepts and abbreviated templates; the extension stays C++11.
-set_target_properties(json_ryml.guide PROPERTIES
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED YES
-    CXX_EXTENSIONS NO)
 target_link_libraries(json_ryml.guide PRIVATE omni::serialization gtest_main)
 omni_reflected_target(json_ryml.guide)
 
