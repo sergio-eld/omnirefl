@@ -9,8 +9,9 @@
 // FIXME: [high] Diagnostics-bearing validators need a shared reporting
 // contract; expected<Record, string> cannot retain successful warnings.
 
-#include <omnirefl/extensions/mapping_strategy.hpp>
+#include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
+#include <omnirefl/cli/impl/tdm.hpp>
 
 #include <string>
 #include <type_traits>
@@ -19,60 +20,13 @@
 namespace omni {
 namespace cli {
 
-template <typename Strategy>
-struct deserialize_t;
-template <typename Strategy>
-struct render_help_t;
-
-namespace detail {
-
-// The provider preserves designated initialization for the public bindings.
-template <template <typename> class Operation, typename Strategy>
-struct strategy_updates {
-  /** (QoL) Return a binding with strategy = f(current strategy). */
-  OMNI_CONSTRAINED_TEMPLATE(
-    (typename F,
-      typename Result = compat::invoke_result_t<F &&, const Strategy &>),
-    (std::is_constructible<compat::decay_t<Result>, Result>::value))
-  constexpr auto tdm_strategy(
-    F &&f) const & -> Operation<compat::decay_t<Result>> {
-    return {
-#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-      /*tdm_base=*/{},
-#endif
-      compat::invoke(std::forward<F>(f),
-        static_cast<const Operation<Strategy> &>(*this).strategy),
-    };
-  }
-
-  /** (QoL) Return a binding with strategy = f(moved strategy). */
-  OMNI_CONSTRAINED_TEMPLATE(
-    (typename F, typename Result = compat::invoke_result_t<F &&, Strategy &&>),
-    (std::is_constructible<compat::decay_t<Result>, Result>::value))
-  OMNI_CPP14_CONSTEXPR auto tdm_strategy(
-    F &&f) && -> Operation<compat::decay_t<Result>> {
-    return {
-#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-      /*tdm_base=*/{},
-#endif
-      compat::invoke(std::forward<F>(f),
-        std::move(static_cast<Operation<Strategy> &>(*this).strategy)),
-    };
-  }
-};
-
-} // namespace detail
-
 /** Read command-line arguments into a flat record. */
-template <typename Strategy = mapping::record_strategy_t<>>
-struct deserialize_t: detail::strategy_updates<deserialize_t, Strategy> {
-  using tdm_provider = detail::strategy_updates<deserialize_t, Strategy>;
+template <typename Policy = mapping::record_policy_t<>>
+struct deserialize_t final: detail::policy_updates<deserialize_t, Policy> {
+  using tdm_provider = detail::policy_updates<deserialize_t, Policy>;
 
-  static_assert(mapping::is_record_strategy<Strategy>::value,
-    "CLI bindings require mapping::record_strategy_t");
-
-  Strategy strategy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_strategy;
+  Policy policy OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_policy;
 
   /** deserialize :: (type<Record>, argc, argv) -> expected<Record, string>
    * argc/argv follow C main: argv[0] is the program name. Input is borrowed
@@ -99,26 +53,26 @@ struct deserialize_t: detail::strategy_updates<deserialize_t, Strategy> {
   auto operator()(omni::type_t<Record>, int argc, const char *const *argv) const
     -> compat::expected<Record, std::string>;
 
+  static_assert(mapping::is_record_policy<Policy>::value,
+    "CLI bindings require mapping::record_policy_t");
+
 // Before C++17, aggregate bases need constructors for functional updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
-  constexpr deserialize_t(): strategy{} {}
+  constexpr deserialize_t(): policy{} {}
 
   OMNI_CONSTRAINED_TEMPLATE((typename Config),
-    (std::is_constructible<Strategy, Config &&>::value))
-  constexpr deserialize_t(Config &&s): strategy(std::forward<Config>(s)) {}
+    (std::is_constructible<Policy, Config &&>::value))
+  constexpr deserialize_t(Config &&s): policy(std::forward<Config>(s)) {}
 #endif
 };
 
 /** Render canonical option names and declaration comments as help text. */
-template <typename Strategy = mapping::record_strategy_t<>>
-struct render_help_t: detail::strategy_updates<render_help_t, Strategy> {
-  using tdm_provider = detail::strategy_updates<render_help_t, Strategy>;
+template <typename Policy = mapping::record_policy_t<>>
+struct render_help_t final: detail::policy_updates<render_help_t, Policy> {
+  using tdm_provider = detail::policy_updates<render_help_t, Policy>;
 
-  static_assert(mapping::is_record_strategy<Strategy>::value,
-    "CLI bindings require mapping::record_strategy_t");
-
-  Strategy strategy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_strategy;
+  Policy policy OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_policy;
 
   /** render_help :: type<Record> -> expected<string, string>
    * Uses the same selected option layout and alias checks as deserialize.
@@ -132,13 +86,16 @@ struct render_help_t: detail::strategy_updates<render_help_t, Strategy> {
   auto operator()(omni::type_t<Record>) const
     -> compat::expected<std::string, std::string>;
 
+  static_assert(mapping::is_record_policy<Policy>::value,
+    "CLI bindings require mapping::record_policy_t");
+
 // Before C++17, aggregate bases need constructors for functional updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
-  constexpr render_help_t(): strategy{} {}
+  constexpr render_help_t(): policy{} {}
 
   OMNI_CONSTRAINED_TEMPLATE((typename Config),
-    (std::is_constructible<Strategy, Config &&>::value))
-  constexpr render_help_t(Config &&s): strategy(std::forward<Config>(s)) {}
+    (std::is_constructible<Policy, Config &&>::value))
+  constexpr render_help_t(Config &&s): policy(std::forward<Config>(s)) {}
 #endif
 };
 

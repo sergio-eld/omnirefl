@@ -70,7 +70,7 @@ auto input_aliases(const std::tuple<> &) -> decltype(input_spellings) {
   return input_spellings;
 }
 
-auto public_options(const omni::mapping::record_strategy_t<> &s) -> decltype(s
+auto public_options(const omni::mapping::record_policy_t<> &s) -> decltype(s
     .tdm_filter_fields(
       omni::fn::default_value<reflected_scope::public_fields>{})
     .tdm_aliases_by_name(input_aliases)) {
@@ -96,7 +96,7 @@ auto repeated_aliases(const std::tuple<> &) -> decltype(repeated_spellings) {
   return repeated_spellings;
 }
 
-auto repeated_options(const omni::mapping::record_strategy_t<> &s)
+auto repeated_options(const omni::mapping::record_policy_t<> &s)
   -> decltype(s.tdm_aliases_by_name(repeated_aliases)) {
   return s.tdm_aliases_by_name(repeated_aliases);
 }
@@ -115,8 +115,8 @@ auto map_args(const Parser &parse, const std::vector<std::string> &args)
     argv.data());
 }
 
-TEST(cli_strategy, aliases_share_required_state_and_filtered_short_names) {
-  auto read = omni::cli::deserialize.tdm_strategy(public_options);
+TEST(cli_policy, aliases_share_required_state_and_filtered_short_names) {
+  auto read = omni::cli::deserialize.tdm_policy(public_options);
   const auto copied = read;
   const auto result = map_args<models::filtered_command>(copied,
     {"tool", "--source", "report.txt"});
@@ -140,8 +140,8 @@ TEST(cli_strategy, aliases_share_required_state_and_filtered_short_names) {
   }
 }
 
-TEST(cli_strategy, keeps_explicit_long_aliases_literal) {
-  const auto read = omni::cli::deserialize.tdm_strategy(public_options);
+TEST(cli_policy, keeps_explicit_long_aliases_literal) {
+  const auto read = omni::cli::deserialize.tdm_policy(public_options);
   const auto literal =
     map_args<models::filtered_command>(read, {"tool", "--in_file=report.txt"});
   EXPECT_TRUE(literal);
@@ -156,8 +156,8 @@ TEST(cli_strategy, keeps_explicit_long_aliases_literal) {
   }
 }
 
-TEST(cli_strategy, renders_only_the_selected_canonical_layout) {
-  const auto render = omni::cli::render_help.tdm_strategy(public_options);
+TEST(cli_policy, renders_only_the_selected_canonical_layout) {
+  const auto render = omni::cli::render_help.tdm_policy(public_options);
   const auto help = render(omni::type_t<models::filtered_command>{});
   const std::string expected =
     "Options:\n  -h, --help\n      Show this help.\n"
@@ -166,8 +166,8 @@ TEST(cli_strategy, renders_only_the_selected_canonical_layout) {
   EXPECT_EQ(expected, help);
 }
 
-TEST(cli_strategy, shares_repeated_assignment_between_all_spellings) {
-  const auto read = omni::cli::deserialize.tdm_strategy(repeated_options);
+TEST(cli_policy, shares_repeated_assignment_between_all_spellings) {
+  const auto read = omni::cli::deserialize.tdm_policy(repeated_options);
   const auto result = map_args<models::repeated>(read,
     {"tool",
       "--workers=2",
@@ -185,8 +185,8 @@ TEST(cli_strategy, shares_repeated_assignment_between_all_spellings) {
   }
 }
 
-TEST(cli_strategy, prefers_literal_names_before_boolean_negation) {
-  const auto read = omni::cli::deserialize.tdm_strategy(repeated_options);
+TEST(cli_policy, prefers_literal_names_before_boolean_negation) {
+  const auto read = omni::cli::deserialize.tdm_policy(repeated_options);
   const auto result = map_args<models::repeated>(read,
     {"tool", "--no-cache", "--no-noise", "--no-chatty", "--no-worker=6"});
   EXPECT_TRUE(result);
@@ -212,8 +212,8 @@ struct alias_options {
   std::string key;
   std::string alias;
 
-  template <typename Strategy>
-  auto operator()(const Strategy &s) const
+  template <typename Policy>
+  auto operator()(const Policy &s) const
     -> decltype(s.tdm_aliases_by_name(alias_entry{this->key, this->alias})) {
     return s.tdm_aliases_by_name(alias_entry{this->key, this->alias});
   }
@@ -231,9 +231,9 @@ class cli_alias_layout: public testing::TestWithParam<invalid_alias> {};
 TEST_P(cli_alias_layout, rejects_invalid_tables_in_parsing_and_help) {
   const auto &row = GetParam();
   const auto read =
-    omni::cli::deserialize.tdm_strategy(alias_options{row.key, row.alias});
+    omni::cli::deserialize.tdm_policy(alias_options{row.key, row.alias});
   const auto render =
-    omni::cli::render_help.tdm_strategy(alias_options{row.key, row.alias});
+    omni::cli::render_help.tdm_policy(alias_options{row.key, row.alias});
   const auto result = map_args<models::spelling_targets>(read, {"tool"});
   const auto help = render(omni::type_t<models::spelling_targets>{});
   EXPECT_FALSE(result);
@@ -281,11 +281,11 @@ INSTANTIATE_TEST_SUITE_P(configuration,
     invalid_alias{"UnknownField",
       "missing",
       "legacy",
-      "invalid record strategy names"},
+      "invalid record policy names"},
     invalid_alias{"CanonicalCppName",
       "first_value",
       "second_value",
-      "invalid record strategy names"}),
+      "invalid record policy names"}),
   [](const testing::TestParamInfo<invalid_alias> &row) {
     return row.param.name;
   });
@@ -331,7 +331,7 @@ auto bound_aliases(const std::tuple<> &) -> decltype(bound_spellings) {
   return bound_spellings;
 }
 
-auto checked_options(const omni::mapping::record_strategy_t<> &s)
+auto checked_options(const omni::mapping::record_policy_t<> &s)
   -> decltype(s.tdm_aliases_by_name(bound_aliases)
       .tdm_validate_fields(bound_checks)
       .tdm_finalize(bound_finalizer)) {
@@ -341,7 +341,7 @@ auto checked_options(const omni::mapping::record_strategy_t<> &s)
 }
 
 TEST(cli_validation, checks_the_final_value_after_repeated_assignments) {
-  const auto read = omni::cli::deserialize.tdm_strategy(checked_options);
+  const auto read = omni::cli::deserialize.tdm_policy(checked_options);
   const auto result = map_args<models::validated>(read,
     {"tool", "--start=-1", "--lower-bound=2", "--end=7"});
   EXPECT_TRUE(result);
@@ -353,7 +353,7 @@ TEST(cli_validation, checks_the_final_value_after_repeated_assignments) {
 }
 
 TEST(cli_validation, keeps_conversion_errors_immediate) {
-  const auto read = omni::cli::deserialize.tdm_strategy(checked_options);
+  const auto read = omni::cli::deserialize.tdm_policy(checked_options);
   const auto result = map_args<models::validated>(read,
     {"tool", "--start=bad", "--lower-bound=2", "--end=7"});
   EXPECT_FALSE(result);
@@ -363,8 +363,8 @@ TEST(cli_validation, keeps_conversion_errors_immediate) {
 }
 
 TEST(cli_validation, checks_omitted_defaults_without_running_checks_for_help) {
-  const auto read = omni::cli::deserialize.tdm_strategy(checked_options);
-  const auto render = omni::cli::render_help.tdm_strategy(checked_options);
+  const auto read = omni::cli::deserialize.tdm_policy(checked_options);
+  const auto render = omni::cli::render_help.tdm_policy(checked_options);
   const auto result = map_args<models::validated>(read, {"tool"});
   EXPECT_FALSE(result);
   if (!result) {
@@ -374,7 +374,7 @@ TEST(cli_validation, checks_omitted_defaults_without_running_checks_for_help) {
 }
 
 TEST(cli_validation, finalizes_the_completed_record) {
-  const auto read = omni::cli::deserialize.tdm_strategy(checked_options);
+  const auto read = omni::cli::deserialize.tdm_policy(checked_options);
   const auto result =
     map_args<models::validated>(read, {"tool", "--start=9", "--end=2"});
   EXPECT_FALSE(result);
@@ -394,14 +394,14 @@ auto opaque_aliases(const std::tuple<> &) -> decltype(&legacy_name) {
   return &legacy_name;
 }
 
-auto opaque_options(const omni::mapping::record_strategy_t<> &s)
+auto opaque_options(const omni::mapping::record_policy_t<> &s)
   -> decltype(s.tdm_aliases_by_name(opaque_aliases)) {
   return s.tdm_aliases_by_name(opaque_aliases);
 }
 
-TEST(cli_strategy, accepts_an_opaque_resolver_without_inventing_help_rows) {
-  const auto read = omni::cli::deserialize.tdm_strategy(opaque_options);
-  const auto render = omni::cli::render_help.tdm_strategy(opaque_options);
+TEST(cli_policy, accepts_an_opaque_resolver_without_inventing_help_rows) {
+  const auto read = omni::cli::deserialize.tdm_policy(opaque_options);
+  const auto render = omni::cli::render_help.tdm_policy(opaque_options);
   const auto result = map_args<models::repeated>(read, {"tool", "--old=4"});
   EXPECT_TRUE(result);
   if (result) {

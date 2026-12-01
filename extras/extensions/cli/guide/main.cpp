@@ -9,7 +9,7 @@
  *   basics.diagnostics - one error without a partial record
  *   basics.help - fallible help from names and declaration comments
  * Advanced
- *   advanced.shared_strategy - filtering and literal long-option aliases
+ *   advanced.shared_policy - filtering and literal long-option aliases
  *   advanced.aliases_and_repetition - shared assignment and positional state
  *   advanced.validation - final field values and record relationships
  *
@@ -165,8 +165,8 @@ constexpr auto public_fields = //
 
 } // namespace reflected_scope
 
-constexpr auto strategy =
-  omni::mapping::record_strategy
+constexpr auto policy =
+  omni::mapping::record_policy
     .tdm_filter_fields([](auto) { return reflected_scope::public_fields; })
     .tdm_aliases_by_name([](auto) {
       // Before C++17, use std::make_tuple and compat::string_view.
@@ -179,25 +179,25 @@ constexpr auto strategy =
 
 } // namespace public_view
 
-/** Flat CLI mapping binds the shared record strategy directly in .strategy.
+/** Flat CLI mapping binds the shared record policy directly in .policy.
  * C++20 designated initialization configures both operations below.
- * .tdm_strategy(updater) supplies the functional form across C++11 and later:
+ * .tdm_policy(updater) supplies the functional form across C++11 and later:
  *
- * struct use_public_strategy {
- *   auto operator()(const omni::mapping::record_strategy_t<> &) const
- *     -> decltype(public_view::strategy) { return public_view::strategy; }
+ * struct use_public_policy {
+ *   auto operator()(const omni::mapping::record_policy_t<> &) const
+ *     -> decltype(public_view::policy) { return public_view::policy; }
  * };
- * const auto read = omni::cli::deserialize.tdm_strategy(use_public_strategy{});
+ * const auto read = omni::cli::deserialize.tdm_policy(use_public_policy{});
  *
- * Before C++14, use named filter/updater structs too; tests/strategy.cpp has
+ * Before C++14, use named filter/updater structs too; tests/policy.cpp has
  * complete C++11 equivalents with typed name tokens for constant predicates.
  * Alias groups identify fields by original C++ names. Explicit spellings stay
  * literal, without leading --; only canonical names convert underscores to
- * hyphens. Borrowed strategy names must outlive their configured operations.
+ * hyphens. Borrowed policy names must outlive their configured operations.
  * Help stays canonical-only, and filtering precedes short-name selection. */
-TEST(advanced, shared_strategy) {
-  const omni::cli::deserialize_t read{.strategy = public_view::strategy};
-  const omni::cli::render_help_t render{.strategy = public_view::strategy};
+TEST(advanced, shared_policy) {
+  const omni::cli::deserialize_t read{.policy = public_view::policy};
+  const omni::cli::render_help_t render{.policy = public_view::policy};
   const std::array argv{"tool", "--in_file=report.txt", "--workers=3"};
   const auto result = read(omni::type<public_view::command>,
     static_cast<int>(argv.size()),
@@ -224,8 +224,8 @@ TEST(advanced, shared_strategy) {
  * Explicit aliases do not create additional one-letter options.
  * Literal long spellings are tried before synthesized --no- flag negation. */
 TEST(advanced, aliases_and_repetition) {
-  const auto read = omni::cli::deserialize.tdm_strategy(
-    [](auto) { return public_view::strategy; });
+  const auto read = omni::cli::deserialize.tdm_policy(
+    [](auto) { return public_view::policy; });
   const std::array argv{"tool",
     "report.txt",
     "--files=one",
@@ -268,7 +268,7 @@ auto ordered(bounds v) -> omni::compat::expected<bounds, std::string> {
   return v;
 }
 
-constexpr auto strategy = omni::mapping::record_strategy
+constexpr auto policy = omni::mapping::record_policy
                             .tdm_validate_fields([](auto) {
                               return std::tuple{
                                 std::tuple{"lower_bound"sv, &nonnegative},
@@ -286,8 +286,8 @@ constexpr auto strategy = omni::mapping::record_strategy
  * conversion errors still stop parsing first. Help does not run these checks.
  */
 TEST(advanced, validation) {
-  const auto read = omni::cli::deserialize.tdm_strategy(
-    [](auto) { return validation::strategy; });
+  const auto read = omni::cli::deserialize.tdm_policy(
+    [](auto) { return validation::policy; });
   const std::array argv{"tool",
     "--lower-bound=-1",
     "--lower-bound=3",

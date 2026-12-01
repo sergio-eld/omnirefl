@@ -168,7 +168,7 @@ inline auto prepare(std::vector<option> *options)
   return {};
 }
 
-// C++11 named visitors borrow alias names directly from the strategy rather
+// C++11 named visitors borrow alias names directly from the policy rather
 // than producing views into copied temporary strings.
 struct alias_group_names {
   template <typename Name, typename... Aliases>
@@ -489,8 +489,8 @@ struct field_names {
 };
 
 // Returned assignment callbacks borrow *record until parsing/help completes.
-template <typename Record, typename Strategy>
-auto prepare_options(const Strategy &strategy, Record *record)
+template <typename Record, typename Policy>
+auto prepare_options(const Policy &policy, Record *record)
   -> compat::expected<std::vector<omni::cli::detail::option>, std::string> {
   static_assert(!omni::meta_for<Record>::is_union(),
     "CLI mapping does not support unions");
@@ -498,20 +498,20 @@ auto prepare_options(const Strategy &strategy, Record *record)
     omni::meta_for<Record>::accessible_data_members()
       | omni::fn::filter(
         omni::fn::is_non_static && omni::fn::is_non_functional));
-  if (!mapping::valid_record_strategy(names, strategy))
-    return compat::unexpected<std::string>{"invalid record strategy names"};
+  if (!mapping::valid_record_policy(names, policy))
+    return compat::unexpected<std::string>{"invalid record policy names"};
   std::vector<omni::cli::detail::option> options;
   const auto binding = omni::meta_for<Record>::bind(*record);
   binding.accessible_data_members()
     | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
-    | omni::fn::filter(strategy.filter_fields)
+    | omni::fn::filter(policy.filter_fields)
     | omni::fn::each(collect_options{&options});
   const auto prepared = omni::cli::detail::prepare(&options);
   if (!prepared)
     return compat::unexpected<std::string>{prepared.error()};
   const auto aliases = omni::cli::detail::inspect_aliases_case<
-    compat::is_invocable<const decltype(strategy.aliases_by_name) &,
-      compat::string_view>::value>{}(options, strategy.aliases_by_name);
+    compat::is_invocable<const decltype(policy.aliases_by_name) &,
+      compat::string_view>::value>{}(options, policy.aliases_by_name);
   if (!aliases)
     return compat::unexpected<std::string>{aliases.error()};
   return options;
@@ -651,21 +651,21 @@ struct validate_field {
 
 template <typename Value>
 struct record_validation {
-  template <typename Strategy>
-  static auto apply(const Strategy &strategy, Value *value)
+  template <typename Policy>
+  static auto apply(const Policy &policy, Value *value)
     -> compat::expected<compat::monostate, std::string> {
     const auto binding = omni::meta_for<Value>::bind(*value);
     const auto checked = omni::fn::try_fold(
-      validate_field<decltype(strategy.validate_fields)>{
-        strategy.validate_fields},
+      validate_field<decltype(policy.validate_fields)>{
+        policy.validate_fields},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       binding.accessible_data_members()
         | omni::fn::filter(
           omni::fn::is_non_static && omni::fn::is_non_functional)
-        | omni::fn::filter(strategy.filter_fields));
+        | omni::fn::filter(policy.filter_fields));
     if (!checked)
       return checked;
-    return finish(strategy.finalize, value);
+    return finish(policy.finalize, value);
   }
 
   static auto finish(const omni::fn::identity &, Value *)
@@ -681,9 +681,9 @@ struct record_validation {
   }
 };
 
-template <typename Record, typename Strategy>
+template <typename Record, typename Policy>
 struct deserialize_record {
-  const Strategy &strategy;
+  const Policy &policy;
   int argc;
   const char *const *argv;
 
@@ -691,32 +691,32 @@ struct deserialize_record {
   auto operator()(omni::record_meta_t<_M>) const
     -> compat::expected<Record, std::string> {
     Record record{};
-    auto options = prepare_options(this->strategy, &record);
+    auto options = prepare_options(this->policy, &record);
     if (!options)
       return compat::unexpected<std::string>{options.error()};
     const auto parsed = omni::cli::detail::parse(&*options,
-      this->strategy.aliases_by_name,
+      this->policy.aliases_by_name,
       this->argc,
       this->argv);
     if (!parsed)
       return compat::unexpected<std::string>{parsed.error()};
     const auto checked =
-      record_validation<Record>::apply(this->strategy, &record);
+      record_validation<Record>::apply(this->policy, &record);
     if (!checked)
       return compat::unexpected<std::string>{checked.error()};
     return record;
   }
 };
 
-template <typename Record, typename Strategy>
+template <typename Record, typename Policy>
 struct render_help_record {
-  const Strategy &strategy;
+  const Policy &policy;
 
   template <typename _M>
   auto operator()(omni::record_meta_t<_M>) const
     -> compat::expected<std::string, std::string> {
     Record record{};
-    return prepare_options(this->strategy, &record)
+    return prepare_options(this->policy, &record)
       .transform(omni::cli::detail::help);
   }
 };
@@ -724,32 +724,32 @@ struct render_help_record {
 } // namespace detail
 } // namespace reflected_scope
 
-template <typename Strategy>
+template <typename Policy>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value
     && std::is_default_constructible<Record>::value))
-auto deserialize_t<Strategy>::
+auto deserialize_t<Policy>::
   operator()(omni::type_t<Record> record_type,
     int argc,
     const char *const *argv) const -> compat::expected<Record, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::deserialize_record<Record, Strategy>{
-      this->strategy,
+    reflected_scope::detail::deserialize_record<Record, Policy>{
+      this->policy,
       argc,
       argv},
     record_type);
 }
 
-template <typename Strategy>
+template <typename Policy>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value
     && std::is_default_constructible<Record>::value))
-auto render_help_t<Strategy>::
+auto render_help_t<Policy>::
   operator()(omni::type_t<Record> record_type) const
   -> compat::expected<std::string, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::render_help_record<Record, Strategy>{
-      this->strategy},
+    reflected_scope::detail::render_help_record<Record, Policy>{
+      this->policy},
     record_type);
 }
 

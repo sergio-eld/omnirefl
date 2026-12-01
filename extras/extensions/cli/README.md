@@ -26,9 +26,9 @@ values, diagnostics, help, and shared strategies. The standalone
 [application example](examples/main.cpp) handles a standalone --help request
 successfully before mapping, including configuration errors from render_help.
 
-Each operation binds a shared `mapping::record_strategy_t` directly as
-`.strategy`, through `.tdm_strategy` or C++20 designated initialization. Use the
-same strategy for parsing and help. Filtering controls option rows before
+Each operation binds a shared `mapping::record_policy_t` directly as
+`.policy`, through `.tdm_policy` or C++20 designated initialization. Use the
+same policy for parsing and help. Filtering controls option rows before
 requiredness, positional order, and short-name uniqueness are calculated.
 Filtered fields retain their initialized state.
 
@@ -37,7 +37,7 @@ initial letters provide short options; -h/--help remain reserved. Shared alias
 groups use original C++ field names as keys. Explicit aliases are literal long
 spellings without leading --; they are not normalized and do not generate short
 names, positional slots, or extra help rows. Help remains canonical-only.
-Borrowed strategy names must outlive their configured operations.
+Borrowed policy names must outlive their configured operations.
 
 Enumerable alias tables are checked for unknown fields, duplicate spellings,
 canonical-name collisions, reserved help, and unusable option syntax: empty
@@ -68,5 +68,5 @@ further contracts. A structured successful help-request result at arbitrary
 argument positions is not implemented; the example handles standalone help.
 
 [Tests](tests/main.cpp) preserve existing mapping and diagnostic behavior.
-[Strategy cases](tests/strategy.cpp) exercise aliases, filtering, help,
+[Policy cases](tests/policy.cpp) exercise aliases, filtering, help,
 assignment state, and final-value validation through the public C++11 API.
