@@ -341,22 +341,49 @@ TEST(basics, enum_mapping) {
   EXPECT_FALSE(unknown.diagnostics.empty());
 }
 
-/** Variants write their active alternative without a tag and select input by
- * representation. Recognized enum names outrank strings; fitting integers
- * outrank general numbers. Other ambiguous representations fail at compile
- * time for now. Overlapping forms need not preserve alternative identity on
- * round-trip; see `tests/variant_mapping.cpp` for the supported cases. */
+namespace variant_mapping {
+
+struct event {
+  std::variant<int, std::string> id;
+  std::variant<std::string, basic_mapping::status> status;
+  std::variant<std::vector<int>, basic_mapping::endpoint> target;
+};
+
+} // namespace variant_mapping
+
+/** Variant fields need no discriminator when representations distinguish them.
+ * Recognized enum names outrank strings, even with string declared first.
+ * Writes use the active alternative without a tag. Other ambiguous forms fail
+ * at compile time for now; overlapping forms need not preserve alternative
+ * identity on round-trip. See `tests/variant_mapping.cpp` for numeric
+ * selection. */
 TEST(basics, variant_values) {
+  const std::string json = R"({"id":7,"status":"busy","target":[1,2]})";
   const omni::ryml::with_diagnostics_t result = omni::ryml::deserialize(
-    omni::type<std::variant<int, std::string>>, R"("ready")");
+    omni::type<variant_mapping::event>, json);
 
   EXPECT_TRUE(result.value) << result.diagnostics;
   if (result.value) {
-    const auto value = std::get_if<std::string>(&*result.value);
-    EXPECT_NE(nullptr, value);
-    if (value)
-      EXPECT_EQ("ready", *value);
-    EXPECT_EQ(R"("ready")", omni::ryml::as_json(*result.value));
+    EXPECT_TRUE(std::holds_alternative<int>(result.value->id));
+    EXPECT_TRUE(std::holds_alternative<basic_mapping::status>(
+      result.value->status));
+    EXPECT_TRUE(std::holds_alternative<std::vector<int>>(result.value->target));
+    EXPECT_TRUE(same_document(json, omni::ryml::as_json(*result.value)));
+  }
+
+  // Unrecognized enum names remain text; an object selects the endpoint record.
+  const std::string other = R"({"id":"external","status":"custom",)"
+    R"("target":{"host":"localhost","port":8080}})";
+  const omni::ryml::with_diagnostics_t alternate = omni::ryml::deserialize(
+    omni::type<variant_mapping::event>, other);
+
+  EXPECT_TRUE(alternate.value) << alternate.diagnostics;
+  if (alternate.value) {
+    EXPECT_TRUE(std::holds_alternative<std::string>(alternate.value->id));
+    EXPECT_TRUE(std::holds_alternative<std::string>(alternate.value->status));
+    EXPECT_TRUE(std::holds_alternative<basic_mapping::endpoint>(
+      alternate.value->target));
+    EXPECT_TRUE(same_document(other, omni::ryml::as_json(*alternate.value)));
   }
 }
 

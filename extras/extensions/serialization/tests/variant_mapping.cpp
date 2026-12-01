@@ -131,7 +131,7 @@ TEST(variant_mapping, reports_unmatched_shape_at_the_field) {
   const auto result = omni::ryml::deserialize(
     omni::type_t<choice>{}, R"({"value":[]})");
   EXPECT_FALSE(result.value);
-  EXPECT_EQ("/value: no variant alternative matches", result.diagnostics);
+  EXPECT_EQ("/value: unexpected value shape", result.diagnostics);
 }
 
 // Deferred: two records, two sequences, or opaque custom mappings need an

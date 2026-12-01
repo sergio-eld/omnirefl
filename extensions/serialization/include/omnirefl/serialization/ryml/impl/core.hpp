@@ -665,7 +665,7 @@ inline std::string render_diagnostics_t::operator()(const ::ryml::Tree &tree,
 
     switch (entry.reason) {
     case json::issue_code::no_matching_alternative:
-      message += "no variant alternative matches";
+      message += "unexpected value shape";
       break;
 
     case json::issue_code::depth_limit_exceeded:
