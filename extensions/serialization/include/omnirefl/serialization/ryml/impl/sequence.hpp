@@ -10,6 +10,68 @@
 
 namespace omni {
 namespace ryml {
+namespace reflected_scope {
+namespace detail {
+
+// Ad hoc: the range mapper currently owns key-text conversion, separately
+// from value-node shape checks. The backend also interprets scalar shapes.
+// REFACTORME: [high] Replace hardcoded string/integer/Boolean/enum dispatch
+// once schema rendering establishes representation/conversion responsibility.
+// TODO: [medium] Define YAML key semantics beyond this scalar-text subset.
+OMNI_CONSTRAINED_TEMPLATE((typename T), (traits::is_string_like<T>::value))
+auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
+  -> compat::expected<T, issue> {
+  using text_type = compat::remove_cvref_t<decltype(adapt::as_string(
+    std::declval<const T &>()))>;
+  static_assert(std::is_same<char, typename text_type::value_type>::value,
+    "Ryml object keys require char text from the string adapter");
+
+  return adapt::from_string(omni::type_t<T>{}, compat::basic_string_view<
+    char, typename text_type::traits_type>{node.key().str, node.key().len});
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T),
+  (std::is_integral<T>::value && !std::is_same<bool, T>::value
+    && !traits::is_string_like<T>::value))
+auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
+  -> compat::expected<T, issue> {
+  if (!node.key().is_integer())
+    return compat::unexpected<issue>{core::make_issue(
+      json::issue_code::invalid_scalar, json::value_kind::integer, node)};
+
+  return omni::ryml::detail::from_chars<T>(node.key())
+    .transform_error([node](json::issue_code reason) {
+      return core::make_issue(reason, json::value_kind::integer, node);
+    });
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T),
+  (std::is_same<bool, T>::value && !traits::is_string_like<T>::value))
+auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
+  -> compat::expected<T, issue> {
+  return core::parse_boolean({node.key().str, node.key().len})
+    .transform_error([node](compat::string_view) {
+      return core::make_issue(json::issue_code::invalid_scalar,
+        json::value_kind::boolean, node);
+    });
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T),
+  (std::is_enum<T>::value && !traits::is_string_like<T>::value))
+auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
+  -> compat::expected<T, issue> {
+  for (const auto &enumerator : omni::meta_for<T>::enumerators())
+    if (compat::string_view{node.key().str, node.key().len}
+      == compat::string_view{enumerator.second})
+      return enumerator.first;
+
+  return compat::unexpected<issue>{core::make_issue(
+    json::issue_code::invalid_scalar, json::value_kind::string, node)};
+}
+
+} // namespace detail
+} // namespace reflected_scope
+
 namespace detail {
 
 template <typename T, typename... Args>
@@ -198,20 +260,6 @@ struct read_range_case<true> {
   template <typename T, typename State>
   static void apply(::ryml::ConstNodeRef node, T *into,
     node_accumulator<State> *result) {
-    static_assert(traits::is_string_like<traits::key_type_t<T>>::value,
-      "to_range requires string-adaptable keys for JSON/YAML objects");
-
-    using key_type = traits::key_type_t<T>;
-    using storage_type = compat::remove_cvref_t<decltype(adapt::as_string(
-      std::declval<const key_type &>()))>;
-
-    static_assert(std::is_same<char, typename storage_type::value_type>::value,
-      "Ryml object keys require char text from the string adapter");
-
-    using view_type = compat::basic_string_view<
-      typename storage_type::value_type,
-      typename storage_type::traits_type>;
-
     const auto nodes =
       range_mapping_nodes_case<traits::has_unique_key<T>::value>::apply(
         node, result);
@@ -220,9 +268,15 @@ struct read_range_case<true> {
       if (result->stopped())
         break;
 
-      const auto name = child.key();
-      auto key = adapt::from_string(omni::type_t<key_type>{},
-        view_type{name.str, name.len});
+      auto key = reflected_scope::detail::parse_object_key(child,
+        omni::type_t<traits::key_type_t<T>>{});
+      if (!key) {
+        key.error().is_key = true;
+        key.error().actual = json::value_kind::string;
+        result->report(std::move(key.error()));
+        continue;
+      }
+
       auto mapped = read_node(result->state.element(), child,
         omni::type_t<traits::mapped_type_t<T>>{});
       result->append({
@@ -232,7 +286,7 @@ struct read_range_case<true> {
       });
       if (mapped.value)
         insert_range_value_case<traits::has_unique_key<T>::value>::apply(
-          into, child, result, std::move(key), std::move(*mapped.value));
+          into, child, result, std::move(*key), std::move(*mapped.value));
     }
   }
 };

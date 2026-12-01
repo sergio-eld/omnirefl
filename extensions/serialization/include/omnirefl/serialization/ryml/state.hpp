@@ -239,6 +239,9 @@ struct issue {
   // Missing fields may have no corresponding node.
   ::ryml::id_type node_id = ::ryml::NONE;
 
+  // Conversion failed in the object's key rather than its mapped value.
+  bool is_key = false;
+
   // TODO: Revisit path storage if C++11 constant evaluation becomes necessary.
   // TODO: Accept retained parser source-location metadata when mapping;
   // standalone trees do not retain source positions.

@@ -13,6 +13,21 @@ namespace omni {
 namespace ryml {
 namespace detail {
 
+// Discovery must reach both an enum key and the mapped type, even in an empty
+// root map. The named wrapper exposes the range through dependency discovery's
+// supported `type` alias; it never participates in schema paths or mapping.
+template <typename T>
+struct associative_reflection_root { using type = T; };
+
+template <typename T, bool KeyValue = traits::is_key_value<T>::value>
+struct reflection_range_type: discovered_range_type<T> {};
+
+template <typename T>
+struct reflection_range_type<T, true> {
+  using type = compat::conditional_t<std::is_enum<traits::key_type_t<T>>::value,
+    associative_reflection_root<T>, typename discovered_range_type<T>::type>;
+};
+
 // reflected_call needs a metadata-bearing type, even for an empty range.
 // Only discovery unwraps wrappers; the mapped destination stays T.
 template <typename T, typename>
@@ -22,7 +37,7 @@ template <typename T>
 struct reflection_target<T,
   compat::enable_if_t<!cp::reflect_as_root<T>::value
     && compat::disjunction<is_mapped_range<T>, traits::is_optional<T>>::value>>:
-    reflection_target<typename discovered_range_type<T>::type> {};
+    reflection_target<typename reflection_range_type<T>::type> {};
 
 // C++11 type selection needs a callable for the non-reflected alternative.
 // Keep its invocation through read_node so local/global overrides still apply.
@@ -184,7 +199,7 @@ struct tree_builder_case<Discovery, false, true> {
     (is_write_state<State>::value))
   static void build(State context, T &value) {
     return tree_builder_case<
-      typename omni::ryml::detail::discovered_range_type<Discovery>::type>
+      typename omni::ryml::detail::reflection_range_type<Discovery>::type>
         ::build(std::move(context), value);
   }
 };

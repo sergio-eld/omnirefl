@@ -18,6 +18,62 @@
 
 namespace omni {
 namespace ryml {
+namespace reflected_scope {
+namespace detail {
+
+// Ad hoc: key conversion belongs to the range mapper for now.
+// REFACTORME: [high] Share the representation contract with schema rendering
+// before replacing this hardcoded string/integer/Boolean/enum selection.
+OMNI_CONSTRAINED_TEMPLATE((typename T), (traits::is_string_like<T>::value))
+void write_object_key(const T &value, ::ryml::NodeRef node, bool borrow) {
+  const auto &key = adapt::as_string(value);
+  using storage_type = decltype(adapt::as_string(value));
+  using text_type = compat::remove_cvref_t<storage_type>;
+  static_assert(std::is_same<char, typename text_type::value_type>::value,
+    "Ryml object keys require char text from the string adapter");
+
+  using view_type = compat::basic_string_view<
+    char, typename text_type::traits_type>;
+  constexpr bool borrows_source = std::is_lvalue_reference<storage_type>::value
+    || std::is_same<text_type, view_type>::value;
+
+  // Owning key conversions are temporary, even for a reference tree.
+  const c4::csubstr text{key.data(), key.size()};
+  if (borrow && borrows_source)
+    node.set_key(text);
+  else
+    node.set_key_serialized(text);
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T),
+  (std::is_integral<T>::value && !std::is_same<bool, T>::value
+    && !traits::is_string_like<T>::value))
+void write_object_key(T value, ::ryml::NodeRef node, bool) {
+  // Promotion makes char keys numeric too; formatted text lives in the arena.
+  node.set_key_serialized(+value);
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T),
+  (std::is_same<bool, T>::value && !traits::is_string_like<T>::value))
+void write_object_key(T value, ::ryml::NodeRef node, bool) {
+  node.set_key_serialized(c4::fmt::boolalpha(value));
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T),
+  (std::is_enum<T>::value && !traits::is_string_like<T>::value))
+void write_object_key(T value, ::ryml::NodeRef node, bool) {
+  for (const auto &enumerator : omni::meta_for<T>::enumerators())
+    if (enumerator.first == value) {
+      node.set_key_serialized(c4::to_csubstr(enumerator.second));
+      return;
+    }
+
+  assert(false && "Object enum key must have a reflected name");
+}
+
+} // namespace detail
+} // namespace reflected_scope
+
 namespace detail {
 
 // Ad hoc: traversal selects a writer before its terminal overload can run.
@@ -208,9 +264,6 @@ struct write_range_case<true> {
     (is_write_state<State>::value))
   static void apply(State context, const T &value, ::ryml::NodeRef node,
     bool keep_nulls) {
-    static_assert(traits::is_string_like<traits::key_type_t<T>>::value,
-      "map_range requires string-adaptable keys for JSON/YAML objects");
-
     node.set_map();
     reserve_range_nodes(node.tree(), value, /*overload_priority=*/0);
     using std::begin;
@@ -222,28 +275,9 @@ struct write_range_case<true> {
       if (!keep_nulls && is_empty_optional(entry.second))
         continue;
 
-      const auto &key = adapt::as_string(entry.first);
-      using storage_type = decltype(adapt::as_string(entry.first));
-      using text_type = compat::remove_cvref_t<storage_type>;
-      static_assert(std::is_same<char, typename text_type::value_type>::value,
-        "Ryml object keys require char text from the string adapter");
-
-      using view_type = compat::basic_string_view<
-        typename text_type::value_type,
-        typename text_type::traits_type>;
-
-      constexpr bool borrows_source =
-        std::is_lvalue_reference<storage_type>::value
-        || std::is_same<text_type, view_type>::value;
-
-      const c4::csubstr text{key.data(), key.size()};
       auto child = node.append_child();
-      // Owning key conversions are temporary, even for a reference tree.
-      if (context.borrow_strings && borrows_source)
-        child.set_key(text);
-      else
-        child.set_key_serialized(text);
-
+      reflected_scope::detail::write_object_key(entry.first, child,
+        context.borrow_strings);
       child.set_key_style(::ryml::KEY_DQUO);
       const auto state = context.at(child).element();
       const auto mapping = select_write_mapping(state,

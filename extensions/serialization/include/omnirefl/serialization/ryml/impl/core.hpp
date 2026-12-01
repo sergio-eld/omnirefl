@@ -700,8 +700,11 @@ inline std::string render_diagnostics_t::operator()(const ::ryml::Tree &tree,
 
     default: {
       const auto value = detail::to_string_view(
-        entry.node_id != ::ryml::NONE && tree.has_val(entry.node_id)
-          ? tree.val(entry.node_id) : c4::csubstr{});
+        entry.node_id == ::ryml::NONE ? c4::csubstr{}
+          : entry.is_key && tree.has_key(entry.node_id)
+            ? tree.key(entry.node_id)
+          : tree.has_val(entry.node_id) ? tree.val(entry.node_id)
+            : c4::csubstr{});
 
       message += '"';
       message.append(value.data(), value.size());
