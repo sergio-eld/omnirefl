@@ -400,3 +400,6 @@ transform_diagnostics :: (Diagnostics -> Report) -> with_diagnostics<T, Report>
 
 } // namespace ryml
 } // namespace omni
+
+// REFACTORME: [high] Move with_diagnostics_t and backend-neutral composition
+// into a shared extension component; keep ryml diagnostics and defaults here.

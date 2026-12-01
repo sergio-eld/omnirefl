@@ -64,8 +64,8 @@
  *   advanced.composed_record_mapping - nested lookup for vector elements
  *   advanced.mutating_scalar_mapping - exceptional pointer-only conversion
  *   advanced.mutating_record_mapping - existing records and state delegation
- *   advanced.missing_field_defaults - values for omitted input fields
  *   advanced.record_policy - share field selection between reader and writer
+ *   advanced.missing_field_defaults - values for omitted input fields
  *   advanced.policy_aliases - alternate record field and enum names
  *   advanced.field_validation - validate decoded fields without changing them
  *   advanced.record_validation - validate whole records, including nested ones

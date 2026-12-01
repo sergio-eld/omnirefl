@@ -10,6 +10,7 @@
 
 namespace omni {
 namespace mapping {
+namespace reflected_scope {
 namespace detail {
 
 template <typename Result, typename = void>
@@ -38,13 +39,25 @@ struct policy_validator_for<Check, T, compat::void_t<
           compat::invoke_result_t<Check, T &&>>>>> {};
 
 template <typename Filter, typename Field, typename = void>
-struct policy_filter_for: std::false_type {};
+struct policy_type_filter_for: std::false_type {};
+
+template <typename Filter, typename Field>
+struct policy_type_filter_for<Filter, Field, compat::void_t<
+    compat::bool_constant<bool(omni::fn::detail::invoke_type<Field &&>(
+      Filter{}))>>>:
+    compat::conjunction<omni::fn::detail::is_type_callable<Filter>,
+      std::is_default_constructible<Filter>> {};
+
+// Match fn::filter's unary trait result and nullary type predicate protocols.
+template <typename Filter, typename Field, typename = void>
+struct policy_filter_for: policy_type_filter_for<Filter, Field> {};
 
 template <typename Filter, typename Field>
 struct policy_filter_for<Filter, Field, compat::void_t<
-    decltype(compat::decay_t<compat::invoke_result_t<
-      const Filter &, Field>>::value)>>:
-    std::is_default_constructible<Filter> {};
+    compat::bool_constant<bool(compat::decay_t<compat::invoke_result_t<
+      const Filter &, Field &&>>::value)>>>:
+    compat::conjunction<omni::fn::detail::is_type_callable<Filter>,
+      std::is_default_constructible<Filter>> {};
 
 template <typename Key, typename = void>
 struct is_policy_string_token: std::false_type {};
@@ -219,7 +232,7 @@ struct record_policy_check {
   OMNI_CPP14_CONSTEXPR bool operator()(omni::record_meta_t<Meta> record) const {
     return this->fields(omni::type_t<
         typename decltype(record)::accessible_data_members_t>{},
-        record_policy_shape<Policy>{})
+        mapping::detail::record_policy_shape<Policy>{})
       && (std::is_same<compat::decay_t<decltype(this->policy.finalize)>,
             omni::fn::identity>::value
         || policy_validator_for<decltype((this->policy.finalize)),
@@ -228,6 +241,7 @@ struct record_policy_check {
 };
 
 } // namespace detail
+} // namespace reflected_scope
 
 /** (QoL) Check policy names and callback contracts against a record.
  * Does not invoke validators or the finalizer. Typed dictionary keys avoid
@@ -240,8 +254,12 @@ OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Policy),
 constexpr bool valid_record_policy(omni::type_t<Record> type,
   const Policy &policy) {
   return omni::reflected_call(omni::fn::instrumented_validation(
-    detail::record_policy_check<Policy>{policy}), type);
+    reflected_scope::detail::record_policy_check<Policy>{policy}), type);
 }
 
 } // namespace mapping
 } // namespace omni
+
+// TODO: [medium] Add a declared-member initializer producer. Specify limits
+// for inaccessible initializers, restricted construction, and noncopyable
+// values; never substitute T{}.

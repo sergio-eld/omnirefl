@@ -109,8 +109,8 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename T, typename State),
 auto map_record_t<Policy>::operator()(State context,
   const T &value) const -> ::ryml::NodeRef {
   auto node = context.node();
-  assert((mapping::detail::record_policy_check<Policy>{this->policy}(
-    omni::meta_for<T>{})));
+  assert((mapping::reflected_scope::detail::record_policy_check<Policy>{
+    this->policy}(omni::reflected(omni::type_t<T>{}))));
   node.set_map();
   // Ad hoc: retain the original predicate construction and filter constraints
   // on an empty tuple, avoiding the costly tuple of every field binding.

@@ -839,7 +839,8 @@ struct defaults {
 
   auto operator()(const std::tuple<> &) const
     -> std::tuple<std::tuple<std::string, produce_integer>> {
-    return {std::make_tuple(std::string{"begin"}, produce_integer{this->value})};
+    return {std::make_tuple(
+      std::string{"begin"}, produce_integer{this->value})};
   }
 };
 
@@ -865,8 +866,7 @@ TEST_P(missing_field_defaults, deserializes_with_field_defaults) {
       return policy;
     });
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [&mapping](const decltype(
-      omni::ryml::reflected_scope::fn::mapping_to_type) &) {
+    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
       return serialization_test::select_mapping<policy_examples::interval,
         decltype(mapping)>{mapping};
     });
@@ -887,7 +887,8 @@ INSTANTIATE_TEST_SUITE_P(mapping_policy, missing_field_defaults,
       3, 4, ""},
     missing_default_case{"null", R"({"start":null,"finish":5,"label":"ok"})",
       3, omni::compat::nullopt, "/start: expected integer, found null"},
-    missing_default_case{"invalid", R"({"start":"bad","finish":5,"label":"ok"})",
+    missing_default_case{"invalid",
+      R"({"start":"bad","finish":5,"label":"ok"})",
       3, omni::compat::nullopt, "/start: expected integer, found scalar"},
     missing_default_case{"invalid_default", R"({"finish":5,"label":"ok"})",
       -1, omni::compat::nullopt, "/begin: \"\" is out of range"}),

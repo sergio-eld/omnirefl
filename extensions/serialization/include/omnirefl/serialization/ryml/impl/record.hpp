@@ -342,7 +342,8 @@ bool process_record_presence(node_accumulator<State> *result,
   if (node_id != ::ryml::NONE)
     return true;
 
-  mapping::detail::record_field_default<typename Slot::field_type> configured{
+  mapping::reflected_scope::detail::record_field_default<
+    typename Slot::field_type> configured{
     /*into=*/nullptr, /*found=*/false};
   defaults | omni::fn::each(std::ref(configured));
   if (configured.found)
@@ -478,8 +479,8 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
   auto result = omni::ryml::detail::make_node_accumulator(
     omni::ryml::detail::state_schema<T>::bind(context));
   assert(node.is_map());
-  assert((mapping::detail::record_policy_check<Policy>{policy}(
-    omni::meta_for<T>{})));
+  assert((mapping::reflected_scope::detail::record_policy_check<Policy>{policy}(
+    omni::reflected(omni::type_t<T>{}))));
 
   // Ad hoc: retain the old predicate construction and filter constraints
   // without materializing every field. Readers require constexpr construction
