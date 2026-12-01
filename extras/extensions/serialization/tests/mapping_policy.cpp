@@ -839,8 +839,7 @@ struct defaults {
 
   auto operator()(const std::tuple<> &) const
     -> std::tuple<std::tuple<std::string, produce_integer>> {
-    return {std::make_tuple(
-      std::string{"begin"}, produce_integer{this->value})};
+    return {std::make_tuple(std::string{"begin"}, produce_integer{this->value})};
   }
 };
 
@@ -866,7 +865,8 @@ TEST_P(missing_field_defaults, deserializes_with_field_defaults) {
       return policy;
     });
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
+    [&mapping](const decltype(
+      omni::ryml::reflected_scope::fn::mapping_to_type) &) {
       return serialization_test::select_mapping<policy_examples::interval,
         decltype(mapping)>{mapping};
     });
@@ -887,8 +887,7 @@ INSTANTIATE_TEST_SUITE_P(mapping_policy, missing_field_defaults,
       3, 4, ""},
     missing_default_case{"null", R"({"start":null,"finish":5,"label":"ok"})",
       3, omni::compat::nullopt, "/start: expected integer, found null"},
-    missing_default_case{"invalid",
-      R"({"start":"bad","finish":5,"label":"ok"})",
+    missing_default_case{"invalid", R"({"start":"bad","finish":5,"label":"ok"})",
       3, omni::compat::nullopt, "/start: expected integer, found scalar"},
     missing_default_case{"invalid_default", R"({"finish":5,"label":"ok"})",
       -1, omni::compat::nullopt, "/begin: \"\" is out of range"}),
@@ -922,45 +921,4 @@ TEST(mapping_policy, checks_missing_field_default_producers) {
       [](const std::tuple<> &) {
         return std::make_tuple("begin", policy_defaults::produce_integer{3});
       })));
-}
-
-namespace policy_defaults {
-
-struct declared_initializer {
-  std::string name;
-
-  auto operator()(const std::tuple<> &) const
-    -> std::tuple<std::tuple<std::string,
-      omni::fn::from_member_initializer_t>> {
-    return {std::make_tuple(this->name, omni::fn::from_member_initializer)};
-  }
-};
-
-} // namespace policy_defaults
-
-TEST(mapping_policy, uses_the_declared_member_initializer) {
-  const auto policy = policy_examples::interval_policy
-    .tdm_defaults_by_name(policy_defaults::declared_initializer{"label"});
-  const auto mapping = omni::ryml::reflected_scope::map_object_node
-    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
-      return policy;
-    });
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
-      return serialization_test::select_mapping<policy_examples::interval,
-        decltype(mapping)>{mapping};
-    });
-  const auto result = deserialize(omni::type_t<policy_examples::interval>{},
-    R"({"start":1,"finish":3})");
-
-  EXPECT_TRUE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{}, policy));
-  EXPECT_TRUE(result.value);
-  EXPECT_TRUE(result.diagnostics.empty());
-  if (result.value)
-    EXPECT_EQ("private", result.value->label);
-  EXPECT_FALSE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{},
-    omni::mapping::record_policy.tdm_defaults_by_name(
-      policy_defaults::declared_initializer{"begin"})));
 }

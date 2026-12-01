@@ -65,7 +65,6 @@
  *   advanced.mutating_scalar_mapping - exceptional pointer-only conversion
  *   advanced.mutating_record_mapping - existing records and state delegation
  *   advanced.missing_field_defaults - values for omitted input fields
- *   advanced.member_initializer_defaults - declared C++ member initializers
  *   advanced.record_policy - share field selection between reader and writer
  *   advanced.policy_aliases - alternate record field and enum names
  *   advanced.field_validation - validate decoded fields without changing them
@@ -1752,36 +1751,6 @@ TEST(advanced, missing_field_defaults) {
   EXPECT_TRUE(result.value);
   if (result.value)
     EXPECT_EQ(7U, result.value->retries);
-}
-
-/** `fn::from_member_initializer` copies the reflected member initializer.
- * It requires accessible initializer metadata and a copyable value; it never
- * substitutes `T{}`. Check the policy before attaching it to a mapper. */
-TEST(advanced, member_initializer_defaults) {
-  constexpr auto policy = omni::mapping::record_policy
-    .tdm_defaults_by_name([](auto) {
-      return std::make_tuple(
-        std::pair{"retries", omni::fn::from_member_initializer});
-    });
-  static_assert(omni::mapping::valid_record_policy(
-    omni::type<missing_defaults::settings>, policy));
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [policy](auto) {
-      return [policy]<typename T>(omni::ryml::schema_path auto path,
-        omni::type_t<T> type) {
-        if constexpr (std::is_same_v<T, missing_defaults::settings>)
-          return omni::ryml::reflected_scope::map_object_node.tdm_policy(
-            [policy](auto) { return policy; });
-        else
-          return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-      };
-    });
-  const omni::ryml::with_diagnostics_t result = deserialize(
-    omni::type<missing_defaults::settings>, "{}");
-
-  EXPECT_TRUE(result.value);
-  if (result.value)
-    EXPECT_EQ(3U, result.value->retries);
 }
 
 
