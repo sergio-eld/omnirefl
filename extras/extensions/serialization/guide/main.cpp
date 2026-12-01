@@ -1737,11 +1737,12 @@ struct connection {
  * Supplied nulls and invalid input still fail normally; defaults undergo field
  * validation. An empty table preserves the normal missing-field rules. */
 TEST(advanced, missing_field_defaults) {
-  static constexpr auto configure_policy = [](auto policy) {
-    return policy.tdm_defaults_by_name(omni::fn::constant(
-      omni::mapping::defaults_dict(
-        std::pair{"retries", omni::fn::constant(7U)})));
-  };
+  static constexpr auto configure_policy =
+    [](omni::mapping::record_policy_like auto policy) {
+      return policy.tdm_defaults_by_name(omni::fn::constant(
+        omni::mapping::defaults_dict(
+          std::pair{"retries", omni::fn::constant(7U)})));
+    };
 
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
     omni::fn::constant(
@@ -1764,11 +1765,12 @@ TEST(advanced, missing_field_defaults) {
  * `.defaults_by_name` to use a field's declared initializer when input is
  * missing. Here port is supplied; retries uses its declared 3, not `int{}`. */
 TEST(advanced, member_initializer_defaults) {
-  static constexpr auto configure_policy = [](auto policy) {
-    return policy.tdm_defaults_by_name(omni::fn::constant(
-      omni::mapping::defaults_dict(std::pair{"retries",
-        omni::reflected_scope::fn::from_member_initializer})));
-  };
+  static constexpr auto configure_policy =
+    [](omni::mapping::record_policy_like auto policy) {
+      return policy.tdm_defaults_by_name(omni::fn::constant(
+        omni::mapping::defaults_dict(std::pair{"retries",
+          omni::reflected_scope::fn::from_member_initializer})));
+    };
 
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
     omni::fn::constant(
