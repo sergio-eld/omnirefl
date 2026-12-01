@@ -10,8 +10,9 @@
 // FIXME: [high] Diagnostics-bearing validators need a shared reporting
 // contract; expected<Record, string> cannot retain successful warnings.
 
-#include <omnirefl/extensions/mapping_strategy.hpp>
+#include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
+#include <omnirefl/cbor/impl/tdm.hpp>
 
 #include <string>
 #include <type_traits>
@@ -25,83 +26,39 @@ struct bytes {
   std::string value;
 };
 
-/** Select the shared default record strategy for each record type.
- * strategy_for :: type<Record> -> mapping::record_strategy */
-struct strategy_for_t {
+/** Select the shared default record policy for each record type.
+ * select_policy :: type<Record> -> mapping::record_policy */
+struct select_policy_t final {
   template <typename Record>
-  constexpr mapping::record_strategy_t<> operator()(
+  constexpr mapping::record_policy_t<> operator()(
     omni::type_t<Record>) const {
     return {};
   }
 };
 
 #if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
-inline constexpr strategy_for_t strategy_for{};
+inline constexpr select_policy_t select_policy{};
 #else
-static constexpr const strategy_for_t &strategy_for =
-  compat::detail::shared_state<strategy_for_t>::value;
+static constexpr const select_policy_t &select_policy =
+  compat::detail::shared_state<select_policy_t>::value;
 #endif
-
-template <typename StrategyFor>
-struct serialize_t;
-template <typename StrategyFor>
-struct deserialize_t;
-
-namespace detail {
-
-// The provider keeps callable bindings aggregate-initializable from C++17.
-template <template <typename> class Operation, typename StrategyFor>
-struct strategy_for_updates {
-  /** (QoL) Return a binding with strategy_for = f(current selector). */
-  OMNI_CONSTRAINED_TEMPLATE(
-    (typename F,
-      typename Result = compat::invoke_result_t<F &&, const StrategyFor &>),
-    (std::is_constructible<compat::decay_t<Result>, Result>::value))
-  constexpr auto tdm_strategy_for(
-    F &&f) const & -> Operation<compat::decay_t<Result>> {
-    return {
-#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-      /*tdm_base=*/{},
-#endif
-      compat::invoke(std::forward<F>(f),
-        static_cast<const Operation<StrategyFor> &>(*this).strategy_for),
-    };
-  }
-
-  /** (QoL) Return a binding with strategy_for = f(moved selector). */
-  OMNI_CONSTRAINED_TEMPLATE(
-    (typename F,
-      typename Result = compat::invoke_result_t<F &&, StrategyFor &&>),
-    (std::is_constructible<compat::decay_t<Result>, Result>::value))
-  OMNI_CPP14_CONSTEXPR auto tdm_strategy_for(
-    F &&f) && -> Operation<compat::decay_t<Result>> {
-    return {
-#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-      /*tdm_base=*/{},
-#endif
-      compat::invoke(std::forward<F>(f),
-        std::move(static_cast<Operation<StrategyFor> &>(*this).strategy_for)),
-    };
-  }
-};
-
-} // namespace detail
 
 /** Encode reflected records as maps with canonical C++ field names. */
-template <typename StrategyFor = strategy_for_t>
-struct serialize_t: detail::strategy_for_updates<serialize_t, StrategyFor> {
-  using tdm_provider = detail::strategy_for_updates<serialize_t, StrategyFor>;
+template <typename SelectPolicy = select_policy_t>
+struct serialize_t final:
+    detail::select_policy_updates<serialize_t, SelectPolicy> {
+  using tdm_provider = detail::select_policy_updates<serialize_t, SelectPolicy>;
 
-  // strategy_for :: type<Record> -> mapping::record_strategy
-  StrategyFor strategy_for OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_strategy_for;
+  // select_policy :: type<Record> -> mapping::record_policy
+  SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_select_policy;
 
   /** serialize :: Record -> expected<bytes, string>
    * The selector supplies field filtering for root and nested records.
    * Scalars, enum integers, UTF-8 text, cbor::bytes, optional values, vectors,
    * maps, and nested records are supported. Floating-point output preserves
    * the C++ width; it is not canonical CBOR. Validators do not run on output.
-   * Results own their storage; borrowed strategy names must outlive the call.
+   * Results own their storage; borrowed policy names must outlive the call.
    */
   OMNI_CONSTRAINED_TEMPLATE((typename Value), (std::is_class<Value>::value))
   auto operator()(const Value &value) const
@@ -109,23 +66,25 @@ struct serialize_t: detail::strategy_for_updates<serialize_t, StrategyFor> {
 
 // Before C++17, aggregate bases need constructors for functional updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
-  constexpr serialize_t(): strategy_for{} {}
+  constexpr serialize_t(): select_policy{} {}
 
   OMNI_CONSTRAINED_TEMPLATE((typename Selector),
-    (std::is_constructible<StrategyFor, Selector &&>::value))
+    (std::is_constructible<SelectPolicy, Selector &&>::value))
   constexpr serialize_t(Selector &&s)
-      : strategy_for(std::forward<Selector>(s)) {}
+      : select_policy(std::forward<Selector>(s)) {}
 #endif
 };
 
 /** Decode one complete CBOR record using shared mapping strategies. */
-template <typename StrategyFor = strategy_for_t>
-struct deserialize_t: detail::strategy_for_updates<deserialize_t, StrategyFor> {
-  using tdm_provider = detail::strategy_for_updates<deserialize_t, StrategyFor>;
+template <typename SelectPolicy = select_policy_t>
+struct deserialize_t final:
+    detail::select_policy_updates<deserialize_t, SelectPolicy> {
+  using tdm_provider =
+    detail::select_policy_updates<deserialize_t, SelectPolicy>;
 
-  // strategy_for :: type<Record> -> mapping::record_strategy
-  StrategyFor strategy_for OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_strategy_for;
+  // select_policy :: type<Record> -> mapping::record_policy
+  SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_select_policy;
 
   /** deserialize :: (type<Record>, bytes) -> expected<Record, string>
    * Selected writable field types must support value initialization.
@@ -148,12 +107,12 @@ struct deserialize_t: detail::strategy_for_updates<deserialize_t, StrategyFor> {
 
 // Before C++17, aggregate bases need constructors for functional updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
-  constexpr deserialize_t(): strategy_for{} {}
+  constexpr deserialize_t(): select_policy{} {}
 
   OMNI_CONSTRAINED_TEMPLATE((typename Selector),
-    (std::is_constructible<StrategyFor, Selector &&>::value))
+    (std::is_constructible<SelectPolicy, Selector &&>::value))
   constexpr deserialize_t(Selector &&s)
-      : strategy_for(std::forward<Selector>(s)) {}
+      : select_policy(std::forward<Selector>(s)) {}
 #endif
 };
 

@@ -73,7 +73,7 @@ inline void head(std::string *output, unsigned major, std::uint64_t value) {
 
 template <typename Selector>
 struct writer {
-  const Selector &strategy_for;
+  const Selector &select_policy;
   std::string bytes;
   std::string error;
 
@@ -553,20 +553,20 @@ struct record_codec {
       "CBOR mapping does not support unions");
     if (nesting_limit <= depth)
       return output->fail("CBOR nesting exceeds 64 levels");
-    const auto strategy =
-      compat::invoke(output->strategy_for, omni::type_t<Value>{});
-    static_assert(mapping::is_record_strategy<decltype(strategy)>::value,
-      "CBOR strategy_for returns mapping::record_strategy_t");
+    const auto policy =
+      compat::invoke(output->select_policy, omni::type_t<Value>{});
+    static_assert(mapping::is_record_policy<decltype(policy)>::value,
+      "CBOR select_policy returns mapping::record_policy_t");
     const auto names = compat::apply(field_names{},
       omni::meta_for<Value>::accessible_data_members()
         | omni::fn::filter(
           omni::fn::is_non_static && omni::fn::is_non_functional));
-    if (!mapping::valid_record_strategy(names, strategy))
-      return output->fail("invalid record strategy names");
+    if (!mapping::valid_record_policy(names, policy))
+      return output->fail("invalid record policy names");
     const auto binding = omni::meta_for<Value>::bind(value);
     const auto fields = binding.accessible_data_members()
       | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
-      | omni::fn::filter(strategy.filter_fields);
+      | omni::fn::filter(policy.filter_fields);
     head(&output->bytes, 5, std::tuple_size<decltype(fields)>::value);
     return bool(omni::fn::try_fold(write_field<Selector>{output, depth + 1},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
@@ -577,15 +577,15 @@ struct record_codec {
   static bool read(const Selector &selector, reader *input, Value *value) {
     static_assert(!omni::meta_for<Value>::is_union(),
       "CBOR mapping does not support unions");
-    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
-    static_assert(mapping::is_record_strategy<decltype(strategy)>::value,
-      "CBOR strategy_for returns mapping::record_strategy_t");
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    static_assert(mapping::is_record_policy<decltype(policy)>::value,
+      "CBOR select_policy returns mapping::record_policy_t");
     const auto names = compat::apply(field_names{},
       omni::meta_for<Value>::accessible_data_members()
         | omni::fn::filter(
           omni::fn::is_non_static && omni::fn::is_non_functional));
-    if (!mapping::valid_record_strategy(names, strategy))
-      return input->fail("invalid record strategy names");
+    if (!mapping::valid_record_policy(names, policy))
+      return input->fail("invalid record policy names");
     unsigned major = 0;
     std::uint64_t size = 0;
     if (!input->head(&major, &size))
@@ -597,7 +597,7 @@ struct record_codec {
     const auto binding = omni::meta_for<Value>::bind(*value);
     const auto fields = binding.accessible_data_members()
       | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
-      | omni::fn::filter(strategy.filter_fields)
+      | omni::fn::filter(policy.filter_fields)
       | omni::fn::filter(omni::fn::is_assignable);
     // The first recognized spelling distinguishes duplicate identical keys
     // from conflicting canonical/alias keys without giving map order priority.
@@ -614,7 +614,7 @@ struct record_codec {
         != names.end();
       const auto alias = direct
         ? compat::optional<compat::string_view>{}
-        : mapping::resolve_alias(strategy.aliases_by_name, name);
+        : mapping::resolve_alias(policy.aliases_by_name, name);
       const compat::string_view canonical =
         alias ? *alias : compat::string_view{name};
       const auto found = omni::fn::try_fold(
@@ -856,26 +856,26 @@ struct record_validation {
   template <typename Selector>
   static auto apply(const Selector &selector, Value *value)
     -> compat::expected<compat::monostate, std::string> {
-    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
     const auto names = compat::apply(field_names{},
       omni::meta_for<Value>::accessible_data_members()
         | omni::fn::filter(
           omni::fn::is_non_static && omni::fn::is_non_functional));
-    if (!mapping::valid_record_strategy(names, strategy))
-      return compat::unexpected<std::string>{"invalid record strategy names"};
+    if (!mapping::valid_record_policy(names, policy))
+      return compat::unexpected<std::string>{"invalid record policy names"};
     const auto binding = omni::meta_for<Value>::bind(*value);
     const auto checked = omni::fn::try_fold(
-      validate_field<Selector, decltype(strategy.validate_fields)>{selector,
-        strategy.validate_fields},
+      validate_field<Selector, decltype(policy.validate_fields)>{selector,
+        policy.validate_fields},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       binding.accessible_data_members()
         | omni::fn::filter(
           omni::fn::is_non_static && omni::fn::is_non_functional)
-        | omni::fn::filter(strategy.filter_fields)
+        | omni::fn::filter(policy.filter_fields)
         | omni::fn::filter(omni::fn::is_assignable));
     if (!checked)
       return checked;
-    return finish(strategy.finalize, value);
+    return finish(policy.finalize, value);
   }
 
   static auto finish(const omni::fn::identity &, Value *)
@@ -930,27 +930,27 @@ struct deserialize_record {
 } // namespace detail
 } // namespace reflected_scope
 
-template <typename StrategyFor>
+template <typename SelectPolicy>
 OMNI_CONSTRAINED_TEMPLATE_REDECL(
   (typename Value), (std::is_class<Value>::value))
-auto serialize_t<StrategyFor>::operator()(const Value &value) const
+auto serialize_t<SelectPolicy>::operator()(const Value &value) const
   -> compat::expected<std::string, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::serialize_record<Value, StrategyFor>{value,
-      this->strategy_for},
+    reflected_scope::detail::serialize_record<Value, SelectPolicy>{value,
+      this->select_policy},
     omni::type_t<Value>{});
 }
 
-template <typename StrategyFor>
+template <typename SelectPolicy>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Value),
   (std::is_class<Value>::value && !std::is_const<Value>::value
     && std::is_default_constructible<Value>::value))
-auto deserialize_t<StrategyFor>::
+auto deserialize_t<SelectPolicy>::
   operator()(omni::type_t<Value>, compat::string_view source) const
   -> compat::expected<Value, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::deserialize_record<Value, StrategyFor>{source,
-      this->strategy_for},
+    reflected_scope::detail::deserialize_record<Value, SelectPolicy>{source,
+      this->select_policy},
     omni::type_t<Value>{});
 }
 

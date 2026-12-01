@@ -8,7 +8,7 @@
  *   basics.binary_and_text - binary values differ from UTF-8 text
  *   basics.optional_fields - null and omitted optional fields
  * Advanced
- *   advanced.shared_strategy - shared field selection and accepted aliases
+ *   advanced.shared_policy - shared field selection and accepted aliases
  *   advanced.alias_conflicts - distinct spellings versus identical duplicates
  *   advanced.validation - field checks and nested record finalizers
  *
@@ -65,7 +65,7 @@ TEST(basics, deserialize_record) {
 
 /** Record fields become text-keyed map entries. Encoding returns owned bytes
  * without retaining the original record. The default operations share the
- * default record strategy, excluding static members and functions. */
+ * default record policy, excluding static members and functions. */
 TEST(basics, serialize_record) {
   const auto encoded = omni::cbor::serialize(models::measurement{.value = 42});
 
@@ -129,49 +129,43 @@ constexpr auto public_fields = //
 
 } // namespace reflected_scope
 
-constexpr auto account_strategy =
-  omni::mapping::record_strategy
+constexpr auto account_policy =
+  omni::mapping::record_policy
     .tdm_filter_fields([](auto) { return reflected_scope::public_fields; })
     .tdm_aliases_by_name([](auto) {
       return omni::mapping::aliases_dict(std::tuple{"id"sv, "legacy"sv});
     });
 
-constexpr auto select_strategy = []<typename T>(omni::type_t<T>) {
+constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, account>)
-    return account_strategy;
+    return account_policy;
   else
-    return omni::mapping::record_strategy;
+    return omni::mapping::record_policy;
 };
 
 } // namespace public_view
 
-/** `.strategy_for` selects a shared mapping::record_strategy_t for each
+/** `.select_policy` selects a shared mapping::record_policy_t for each
  * record type, including records reached through vectors, maps, and optionals.
- * CBOR needs no extra numbering strategy: records already have text keys.
- * The same selector configures both operations, with the same shared strategy
+ * CBOR needs no extra numbering policy: records already have text keys.
+ * The same selector configures both operations, with the same shared policy
  * usable by other protocols. Serialization always emits canonical C++ names.
  * Borrowed alias names must outlive the configured operations.
  *
  * C++20 designated initialization binds the selector directly. Across C++11
- * and later, use .tdm_strategy_for with an updater returning the selector:
+ * and later, use .tdm_select_policy with an updater returning the selector:
  *
- * struct select_account: omni::cbor::strategy_for_t {
- *   using omni::cbor::strategy_for_t::operator();
- *   auto operator()(omni::type_t<public_view::account>) const
- *     -> decltype(public_view::account_strategy) {
- *     return public_view::account_strategy;
- *   }
- * };
+ * Custom selectors delegate unmatched types to `omni::cbor::select_policy`.
  *
  * Before C++14, name the filter and updater callables as structs as well;
- * tests/strategy.cpp provides executable C++11 equivalents. Typed name tokens
+ * tests/policy.cpp provides executable C++11 equivalents. Typed name tokens
  * avoid string-view constant-expression restrictions in that language version.
  */
-TEST(advanced, shared_strategy) {
+TEST(advanced, shared_policy) {
   const omni::cbor::serialize_t serialize{
-    .strategy_for = public_view::select_strategy};
-  const auto deserialize = omni::cbor::deserialize.tdm_strategy_for(
-    [](auto) { return public_view::select_strategy; });
+    .select_policy = public_view::select_policy};
+  const auto deserialize = omni::cbor::deserialize.tdm_select_policy(
+    [](auto) { return public_view::select_policy; });
   const public_view::account source{.id = 7, .name = "Ada", .token = "private"};
 
   EXPECT_EQ((std::string{"\xa2\x62id\x07\x64name\x63"
@@ -195,8 +189,8 @@ TEST(advanced, shared_strategy) {
  * Identical duplicate keys retain the last value. A duplicate nested record
  * replaces the previous record; it does not merge their missing members. */
 TEST(advanced, alias_conflicts) {
-  const auto deserialize = omni::cbor::deserialize.tdm_strategy_for(
-    [](auto) { return public_view::select_strategy; });
+  const auto deserialize = omni::cbor::deserialize.tdm_select_policy(
+    [](auto) { return public_view::select_policy; });
   const auto conflict = deserialize(omni::type<public_view::account>,
     std::string{"\xa2\x62id\x01\x66legacy\x02", 13});
   EXPECT_FALSE(conflict);
@@ -240,9 +234,9 @@ auto ordered(range v) -> omni::compat::expected<range, std::string_view> {
   return v;
 }
 
-constexpr auto select_strategy = []<typename T>(omni::type_t<T>) {
+constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, range>) {
-    return omni::mapping::record_strategy
+    return omni::mapping::record_policy
       .tdm_validate_fields([](auto) {
         return std::tuple{
           std::tuple{"begin"sv, &nonnegative},
@@ -251,7 +245,7 @@ constexpr auto select_strategy = []<typename T>(omni::type_t<T>) {
       })
       .tdm_finalize([](auto) { return ordered; });
   } else {
-    return omni::mapping::record_strategy;
+    return omni::mapping::record_policy;
   }
 };
 
@@ -265,8 +259,8 @@ constexpr auto select_strategy = []<typename T>(omni::type_t<T>) {
  * field validator can check absence. Nonassignable fields retain defaults
  * without individual validation. Serialization does not invoke validators. */
 TEST(advanced, validation) {
-  const auto deserialize = omni::cbor::deserialize.tdm_strategy_for(
-    [](auto) { return validation::select_strategy; });
+  const auto deserialize = omni::cbor::deserialize.tdm_select_policy(
+    [](auto) { return validation::select_policy; });
   const validation::schedule source{.windows = {{.begin = 2, .end = 7}}};
   const auto encoded = omni::cbor::serialize(source);
   EXPECT_TRUE(encoded);

@@ -1,4 +1,4 @@
-#include "../examples/model.hpp"
+#include "model.hpp"
 #include <gtest/gtest.h>
 #include <limits>
 #include <omnirefl/cbor.hpp>

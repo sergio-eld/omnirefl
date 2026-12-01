@@ -26,12 +26,12 @@ integers, booleans, floats, enums as underlying integers, UTF-8 strings, explici
 `omni::cbor::bytes`, optional values, nested records, vectors, and maps. Static
 members and functions are excluded.
 
-Each operation binds a `.strategy_for` selector returning that record type's
-shared `mapping::record_strategy_t`. Configure it through `.tdm_strategy_for` or
+Each operation binds a `.select_policy` selector returning that record type's
+shared `mapping::record_policy_t`. Configure it through `.tdm_select_policy` or
 C++20 designated initialization, and reuse the same selector for reading and
 writing. Shared filtering, aliases, field validation, and record finalization
 apply to nested records too. Filtered keys are skipped on input; canonical
-names remain on output. Borrowed strategy names must outlive their use.
+names remain on output. Borrowed policy names must outlive their use.
 
 The decoder consumes one complete document, checks lengths before reading or
 allocating, and limits nesting to 64 levels. Omitted fields retain their
@@ -53,7 +53,7 @@ can check absence. Serialization does not run these validators.
 The [executable guide](guide/main.cpp) teaches default calls, binary/text values,
 shared strategies, alias conflicts, and nested validation. Its C++20 examples
 include C++11 alternatives. The [example](examples/main.cpp) demonstrates a
-nested document. [Strategy tests](tests/strategy.cpp) exercise the C++11 baseline,
+nested document. [Policy tests](tests/policy.cpp) exercise the C++11 baseline,
 known wire bytes, replacement semantics, and validation.
 
 This subset supports definite-length items. Indefinite-length items and semantic
