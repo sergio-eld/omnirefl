@@ -65,6 +65,8 @@
  *   advanced.mutating_scalar_mapping - exceptional pointer-only conversion
  *   advanced.mutating_record_mapping - existing records and state delegation
  *   advanced.record_policy - share field selection between reader and writer
+ *   advanced.missing_field_defaults - values for omitted input fields
+ *   advanced.member_initializer_defaults - declared C++ member initializers
  *   advanced.policy_aliases - alternate record field and enum names
  *   advanced.field_validation - validate decoded fields without changing them
  *   advanced.record_validation - validate whole records, including nested ones
@@ -108,6 +110,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -469,7 +472,8 @@ const auto omni::ryml::cp::to_type<basic_customization::my_integer> =
     return omni::ryml::map_integer_node(std::move(state),
       node,
       omni::type<decltype(basic_customization::my_integer::value)>)
-      .transform([](auto value) -> basic_customization::my_integer {
+      .transform([](std::integral auto value)
+        -> basic_customization::my_integer {
         return {value};
       });
   };
@@ -590,7 +594,7 @@ TEST(basics, in_place_mapping_customization) {
           // Include static data members while still excluding functions.
           // See `advanced.record_policy` for `.filter_fields`.
           return omni::ryml::reflected_scope::map_record
-            .tdm_policy([](auto policy) {
+            .tdm_policy([](omni::mapping::record_policy_like auto policy) {
               return policy.tdm_filter_fields([](auto) {
                 return omni::fn::is_non_functional;
               });
@@ -715,13 +719,14 @@ TEST(advanced, keep_nulls) {
       omni::type_t<T> type) {
       if constexpr (std::is_same_v<T, keep_nulls_example::response>) {
         return omni::ryml::reflected_scope::map_record.tdm_policy(
-          [](auto policy) {
+          [](omni::mapping::record_policy_like auto policy) {
             return policy.tdm_keep_nulls(omni::fn::always_true);
           });
       } else if constexpr (std::is_same_v<T, std::vector<std::optional<int>>>) {
-        return omni::ryml::map_range.tdm_policy([](auto policy) {
-          return policy.tdm_keep_nulls(omni::fn::always_true);
-        });
+        return omni::ryml::map_range.tdm_policy(
+          [](omni::mapping::range_policy_like auto policy) {
+            return policy.tdm_keep_nulls(omni::fn::always_true);
+          });
       } else {
         return omni::ryml::reflected_scope::fn::mapping_from_type(path, type);
       }
@@ -1663,22 +1668,31 @@ constexpr auto public_fields = omni::mapping::record_policy
     };
   });
 
+// Optional QoL: check before mapper instantiation to narrow compiler errors.
+static_assert(omni::mapping::valid_record_policy(
+  omni::type<account>, public_fields), "Invalid account policy");
+
 } // namespace record_policy_example
 
 template <>
 const auto omni::ryml::cp::to_type<record_policy_example::account> =
-  omni::ryml::reflected_scope::map_object_node.tdm_policy([](auto) {
-    return record_policy_example::public_fields;
-  });
+  omni::ryml::reflected_scope::map_object_node.tdm_policy(
+    [](omni::mapping::record_policy_like auto /*prev*/) {
+      return record_policy_example::public_fields;
+    });
 
 template <>
 const auto omni::ryml::cp::from_type<record_policy_example::account> =
-  omni::ryml::reflected_scope::map_record.tdm_policy([](auto) {
-    return record_policy_example::public_fields;
-  });
+  omni::ryml::reflected_scope::map_record.tdm_policy(
+    [](omni::mapping::record_policy_like auto /*prev*/) {
+      return record_policy_example::public_fields;
+    });
 
 /** `record_policy_t` configures field selection, aliases, validation,
- * and output null retention.
+ * defaults, and output null retention.
+ * (QoL) `valid_record_policy(type<T>, policy)` checks names and callback
+ * contracts before mapper instantiation, narrowing compiler errors.
+ * Use it optionally in `static_assert` for a constant-evaluable policy.
  * `.tdm_policy` attaches it to a record mapping. Both `cp::` registrations
  * share one policy: `secret` is neither emitted nor required on input.
  * The default `.filter_fields` is `fn::is_non_static && fn::is_non_functional`.
@@ -1709,6 +1723,86 @@ TEST(advanced, record_policy) {
   }
 }
 
+namespace missing_defaults {
+
+struct settings {
+  unsigned retries = 3;
+};
+
+struct connection {
+  int port = 8080;
+  int retries = 3;
+};
+
+} // namespace missing_defaults
+
+/** `.policy.defaults_by_name` supplies values for missing input fields;
+ * `defaults_dict` builds its field-name/producer table.
+ * Producers can be nullary (`[] { return 7U; }`) or take field metadata.
+ * Supplied nulls and invalid input still fail normally; defaults undergo field
+ * validation. An empty table preserves the normal missing-field rules. */
+TEST(advanced, missing_field_defaults) {
+  static constexpr auto configure_policy =
+    [](omni::mapping::record_policy_like auto policy) {
+      return policy.tdm_defaults_by_name([](auto /*prev*/) {
+        return omni::mapping::defaults_dict(
+          std::pair{"retries", [] { return 7U; }});
+      });
+    };
+
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [](auto /*prev*/) {
+      return []<typename T>(omni::ryml::schema_path auto path,
+        omni::type_t<T> type) {
+        if constexpr (std::is_same_v<T, missing_defaults::settings>)
+          return omni::ryml::reflected_scope::map_object_node.tdm_policy(
+            configure_policy);
+        else
+          return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
+      };
+    });
+  const omni::ryml::with_diagnostics_t result = deserialize(
+    omni::type<missing_defaults::settings>, "{}");
+
+  EXPECT_TRUE(result.value);
+  if (result.value)
+    EXPECT_EQ(7U, result.value->retries);
+}
+
+/** Register `reflected_scope::fn::from_member_initializer` in
+ * `.defaults_by_name` to use a field's declared initializer when input is
+ * missing. Here port is supplied; retries uses its declared 3, not `int{}`. */
+TEST(advanced, member_initializer_defaults) {
+  static constexpr auto configure_policy =
+    [](omni::mapping::record_policy_like auto policy) {
+      return policy.tdm_defaults_by_name([](auto /*prev*/) {
+        return omni::mapping::defaults_dict(std::pair{"retries",
+          omni::reflected_scope::fn::from_member_initializer});
+      });
+    };
+
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [](auto /*prev*/) {
+      return []<typename T>(omni::ryml::schema_path auto path,
+        omni::type_t<T> type) {
+        if constexpr (std::is_same_v<T, missing_defaults::connection>)
+          return omni::ryml::reflected_scope::map_object_node.tdm_policy(
+            configure_policy);
+        else
+          return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
+      };
+    });
+  const omni::ryml::with_diagnostics_t result = deserialize(
+    omni::type<missing_defaults::connection>, R"({"port":9000})");
+
+  EXPECT_TRUE(result.value);
+  EXPECT_TRUE(result.diagnostics.empty());
+  if (result.value) {
+    EXPECT_EQ(9000, result.value->port);
+    EXPECT_EQ(3, result.value->retries);
+  }
+}
+
 namespace policy_aliases {
 
 enum class status { ready, busy };
@@ -1722,19 +1816,21 @@ struct task {
 
 template <>
 const auto omni::ryml::cp::to_type<policy_aliases::task> =
-  omni::ryml::reflected_scope::map_object_node.tdm_policy([](auto policy) {
-    return policy.tdm_aliases_by_name([](auto) {
-      return omni::mapping::aliases_dict(std::tuple{"title", "name"});
+  omni::ryml::reflected_scope::map_object_node.tdm_policy(
+    [](omni::mapping::record_policy_like auto policy) {
+      return policy.tdm_aliases_by_name([](auto) {
+        return omni::mapping::aliases_dict(std::tuple{"title", "name"});
+      });
     });
-  });
 
 template <>
 const auto omni::ryml::cp::to_type<policy_aliases::status> =
-  omni::ryml::reflected_scope::map_node_to_enum.tdm_policy([](auto policy) {
-    return policy.tdm_aliases_by_name([](auto) {
-      return omni::mapping::aliases_dict(std::tuple{"busy", "working"});
+  omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
+    [](omni::mapping::enum_policy_like auto policy) {
+      return policy.tdm_aliases_by_name([](auto) {
+        return omni::mapping::aliases_dict(std::tuple{"busy", "working"});
+      });
     });
-  });
 
 /** Record and enum policies accept aliases through `.aliases_by_name`.
  * Each `aliases_dict` group starts with the C++ name, followed by aliases.
@@ -1789,16 +1885,16 @@ auto ordered(interval value)
 
 template <>
 const auto omni::ryml::cp::to_type<policy_validation::interval> =
-  omni::ryml::reflected_scope::map_object_node.tdm_policy([](auto policy) {
-    return policy
-      .tdm_validate_fields([](auto) {
-        return std::tuple{
-          std::tuple{"begin", &policy_validation::nonnegative},
-          std::tuple{"end", &policy_validation::nonnegative},
-        };
-      })
-      .tdm_finalize([](auto) { return policy_validation::ordered; });
-  });
+  omni::ryml::reflected_scope::map_object_node.tdm_policy(
+    [](omni::mapping::record_policy_like auto policy) {
+      return policy
+        .tdm_validate_fields([](auto) {
+          return omni::mapping::validators_dict(
+            std::tuple{"begin", &policy_validation::nonnegative},
+            std::tuple{"end", &policy_validation::nonnegative});
+        })
+        .tdm_finalize([](auto) { return policy_validation::ordered; });
+    });
 
 /** `.validate_fields` associates C++ field names with value-preserving checks.
  * Validators receive the decoded field and return `expected<T, issue>` or
@@ -1891,7 +1987,7 @@ TEST(advanced, path_specific_mapping) {
         && path.schema_parent == omni::type<contact>
         && path.str().starts_with("root.work_address")) {
         return omni::ryml::reflected_scope::map_record
-          .tdm_policy([](auto policy) {
+          .tdm_policy([](omni::mapping::record_policy_like auto policy) {
             return policy.tdm_filter_fields([](auto) {
               return [](omni::data_member_meta auto field) {
                 return std::bool_constant<
@@ -2123,11 +2219,12 @@ namespace cp {
 // A configured record mapping can be registered without a wrapper.
 template <>
 const auto to_type<customization_mapping::record> =
-  reflected_scope::map_object_node.tdm_policy([](auto policy) {
-    return policy.tdm_aliases_by_name([](auto) {
-      return omni::mapping::aliases_dict(std::tuple{"count", "legacy_count"});
+  reflected_scope::map_object_node.tdm_policy(
+    [](omni::mapping::record_policy_like auto policy) {
+      return policy.tdm_aliases_by_name([](auto) {
+        return omni::mapping::aliases_dict(std::tuple{"count", "legacy_count"});
+      });
     });
-  });
 
 template <>
 const auto from_type<customization_mapping::record> =
@@ -2135,11 +2232,12 @@ const auto from_type<customization_mapping::record> =
 
 template <>
 const auto to_type<customization_mapping::status> =
-  reflected_scope::map_node_to_enum.tdm_policy([](auto policy) {
-    return policy.tdm_aliases_by_name([](auto) {
-      return omni::mapping::aliases_dict(std::tuple{"busy", "working"});
+  reflected_scope::map_node_to_enum.tdm_policy(
+    [](omni::mapping::enum_policy_like auto policy) {
+      return policy.tdm_aliases_by_name([](auto) {
+        return omni::mapping::aliases_dict(std::tuple{"busy", "working"});
+      });
     });
-  });
 
 template <>
 const auto from_type<customization_mapping::status> =
@@ -2179,7 +2277,8 @@ struct to_type_t<customization_mapping::extended_values> {
 
     const auto tail = std::next(values.cbegin(), values.size() - count);
     members | fn::foldl(
-      [](auto from, omni::data_member_binding auto field) -> decltype(from) {
+      [](std::input_iterator auto from,
+        omni::data_member_binding auto field) -> decltype(from) {
         field.set_value(*from);
         return std::next(from);
       },

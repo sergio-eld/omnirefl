@@ -72,6 +72,22 @@ struct default_value {
   constexpr Result operator()(const Args &...) const { return {}; }
 };
 
+/** Ignore the arguments and return a copy of the stored value. */
+template <typename Value>
+struct constant_t {
+  Value value;
+
+  template <typename... Args>
+  constexpr Value operator()(const Args &...) const { return this->value; }
+};
+
+/** Bind a value to a callable that ignores its arguments. */
+template <typename Value>
+constexpr auto constant(Value &&value)
+  -> constant_t<compat::decay_t<Value>> {
+  return {std::forward<Value>(value)};
+}
+
 /** (Ad hoc: see detail) Boolean validation across instrumentation.
  * @details OMNI_TOOL_RUN selects std::true_type without invoking check;
  * normal compilation evaluates static_cast<bool>(check(args...)). The real

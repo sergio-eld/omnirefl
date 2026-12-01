@@ -335,10 +335,18 @@ void initialize_missing_record_slot(Slot *slot, std::true_type) {
 template <typename Slot>
 void initialize_missing_record_slot(Slot *, std::false_type) {}
 
-template <typename State, typename Slot>
+template <typename State, typename Slot, typename Defaults>
 bool process_record_presence(node_accumulator<State> *result,
-  ::ryml::ConstNodeRef object, ::ryml::id_type node_id, Slot *slot) {
+  ::ryml::ConstNodeRef object, ::ryml::id_type node_id, Slot *slot,
+  const Defaults &defaults) {
   if (node_id != ::ryml::NONE)
+    return true;
+
+  mapping::reflected_scope::detail::record_field_default<
+    typename Slot::field_type> configured{
+    /*into=*/nullptr, /*found=*/false};
+  defaults | omni::fn::each(std::ref(configured));
+  if (configured.found)
     return true;
 
   using member_type = typename Slot::type;
@@ -362,7 +370,8 @@ template <std::size_t Index, typename Field, typename Frame>
 bool process_record_presence_event(Frame *frame) {
   return process_record_presence(frame->result, frame->object,
     frame->pending[Index], std::addressof(static_cast<
-      reflected_scope::detail::record_value_slot<Field> &>(frame->values)));
+      reflected_scope::detail::record_value_slot<Field> &>(frame->values)),
+    frame->policy.defaults_by_name);
 }
 
 // Defined after type-mapping selection is available.
@@ -470,8 +479,8 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
   auto result = omni::ryml::detail::make_node_accumulator(
     omni::ryml::detail::state_schema<T>::bind(context));
   assert(node.is_map());
-  assert(mapping::valid_record_policy(compat::apply(record_field_names{},
-    omni::meta_for<T>::accessible_data_members()), policy));
+  assert((mapping::reflected_scope::detail::record_policy_check<Policy>{policy}(
+    omni::reflected(omni::type_t<T>{}))));
 
   // Ad hoc: retain the old predicate construction and filter constraints
   // without materializing every field. Readers require constexpr construction

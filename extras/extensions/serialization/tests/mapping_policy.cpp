@@ -23,6 +23,13 @@ int interval::revision = 4;
 
 struct schedule { std::vector<interval> intervals; };
 
+struct connection {
+  int port = 8080;
+  int retries = 3;
+};
+
+// TODO: [high] Add composable fn::expect_min/expect_max validators to replace
+// these local bound checks.
 struct nonnegative {
   auto operator()(int value) const
     -> omni::compat::expected<int, omni::ryml::issue> {
@@ -77,13 +84,15 @@ struct interval_aliases {
   }
 };
 
+// FIXME: [high] Replace the two-check "begin" tuple with one composed
+// validator once monadic validator composition is implemented.
 struct interval_validators {
   auto operator()(const std::tuple<> &) const
-    -> decltype(std::make_tuple(
+    -> decltype(omni::mapping::validators_dict(
       std::make_tuple("begin", nonnegative{}, at_most_one_hundred{}),
       std::make_tuple("end", nonnegative{}),
       std::make_tuple("label", review_label{}))) {
-    return std::make_tuple(
+    return omni::mapping::validators_dict(
       std::make_tuple("begin", nonnegative{}, at_most_one_hundred{}),
       std::make_tuple("end", nonnegative{}),
       std::make_tuple("label", review_label{}));
@@ -316,10 +325,7 @@ struct to_type_t<numeric_policy_examples::settings> {
     const auto policy = mapping::record_policy
       .tdm_validate_fields(numeric_policy_examples::field_checks{});
     return reflected_scope::map_object_node.tdm_policy(
-      [&policy](const mapping::record_policy_t<> &) {
-        return policy;
-      })(
-      std::move(state), node, type);
+      omni::fn::constant(policy))(std::move(state), node, type);
   }
 };
 
@@ -351,10 +357,7 @@ struct to_type_t<generic_policy_examples::settings> {
     const auto policy = mapping::record_policy
       .tdm_validate_fields(generic_policy_examples::field_checks{});
     return reflected_scope::map_object_node.tdm_policy(
-      [&policy](const mapping::record_policy_t<> &) {
-        return policy;
-      })(
-      std::move(state), node, type);
+      omni::fn::constant(policy))(std::move(state), node, type);
   }
 };
 
@@ -367,10 +370,7 @@ struct to_type_t<optional_policy_examples::settings> {
     const auto policy = mapping::record_policy
       .tdm_validate_fields(optional_policy_examples::field_checks{});
     return reflected_scope::map_object_node.tdm_policy(
-      [&policy](const mapping::record_policy_t<> &) {
-        return policy;
-      })(
-      std::move(state), node, type);
+      omni::fn::constant(policy))(std::move(state), node, type);
   }
 };
 
@@ -476,9 +476,7 @@ TEST(mapping_policy, filtered_fields_keep_their_defaults) {
     .tdm_filter_fields(
       omni::fn::default_value<policy_examples::without_label>{});
   const auto mapping = omni::ryml::reflected_scope::map_object_node
-    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
-      return policy;
-    });
+    .tdm_policy(omni::fn::constant(policy));
   const auto tree = omni::ryml::core::parse(R"({"start":1,"finish":3})");
   EXPECT_TRUE(tree);
   if (!tree)
@@ -526,9 +524,7 @@ TEST(mapping_policy, static_fields_are_opt_in_for_serialization_only) {
   const auto policy = policy_examples::include_statics{}(
     omni::mapping::record_policy);
   const auto mapping = omni::ryml::reflected_scope::map_object_node
-    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
-      return policy;
-    });
+    .tdm_policy(omni::fn::constant(policy));
   const auto tree = omni::ryml::core::parse(
     R"({"begin":1,"end":3,"label":"ok"})");
   EXPECT_TRUE(tree);
@@ -788,4 +784,110 @@ TEST(mapping_policy, node_check_updates_preserve_the_record_policy) {
     EXPECT_EQ(omni::json::value_kind::mapping,
       mismatch.diagnostics.issues.front().expected);
   }
+}
+
+TEST(mapping_policy, missing_fields_use_member_initializer_policy) {
+  const auto mapping = omni::ryml::reflected_scope::map_object_node.tdm_policy(
+    [](const omni::mapping::record_policy_t<> &policy) {
+      return policy.tdm_defaults_by_name(omni::fn::constant(
+        omni::mapping::defaults_dict(std::make_pair("retries",
+          omni::reflected_scope::fn::from_member_initializer))));
+    });
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
+      return serialization_test::select_mapping<policy_examples::connection,
+        decltype(mapping)>{mapping};
+    });
+  const auto result = deserialize(
+    omni::type_t<policy_examples::connection>{}, R"({"port":9000})");
+
+  EXPECT_TRUE(result.value);
+  EXPECT_TRUE(result.diagnostics.empty());
+  if (result.value) {
+    EXPECT_EQ(9000, result.value->port);
+    EXPECT_EQ(3, result.value->retries);
+  }
+}
+
+struct missing_default_case {
+  std::string name;
+  std::string document;
+  int fallback;
+  omni::compat::optional<int> expected;
+  std::string diagnostics;
+};
+
+class missing_field_defaults:
+    public testing::TestWithParam<missing_default_case> {};
+
+TEST_P(missing_field_defaults, deserializes_with_field_defaults) {
+  const auto &input = GetParam();
+  const int fallback = input.fallback;
+  const auto policy = policy_examples::interval_policy
+    .tdm_defaults_by_name([fallback](const std::tuple<> &) {
+      return omni::mapping::defaults_dict(std::make_pair(
+        "begin", [fallback] { return fallback; }));
+    });
+  const auto mapping = omni::ryml::reflected_scope::map_object_node
+    .tdm_policy(omni::fn::constant(policy));
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
+      return serialization_test::select_mapping<policy_examples::interval,
+        decltype(mapping)>{mapping};
+    });
+  const auto result = deserialize(
+    omni::type_t<policy_examples::interval>{}, input.document);
+
+  EXPECT_EQ(static_cast<bool>(input.expected), static_cast<bool>(result.value));
+  EXPECT_EQ(input.diagnostics, result.diagnostics);
+  if (input.expected && result.value)
+    EXPECT_EQ(*input.expected, result.value->begin);
+}
+
+INSTANTIATE_TEST_SUITE_P(mapping_policy, missing_field_defaults,
+  testing::Values(
+    missing_default_case{"missing", R"({"finish":5,"label":"ok"})",
+      3, 3, ""},
+    missing_default_case{"supplied", R"({"start":4,"finish":5,"label":"ok"})",
+      3, 4, ""},
+    missing_default_case{"null", R"({"start":null,"finish":5,"label":"ok"})",
+      3, omni::compat::nullopt, "/start: expected integer, found null"},
+    missing_default_case{"invalid",
+      R"({"start":"bad","finish":5,"label":"ok"})",
+      3, omni::compat::nullopt, "/start: expected integer, found scalar"},
+    missing_default_case{"invalid_default", R"({"finish":5,"label":"ok"})",
+      -1, omni::compat::nullopt, "/begin: \"\" is out of range"}),
+  [](const testing::TestParamInfo<missing_default_case> &input) {
+    return input.param.name;
+  });
+
+TEST(mapping_policy, checks_missing_field_default_producers) {
+  const auto valid = omni::mapping::record_policy
+    .tdm_defaults_by_name([](const std::tuple<> &) {
+      return omni::mapping::defaults_dict(
+        std::make_pair("begin", [] { return 3; }));
+    });
+  const auto unknown = omni::mapping::record_policy
+    .tdm_defaults_by_name([](const std::tuple<> &) {
+      return omni::mapping::defaults_dict(std::make_tuple("beign",
+        [] { return 3; }));
+    });
+  const auto wrong_type = omni::mapping::record_policy
+    .tdm_defaults_by_name([](const std::tuple<> &) {
+      return omni::mapping::defaults_dict(std::make_tuple("label",
+        [] { return 3; }));
+    });
+
+  EXPECT_TRUE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, valid));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, unknown));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, wrong_type));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{},
+    omni::mapping::record_policy.tdm_defaults_by_name(
+      [](const std::tuple<> &) {
+        return std::make_tuple("begin", [] { return 3; });
+      })));
 }

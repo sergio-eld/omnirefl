@@ -1,0 +1,202 @@
+#pragma once
+
+/** Policy alias resolution and table checks. */
+
+#include <omnirefl/extensions/compat.hpp>
+
+#include <array>
+#include <cstddef>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace omni {
+namespace mapping {
+namespace detail {
+
+template <typename Group>
+compat::optional<compat::string_view> group_alias(const Group &,
+  compat::string_view, compat::index_sequence<>) {
+  return compat::nullopt;
+}
+
+template <typename Group, std::size_t... Index>
+compat::optional<compat::string_view> group_alias(const Group &group,
+  compat::string_view alias, compat::index_sequence<Index...>) {
+  const bool matches[] = {false,
+    (compat::string_view{std::get<Index + 1>(group)} == alias)...};
+  for (const bool match : matches)
+    if (match)
+      return compat::string_view{std::get<0>(group)};
+
+  return compat::nullopt;
+}
+
+template <typename Aliases>
+auto resolve_alias(const Aliases &aliases, compat::string_view alias, int)
+  -> decltype(compat::invoke(aliases, alias)) {
+  return compat::invoke(aliases, alias);
+}
+
+inline compat::optional<compat::string_view> resolve_groups(
+  const std::tuple<> &, compat::string_view, compat::index_sequence<>) {
+  return compat::nullopt;
+}
+
+template <typename Aliases, std::size_t... Index>
+compat::optional<compat::string_view> resolve_groups(const Aliases &aliases,
+  compat::string_view alias, compat::index_sequence<Index...>) {
+  const compat::optional<compat::string_view> matches[] = {
+    compat::nullopt,
+    group_alias(std::get<Index>(aliases), alias,
+      compat::make_index_sequence<std::tuple_size<
+        compat::remove_cvref_t<decltype(std::get<Index>(aliases))>>::value
+          - 1>{})...};
+  for (const auto &match : matches)
+    if (match)
+      return match;
+
+  return compat::nullopt;
+}
+
+template <typename Aliases>
+compat::optional<compat::string_view> resolve_alias(const Aliases &aliases,
+  compat::string_view alias, long) {
+  return resolve_groups(aliases, alias,
+    compat::make_index_sequence<std::tuple_size<Aliases>::value>{});
+}
+
+struct policy_name {
+  compat::string_view spelling;
+  bool is_canonical;
+};
+
+struct alias_group_names {
+  template <typename Name, typename... Aliases>
+  OMNI_CPP14_CONSTEXPR auto operator()(const Name &name,
+    const Aliases &...aliases) const
+    -> std::array<policy_name, 1 + sizeof...(Aliases)> {
+    return {{{compat::string_view{name}, true},
+      {compat::string_view{aliases}, false}...}};
+  }
+};
+
+template <typename Names>
+OMNI_CPP14_CONSTEXPR bool contains_name(const Names &names,
+  compat::string_view name) {
+  for (const auto &candidate : names)
+    if (compat::string_view{candidate} == name)
+      return true;
+
+  return false;
+}
+
+struct collect_policy_names {
+  template <typename... Entries>
+  constexpr auto operator()(const Entries &...entries) const
+    -> std::array<policy_name, sizeof...(Entries)> {
+    return {{entries...}};
+  }
+};
+
+template <typename Names, typename Groups, std::size_t... Index>
+OMNI_CPP14_CONSTEXPR bool valid_alias_groups(const Names &names,
+  const Groups &groups, compat::index_sequence<Index...>) {
+  const auto entries = compat::apply(collect_policy_names{}, std::tuple_cat(
+    compat::apply(alias_group_names{}, std::get<Index>(groups))...));
+  // Fixed-size arrays keep validation allocation-free.
+  const auto names_valid = std::array<bool, sizeof...(Index)>{{
+    contains_name(names, compat::string_view{
+      std::get<0>(std::get<Index>(groups))})...}};
+  for (const bool valid : names_valid)
+    if (!valid)
+      return false;
+
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    if (!entries[index].is_canonical
+      && contains_name(names, entries[index].spelling))
+      return false;
+    for (std::size_t previous = 0; previous < index; ++previous)
+      if (entries[index].spelling == entries[previous].spelling)
+        return false;
+  }
+  return true;
+}
+
+template <typename Names, typename Groups, std::size_t... Index>
+OMNI_CPP14_CONSTEXPR bool valid_field_groups(const Names &names,
+  const Groups &groups, compat::index_sequence<Index...>) {
+  const std::array<compat::string_view, sizeof...(Index)> keys{{
+    compat::string_view{std::get<0>(std::get<Index>(groups))}...}};
+  for (std::size_t index = 0; index < keys.size(); ++index) {
+    if (!contains_name(names, keys[index]))
+      return false;
+    for (std::size_t previous = 0; previous < index; ++previous)
+      if (keys[index] == keys[previous])
+        return false;
+  }
+  return true;
+}
+
+// Type-only probe: malformed entries remove this declaration by substitution.
+// Alias/validator groups are nonempty; default entries are key/value pairs.
+template <typename Groups, bool PairsOnly, std::size_t... Index>
+auto valid_policy_entries(compat::index_sequence<Index...>)
+  -> compat::conjunction<compat::bool_constant<
+    (std::tuple_size<typename std::tuple_element<Index, Groups>::type>::value
+        != 0
+      && (!PairsOnly || std::tuple_size<
+        typename std::tuple_element<Index, Groups>::type>::value == 2))>...>;
+
+template <typename Groups, bool PairsOnly = false, typename = void>
+struct valid_policy_table: std::false_type {};
+
+template <typename Groups, bool PairsOnly>
+struct valid_policy_table<Groups, PairsOnly, compat::void_t<
+    decltype(valid_policy_entries<Groups, PairsOnly>(
+      compat::make_index_sequence<std::tuple_size<Groups>::value>{}))>>:
+    decltype(valid_policy_entries<Groups, PairsOnly>(
+      compat::make_index_sequence<std::tuple_size<Groups>::value>{})) {};
+
+template <typename Policy>
+using valid_record_tables = compat::conjunction<
+  compat::disjunction<compat::is_invocable<
+    const decltype(std::declval<Policy>().aliases_by_name) &,
+    compat::string_view>, valid_policy_table<
+      decltype(std::declval<Policy>().aliases_by_name)>>,
+  valid_policy_table<decltype(std::declval<Policy>().validate_fields)>,
+  valid_policy_table<decltype(std::declval<Policy>().defaults_by_name), true>>;
+
+template <typename Names, typename Aliases>
+constexpr bool check_aliases(const Names &, const Aliases &, std::true_type) {
+  return true;
+}
+
+template <typename Names, typename Aliases>
+OMNI_CPP14_CONSTEXPR bool check_aliases(const Names &names,
+  const Aliases &aliases, std::false_type) {
+  return valid_alias_groups(names, aliases,
+    compat::make_index_sequence<std::tuple_size<Aliases>::value>{});
+}
+
+template <typename Names, typename Policy>
+constexpr bool check_record_policy_names(const Names &, const Policy &,
+  std::false_type) { return false; }
+
+template <typename Names, typename Policy>
+OMNI_CPP14_CONSTEXPR bool check_record_policy_names(const Names &names,
+  const Policy &policy, std::true_type) {
+  return check_aliases(names, policy.aliases_by_name,
+      compat::is_invocable<const decltype(policy.aliases_by_name) &,
+        compat::string_view>{})
+    && valid_field_groups(names, policy.validate_fields,
+      compat::make_index_sequence<std::tuple_size<
+        decltype(policy.validate_fields)>::value>{})
+    && valid_field_groups(names, policy.defaults_by_name,
+      compat::make_index_sequence<std::tuple_size<
+        decltype(policy.defaults_by_name)>::value>{});
+}
+
+} // namespace detail
+} // namespace mapping
+} // namespace omni

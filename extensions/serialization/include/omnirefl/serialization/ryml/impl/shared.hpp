@@ -363,14 +363,6 @@ auto read_into(State state,
 namespace reflected_scope {
 namespace detail {
 
-struct record_field_names {
-  template <typename... Fields>
-  constexpr auto operator()(const Fields &...fields) const
-    -> std::array<compat::string_view, sizeof...(Fields)> {
-    return {{compat::string_view{fields.name()}...}};
-  }
-};
-
 // Select field types from the pack; elements are never accessed by index.
 template <typename Predicate, typename Selected, typename... Field>
 struct filter_field_types;

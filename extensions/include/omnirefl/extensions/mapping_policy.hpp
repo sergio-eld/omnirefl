@@ -6,12 +6,11 @@
  * See docs/CONVENTIONS.md, functional data-member updates. */
 
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/extensions/impl/mapping_policy.hpp>
 #include <omnirefl/extensions/impl/tdm_mapping_policy.hpp>
 #include <omnirefl/functional.hpp>
 #include <omnirefl/traits.hpp>
 
-#include <array>
-#include <cstddef>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -43,7 +42,7 @@ struct enum_policy_t:
 #endif
 };
 
-/** Record field selection, aliases, validation, and output null policy.
+/** Record field selection, aliases, validation, defaults, and null output.
  * Predicates are stateless, default-constructible, and return Boolean traits.
  * Validators preserve successfully checked values; Error is interpreted by
  * the consuming extension. Type-carried keys such as OMNI_META_STRING("age")
@@ -58,12 +57,13 @@ template <typename FilterFields = decltype(
   typename AliasesByName = std::tuple<>,
   typename ValidateFields = std::tuple<>,
   typename Finalize = omni::fn::identity,
-  typename KeepNulls = compat::monostate>
+  typename KeepNulls = compat::monostate,
+  typename DefaultsByName = std::tuple<>>
 struct record_policy_t:
     detail::record_policy_updates<FilterFields, AliasesByName,
-      ValidateFields, Finalize, KeepNulls> {
+      ValidateFields, Finalize, KeepNulls, DefaultsByName> {
   using tdm_provider = detail::record_policy_updates<FilterFields,
-    AliasesByName, ValidateFields, Finalize, KeepNulls>;
+    AliasesByName, ValidateFields, Finalize, KeepNulls, DefaultsByName>;
 
   /** Unary predicate selecting fields to map; defaults to
    * `fn::is_non_static && fn::is_non_functional`. */
@@ -77,9 +77,11 @@ struct record_policy_t:
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_aliases_by_name;
 
-  /** Validators for each named field, run after decoding; empty by default. */
-  // validate_fields :: {field_name: [validator]}
+  /** Validator for each named field, run after decoding; empty by default. */
+  // validate_fields :: {field_name: validator}
   // validator :: T -> expected<T, Error> | with_diagnostics<T>
+  // FIXME: [high] Implement monadic validator composition and remove temporary
+  // (field_name, check, ...) entries; each field should have one validator.
   ValidateFields validate_fields OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_validate_fields;
 
@@ -95,6 +97,13 @@ struct record_policy_t:
   KeepNulls keep_nulls OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_keep_nulls;
 
+  /** Values produced for missing input fields, before field validation.
+   * Supplied nulls and invalid values do not use these defaults.
+   * Metadata-aware invocation takes precedence when both forms are supported. */
+  // defaults_by_name :: {field_name: (() -> T) | (field_meta -> T)}
+  DefaultsByName defaults_by_name OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_defaults_by_name;
+
   static_assert(std::is_same<compat::monostate, KeepNulls>::value
       || std::is_same<bool, KeepNulls>::value
       || std::is_same<std::false_type, KeepNulls>::value
@@ -106,21 +115,19 @@ struct record_policy_t:
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr record_policy_t()
     : filter_fields{}, aliases_by_name{}, validate_fields{}, finalize{},
-      keep_nulls{} {}
-
-private:
-  template <typename, typename, typename, typename, typename>
-  friend struct detail::record_policy_updates;
+      keep_nulls{}, defaults_by_name{} {}
 
   template <typename Filter, typename Aliases, typename Validators,
-    typename Finish, typename Nulls>
+    typename Finish, typename Nulls, typename Defaults>
   constexpr record_policy_t(Filter &&filter, Aliases &&aliases,
-    Validators &&validators, Finish &&finish, Nulls &&nulls)
+    Validators &&validators, Finish &&finish, Nulls &&nulls,
+    Defaults &&defaults)
     : filter_fields(std::forward<Filter>(filter)),
       aliases_by_name(std::forward<Aliases>(aliases)),
       validate_fields(std::forward<Validators>(validators)),
       finalize(std::forward<Finish>(finish)),
-      keep_nulls(std::forward<Nulls>(nulls)) {}
+      keep_nulls(std::forward<Nulls>(nulls)),
+      defaults_by_name(std::forward<Defaults>(defaults)) {}
 #endif
 };
 
@@ -218,61 +225,23 @@ constexpr auto aliases_dict(Groups &&...groups)
   return {std::forward<Groups>(groups)...};
 }
 
-namespace detail {
-
-template <typename Group>
-compat::optional<compat::string_view> group_alias(const Group &,
-  compat::string_view, compat::index_sequence<>) {
-  return compat::nullopt;
+/** (QoL) Field-name/validator pairs.
+ * validators_dict :: (pair, ...) -> {field_name: validator}
+ * Borrowed names must outlive uses of the policy. */
+template <typename... Groups>
+constexpr auto validators_dict(Groups &&...groups)
+  -> std::tuple<compat::decay_t<Groups>...> {
+  return {std::forward<Groups>(groups)...};
 }
 
-template <typename Group, std::size_t... Index>
-compat::optional<compat::string_view> group_alias(const Group &group,
-  compat::string_view alias, compat::index_sequence<Index...>) {
-  const bool matches[] = {false,
-    (compat::string_view{std::get<Index + 1>(group)} == alias)...};
-  for (const bool match : matches)
-    if (match)
-      return compat::string_view{std::get<0>(group)};
-
-  return compat::nullopt;
+/** (QoL) Field-name/default-producer pairs.
+ * defaults_dict :: (pair, ...) -> {field_name: producer}
+ * Borrowed names must outlive uses of the policy. */
+template <typename... Pairs>
+constexpr auto defaults_dict(Pairs &&...pairs)
+  -> std::tuple<compat::decay_t<Pairs>...> {
+  return {std::forward<Pairs>(pairs)...};
 }
-
-template <typename Aliases>
-auto resolve_alias(const Aliases &aliases, compat::string_view alias, int)
-  -> decltype(compat::invoke(aliases, alias)) {
-  return compat::invoke(aliases, alias);
-}
-
-inline compat::optional<compat::string_view> resolve_groups(
-  const std::tuple<> &, compat::string_view, compat::index_sequence<>) {
-  return compat::nullopt;
-}
-
-template <typename Aliases, std::size_t... Index>
-compat::optional<compat::string_view> resolve_groups(const Aliases &aliases,
-  compat::string_view alias, compat::index_sequence<Index...>) {
-  const compat::optional<compat::string_view> matches[] = {
-    compat::nullopt,
-    group_alias(std::get<Index>(aliases), alias,
-      compat::make_index_sequence<std::tuple_size<
-        compat::remove_cvref_t<decltype(std::get<Index>(aliases))>>::value
-          - 1>{})...};
-  for (const auto &match : matches)
-    if (match)
-      return match;
-
-  return compat::nullopt;
-}
-
-template <typename Aliases>
-compat::optional<compat::string_view> resolve_alias(const Aliases &aliases,
-  compat::string_view alias, long) {
-  return resolve_groups(aliases, alias,
-    compat::make_index_sequence<std::tuple_size<Aliases>::value>{});
-}
-
-} // namespace detail
 
 /** Alias-to-canonical-name lookup.
  * Opaque string_view -> optional<string_view> resolvers are also accepted;
@@ -283,82 +252,6 @@ auto resolve_alias(const Aliases &aliases, compat::string_view alias)
   return detail::resolve_alias(aliases, alias, 0);
 }
 
-namespace detail {
-
-struct policy_name {
-  compat::string_view spelling;
-  bool is_canonical;
-};
-
-struct alias_group_names {
-  template <typename Name, typename... Aliases>
-  OMNI_CPP14_CONSTEXPR auto operator()(const Name &name,
-    const Aliases &...aliases) const
-    -> std::array<policy_name, 1 + sizeof...(Aliases)> {
-    return {{{compat::string_view{name}, true},
-      {compat::string_view{aliases}, false}...}};
-  }
-};
-
-template <typename Names>
-OMNI_CPP14_CONSTEXPR bool contains_name(const Names &names,
-  compat::string_view name) {
-  for (const auto &candidate : names)
-    if (compat::string_view{candidate} == name)
-      return true;
-
-  return false;
-}
-
-struct collect_policy_names {
-  template <typename... Entries>
-  constexpr auto operator()(const Entries &...entries) const
-    -> std::array<policy_name, sizeof...(Entries)> {
-    return {{entries...}};
-  }
-};
-
-template <typename Names, typename Groups, std::size_t... Index>
-OMNI_CPP14_CONSTEXPR bool valid_alias_groups(const Names &names,
-  const Groups &groups, compat::index_sequence<Index...>) {
-  const auto entries = compat::apply(collect_policy_names{}, std::tuple_cat(
-    compat::apply(alias_group_names{}, std::get<Index>(groups))...));
-  // Fixed-size arrays keep validation allocation-free.
-  const auto names_valid = std::array<bool, sizeof...(Index)>{{
-    contains_name(names, compat::string_view{
-      std::get<0>(std::get<Index>(groups))})...}};
-  for (const bool valid : names_valid)
-    if (!valid)
-      return false;
-
-  for (std::size_t index = 0; index < entries.size(); ++index) {
-    if (!entries[index].is_canonical
-      && contains_name(names, entries[index].spelling))
-      return false;
-    for (std::size_t previous = 0; previous < index; ++previous)
-      if (entries[index].spelling == entries[previous].spelling)
-        return false;
-  }
-  return true;
-}
-
-template <typename Names, typename Groups, std::size_t... Index>
-OMNI_CPP14_CONSTEXPR bool valid_field_groups(const Names &names,
-  const Groups &groups, compat::index_sequence<Index...>) {
-  const std::array<compat::string_view, sizeof...(Index)> keys{{
-    compat::string_view{std::get<0>(std::get<Index>(groups))}...}};
-  for (std::size_t index = 0; index < keys.size(); ++index) {
-    if (!contains_name(names, keys[index]))
-      return false;
-    for (std::size_t previous = 0; previous < index; ++previous)
-      if (keys[index] == keys[previous])
-        return false;
-  }
-  return true;
-}
-
-} // namespace detail
-
 /** Canonical-name existence and disjoint aliases against known names.
  * Opaque callable resolvers cannot be inspected and retain responsibility for
  * their returned names. Tuple-like dictionaries are fully checked. */
@@ -366,8 +259,7 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
   (!compat::is_invocable<const Aliases &, compat::string_view>::value))
 OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
   const Aliases &aliases) {
-  return detail::valid_alias_groups(names, aliases,
-    compat::make_index_sequence<std::tuple_size<Aliases>::value>{});
+  return detail::check_aliases(names, aliases, std::false_type{});
 }
 
 /** Opaque resolvers retain responsibility for valid, unambiguous aliases. */
@@ -375,18 +267,75 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
   (compat::is_invocable<const Aliases &, compat::string_view>::value))
 constexpr bool valid_aliases(const Names &, const Aliases &) { return true; }
 
-/** Field-name and alias validation for a record policy. */
+/** Check dictionary names and aliases against known field names.
+ * Pass `type<T>` with generated metadata enabled for record callback checks. */
 template <typename Names, typename Policy>
 OMNI_CPP14_CONSTEXPR bool valid_record_policy(const Names &names,
   const Policy &policy) {
-  return valid_aliases(names, policy.aliases_by_name)
-    && detail::valid_field_groups(names, policy.validate_fields,
-      compat::make_index_sequence<std::tuple_size<
-        decltype(policy.validate_fields)>::value>{});
+  return detail::check_record_policy_names(names, policy,
+    detail::valid_record_tables<Policy>{});
+}
+
+} // namespace mapping
+
+namespace reflected_scope {
+namespace fn {
+
+/** (QoL) Copy a field's accessible declared member initializer.
+ * from_member_initializer :: field_meta -> field_value
+ * Requires `has_default_value_access()` and a copyable field value. Uses the
+ * cached value exposed by reflection; never substitutes `T{}` or constructs
+ * the enclosing record. */
+struct from_member_initializer_t {
+  OMNI_CONSTRAINED_TEMPLATE((typename Field),
+    (Field::has_default_value_access()
+      && std::is_copy_constructible<typename Field::type>::value))
+  auto operator()(Field) const -> typename Field::type {
+    return Field::default_value();
+  }
+};
+
+#if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
+inline constexpr from_member_initializer_t from_member_initializer{};
+#else
+static constexpr const from_member_initializer_t &from_member_initializer =
+  compat::detail::shared_state<from_member_initializer_t>::value;
+#endif
+
+} // namespace fn
+} // namespace reflected_scope
+} // namespace omni
+
+// Record-aware checks require generated metadata; plain policy configuration
+// remains available without instrumentation.
+#if defined(OMNI_TOOL_RUN) \
+  || defined(OMNI_INCLUDED_GENERATED_REFLECTION_HEADER)
+#  include <omnirefl/extensions/impl/record_policy.hpp>
+
+namespace omni {
+namespace mapping {
+
+/** (QoL) Check policy names and callback contracts against a record.
+ * Does not invoke validators or the finalizer. Typed dictionary keys avoid
+ * probing a generic validator against unrelated fields. Opaque alias resolvers
+ * retain responsibility for their returned names.
+ * Use with `static_assert` from C++14 when the policy is constant-evaluable;
+ * C++11 and runtime policies can use the Boolean result at runtime. */
+OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Policy),
+  (is_record_policy<Policy>::value))
+constexpr bool valid_record_policy(omni::type_t<Record> type,
+  const Policy &policy) {
+  return omni::reflected_call(omni::fn::instrumented_validation(
+    reflected_scope::detail::record_policy_check<Policy>{policy}), type);
 }
 
 } // namespace mapping
 } // namespace omni
+#endif
+
+// TODO: [medium] Consider initializer access with restricted construction or
+// noncopyable values. Keep inaccessible member initializers explicit failures;
+// never substitute T{}.
 
 // TODO: [medium] Explore lazy dependent-field validation only if it offers
 // practical benefits over record finalization; dependency ordering and sibling

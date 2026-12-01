@@ -375,6 +375,11 @@ bool process_record_member(Frame *frame) {
   auto &slot = static_cast<
     reflected_scope::detail::record_value_slot<Field> &>(frame->values);
   const bool present = frame->pending[Index] != ::ryml::NONE;
+  if (!present) {
+    mapping::reflected_scope::detail::record_field_default<Field> configured{
+      &slot.stored, false};
+    frame->policy.defaults_by_name | omni::fn::each(std::ref(configured));
+  }
   if (present || (slot.stored && std::tuple_size<decltype(
       frame->policy.validate_fields)>::value != 0)) {
     constexpr auto type = omni::type_t<
@@ -424,9 +429,6 @@ bool process_record_member(Frame *frame) {
 } // namespace omni
 
 #include <omnirefl/serialization/ryml/impl/sequence.hpp>
-
-// TODO: [medium] Consider recovery for missing data members in map_object_node,
-// including exposed default member initializers.
 
 // FIXME: [high] Separate optional unwrapping from fundamental mappings:
 // these optional-like mappings recursively invoke the type-mapping
