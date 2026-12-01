@@ -115,10 +115,6 @@ struct record_policy_t:
     : filter_fields{}, aliases_by_name{}, validate_fields{}, finalize{},
       keep_nulls{}, defaults_by_name{} {}
 
-private:
-  template <typename, typename, typename, typename, typename, typename>
-  friend struct detail::record_policy_updates;
-
   template <typename Filter, typename Aliases, typename Validators,
     typename Finish, typename Nulls, typename Defaults>
   constexpr record_policy_t(Filter &&filter, Aliases &&aliases,
