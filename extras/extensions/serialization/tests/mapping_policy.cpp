@@ -28,6 +28,8 @@ struct connection {
   int retries = 3;
 };
 
+// TODO: [high] Add composable fn::expect_min/expect_max validators to replace
+// these local bound checks.
 struct nonnegative {
   auto operator()(int value) const
     -> omni::compat::expected<int, omni::ryml::issue> {
@@ -82,6 +84,8 @@ struct interval_aliases {
   }
 };
 
+// FIXME: [high] Replace the two-check "begin" tuple with one composed
+// validator once monadic validator composition is implemented.
 struct interval_validators {
   auto operator()(const std::tuple<> &) const
     -> decltype(omni::mapping::validators_dict(
