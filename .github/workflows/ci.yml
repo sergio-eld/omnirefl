@@ -359,9 +359,10 @@ jobs:
             case "$file" in
               ci/* | .github/workflows/*) check_ci_policy=true ;;
             esac
-            # Site inputs and Conan recipes do not change the release packages.
+            # Funding, site inputs, and Conan recipes do not change packages.
             case "$file" in
-              README.md | omnirefl-banner.png | site/* | conan/*) ;;
+              README.md | omnirefl-banner.png | site/* | conan/* \
+                | .github/FUNDING.yml) ;;
               *)
                 build_sources=true
                 ;;

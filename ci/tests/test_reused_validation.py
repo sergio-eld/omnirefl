@@ -28,6 +28,49 @@ def run_step(name, environment, directory=None):
 
 
 class ReusedValidation(unittest.TestCase):
+    def test_source_selection_for_funding_changes(self):
+        for name, files, build, policy in [
+            ('funding and site', ('.github/FUNDING.yml', 'site/index.html'),
+             'false', 'false'),
+            ('funding and source', ('.github/FUNDING.yml', 'include/api.hpp'),
+             'true', 'false'),
+            ('funding and workflow', ('.github/FUNDING.yml',
+                                      '.github/workflows/ci.yml'),
+             'true', 'true'),
+        ]:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+
+                def git(*arguments):
+                    return subprocess.check_output(
+                        ['git', '-C', directory, *arguments], text=True).strip()
+
+                git('init', '-q')
+                git('config', 'user.email', 'test@example.invalid')
+                git('config', 'user.name', 'Test')
+                git('config', 'commit.gpgsign', 'false')
+                (root / 'baseline.txt').write_text('baseline\n')
+                git('add', '.')
+                git('commit', '-qm', 'baseline')
+                before = git('rev-parse', 'HEAD')
+                for filename in files:
+                    path = root / filename
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text('changed\n')
+                git('add', '.')
+                git('commit', '-qm', 'change inputs')
+                result = run_step('Detect source changes', {
+                    'GITHUB_EVENT_NAME': 'pull_request', 'FULL_SUITE': 'false',
+                    'FORCE_BUILD': 'false', 'PR_BASE_SHA': before,
+                    'PR_HEAD_SHA': git('rev-parse', 'HEAD'),
+                    'GITHUB_OUTPUT': str(root / 'outputs')}, directory)
+
+                self.assertEqual(0, result.returncode, result.stderr)
+                output = dict(line.split('=', 1) for line in
+                              (root / 'outputs').read_text().splitlines())
+                self.assertEqual(build, output['build_sources'])
+                self.assertEqual(policy, output['check_ci_policy'])
+
     def test_package_reuse_decision(self):
         for name, event, full, force, rebuild, source, expected in [
             ('automatic master', 'push', False, False, False, '7', True),
