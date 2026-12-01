@@ -14,6 +14,7 @@
  *   basics.serialize_record - choose JSON or YAML output
  *   basics.scalar_and_sequence_roots - documents need not be objects
  *   basics.enum_mapping - declared names and unknown-name rejection
+ *   basics.variant_values - untagged alternatives selected by representation
  *   basics.sequences - vectors of records and nested vectors
  *   basics.optional_fields - missing, null, present, and invalid values
  *   basics.serialize_optional_fields - empty optionals become null
@@ -123,6 +124,7 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -337,6 +339,25 @@ TEST(basics, enum_mapping) {
 
   EXPECT_FALSE(unknown.value);
   EXPECT_FALSE(unknown.diagnostics.empty());
+}
+
+/** Variants write their active alternative without a tag and select input by
+ * representation. Recognized enum names outrank strings; fitting integers
+ * outrank general numbers. Other ambiguous representations fail at compile
+ * time for now. Overlapping forms need not preserve alternative identity on
+ * round-trip; see `tests/variant_mapping.cpp` for the supported cases. */
+TEST(basics, variant_values) {
+  const omni::ryml::with_diagnostics_t result = omni::ryml::deserialize(
+    omni::type<std::variant<int, std::string>>, R"("ready")");
+
+  EXPECT_TRUE(result.value) << result.diagnostics;
+  if (result.value) {
+    const auto value = std::get_if<std::string>(&*result.value);
+    EXPECT_NE(nullptr, value);
+    if (value)
+      EXPECT_EQ("ready", *value);
+    EXPECT_EQ(R"("ready")", omni::ryml::as_json(*result.value));
+  }
 }
 
 namespace sequence_mapping {

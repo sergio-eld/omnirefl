@@ -24,14 +24,27 @@ struct associative_reflection_root {
   using mapped_type = traits::mapped_type_t<T>;
 };
 
-template <typename T, bool KeyValue = traits::is_key_value<T>::value>
-struct reflection_range_type: discovered_range_type<T> {};
+// reflected_call needs one named root; tuple discovery reaches every
+// alternative, including inactive record/enum alternatives.
+template <typename T>
+struct variant_reflection_root {
+  using type = traits::variant_alternatives_t<T>;
+};
+
+template <typename T, bool KeyValue = traits::is_key_value<T>::value,
+  bool Variant = traits::is_variant_like<T>::value>
+struct reflection_content_type: discovered_range_type<T> {};
 
 template <typename T>
-struct reflection_range_type<T, true> {
+struct reflection_content_type<T, true, false> {
   using type = compat::conditional_t<std::is_enum<traits::key_type_t<T>>::value
       && !traits::is_string_like<traits::key_type_t<T>>::value,
     associative_reflection_root<T>, typename discovered_range_type<T>::type>;
+};
+
+template <typename T, bool KeyValue>
+struct reflection_content_type<T, KeyValue, true> {
+  using type = variant_reflection_root<T>;
 };
 
 // reflected_call needs a metadata-bearing type, even for an empty range.
@@ -42,8 +55,9 @@ struct reflection_target { using type = T; };
 template <typename T>
 struct reflection_target<T,
   compat::enable_if_t<!cp::reflect_as_root<T>::value
-    && compat::disjunction<is_mapped_range<T>, traits::is_optional<T>>::value>>:
-    reflection_target<typename reflection_range_type<T>::type> {};
+    && compat::disjunction<is_mapped_range<T>, traits::is_optional<T>,
+      traits::is_variant_like<T>>::value>>:
+    reflection_target<typename reflection_content_type<T>::type> {};
 
 // C++11 type selection needs a callable for the non-reflected alternative.
 // Keep its invocation through read_node so local/global overrides still apply.
@@ -176,7 +190,7 @@ template <typename Discovery,
   bool Reflect = cp::reflect_as_root<Discovery>::value,
   bool Wrapper = compat::disjunction<
     omni::ryml::detail::is_mapped_range<Discovery>,
-    traits::is_optional<Discovery>>::value>
+    traits::is_optional<Discovery>, traits::is_variant_like<Discovery>>::value>
 struct tree_builder_case {
   OMNI_CONSTRAINED_TEMPLATE((typename State, typename T),
     (is_write_state<State>::value))
@@ -205,7 +219,7 @@ struct tree_builder_case<Discovery, false, true> {
     (is_write_state<State>::value))
   static void build(State context, T &value) {
     return tree_builder_case<
-      typename omni::ryml::detail::reflection_range_type<Discovery>::type>
+      typename omni::ryml::detail::reflection_content_type<Discovery>::type>
         ::build(std::move(context), value);
   }
 };

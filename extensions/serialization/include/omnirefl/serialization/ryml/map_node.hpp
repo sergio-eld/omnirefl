@@ -473,6 +473,42 @@ static constexpr const map_string_node_t<> &map_string_node =
   compat::detail::shared_state<map_string_node_t<>>::value;
 #endif
 
+/** Maps an untagged node to a variant alternative through local selection.
+ * Ambiguous alternatives require a custom mapper until discriminator policy
+ * is available. Enum names take precedence over unrestricted strings.
+ *
+```
+map_node_to_variant_like :: (state, node, type<T>) -> with_diagnostics<T>
+```
+ */
+struct map_node_to_variant_like_t final: detail::with_depth_exceeded_operator {
+  using detail::with_depth_exceeded_operator::operator();
+
+  OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
+    (traits::is_variant_like<T>::value && is_read_state<State>::value))
+  auto operator()(State state, ::ryml::ConstNodeRef node,
+    omni::type_t<T>) const -> with_diagnostics_t<T>;
+
+  OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
+    (traits::is_variant_like<T>::value
+      && std::is_assignable<T &, T &&>::value
+      && is_read_state<State>::value))
+  auto operator()(State state, ::ryml::ConstNodeRef node, T *into) const
+    -> with_diagnostics_t<compat::monostate>;
+
+  // TODO: [high] Add mapping::variant_policy_t, shared with schema renderers:
+  // implicit/explicit discrimination and discriminator key/value naming,
+  // placement, and serialization/deserialization. Ambiguous alternatives
+  // currently fail a static_assert instead of winning by declaration order.
+};
+
+#if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
+inline constexpr map_node_to_variant_like_t map_node_to_variant_like{};
+#else
+static constexpr const map_node_to_variant_like_t &map_node_to_variant_like =
+  compat::detail::shared_state<map_node_to_variant_like_t>::value;
+#endif
+
 /** Maps a node into an optional-like destination.
  *
 ```
