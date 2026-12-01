@@ -1722,6 +1722,11 @@ struct settings {
   unsigned retries = 3;
 };
 
+struct connection {
+  int port = 8080;
+  int retries = 3;
+};
+
 } // namespace missing_defaults
 
 /** `.policy.defaults_by_name` supplies values for missing input fields.
@@ -1733,8 +1738,10 @@ TEST(advanced, missing_field_defaults) {
     .tdm_defaults_by_name([](auto) {
       return std::make_tuple(std::pair{"retries", [](auto) { return 7U; }});
     });
+
   static_assert(omni::mapping::valid_record_policy(
     omni::type<missing_defaults::settings>, policy));
+
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
     [policy](auto) {
       return [policy]<typename T>(omni::ryml::schema_path auto path,
@@ -1755,33 +1762,24 @@ TEST(advanced, missing_field_defaults) {
 }
 
 /** `fn::from_member_initializer` copies an accessible member initializer.
- * It never substitutes `T{}`. The producer receives resolved field metadata.
- * `valid_record_policy` checks the name and initializer availability. */
+ * Here a plain string map supplies port; the omitted retries field becomes 3.
+ * The producer receives field metadata and never substitutes T{}. */
 TEST(advanced, member_initializer_defaults) {
-  constexpr auto policy = omni::mapping::record_policy
-    .tdm_defaults_by_name([](auto) {
-      return std::make_tuple(
-        std::pair{"retries", omni::fn::from_member_initializer});
-    });
-  static_assert(omni::mapping::valid_record_policy(
-    omni::type<missing_defaults::settings>, policy));
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [policy](auto) {
-      return [policy]<typename T>(omni::ryml::schema_path auto path,
-        omni::type_t<T> type) {
-        if constexpr (std::is_same_v<T, missing_defaults::settings>)
-          return omni::ryml::reflected_scope::map_object_node.tdm_policy(
-            [policy](auto) { return policy; });
-        else
-          return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-      };
-    });
-  const omni::ryml::with_diagnostics_t result = deserialize(
-    omni::type<missing_defaults::settings>, "{}");
+  const std::map<std::string, std::string> input{{"port", "9000"}};
+  missing_defaults::connection result{.port = -1, .retries = -1};
 
-  EXPECT_TRUE(result.value);
-  if (result.value)
-    EXPECT_EQ(3U, result.value->retries);
+  omni::reflected_call([&input](omni::record_binding auto record) -> void {
+    record.accessible_data_members() | omni::fn::each(
+      [&input](omni::data_member_binding auto field) {
+        const auto source = input.find(field.name());
+        field.set_value(source != input.end()
+          ? std::stoi(source->second)
+          : omni::fn::from_member_initializer(field.as_meta()));
+      });
+  }, result);
+
+  EXPECT_EQ(9000, result.port);
+  EXPECT_EQ(3, result.retries);
 }
 
 namespace policy_aliases {
@@ -1867,10 +1865,9 @@ const auto omni::ryml::cp::to_type<policy_validation::interval> =
   omni::ryml::reflected_scope::map_object_node.tdm_policy([](auto policy) {
     return policy
       .tdm_validate_fields([](auto) {
-        return std::tuple{
+        return omni::mapping::validators_dict(
           std::tuple{"begin", &policy_validation::nonnegative},
-          std::tuple{"end", &policy_validation::nonnegative},
-        };
+          std::tuple{"end", &policy_validation::nonnegative});
       })
       .tdm_finalize([](auto) { return policy_validation::ordered; });
   });

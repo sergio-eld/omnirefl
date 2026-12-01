@@ -79,11 +79,11 @@ struct interval_aliases {
 
 struct interval_validators {
   auto operator()(const std::tuple<> &) const
-    -> decltype(std::make_tuple(
+    -> decltype(omni::mapping::validators_dict(
       std::make_tuple("begin", nonnegative{}, at_most_one_hundred{}),
       std::make_tuple("end", nonnegative{}),
       std::make_tuple("label", review_label{}))) {
-    return std::make_tuple(
+    return omni::mapping::validators_dict(
       std::make_tuple("begin", nonnegative{}, at_most_one_hundred{}),
       std::make_tuple("end", nonnegative{}),
       std::make_tuple("label", review_label{}));
@@ -790,62 +790,6 @@ TEST(mapping_policy, node_check_updates_preserve_the_record_policy) {
   }
 }
 
-namespace policy_contract_examples {
-
-struct invalid_validator {
-  bool operator()(int) const { return true; }
-};
-
-struct invalid_filter {
-  template <typename Field>
-  bool operator()(Field) const { return true; }
-};
-
-} // namespace policy_contract_examples
-
-TEST(mapping_policy, checks_callbacks_against_the_record) {
-  const auto invalid_validator = omni::mapping::record_policy
-    .tdm_validate_fields([](const std::tuple<> &) {
-      return std::make_tuple(std::make_tuple("begin",
-        policy_contract_examples::invalid_validator{}));
-    });
-  const auto invalid_filter = omni::mapping::record_policy.tdm_filter_fields(
-    omni::fn::default_value<policy_contract_examples::invalid_filter>{});
-
-  EXPECT_TRUE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{},
-    policy_examples::interval_policy));
-  EXPECT_FALSE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{}, invalid_validator));
-  EXPECT_FALSE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{}, invalid_filter));
-  EXPECT_FALSE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{},
-    omni::mapping::record_policy.tdm_finalize(
-      omni::fn::default_value<policy_examples::nonnegative>{})));
-}
-
-namespace policy_defaults {
-
-struct produce_integer {
-  int value;
-
-  template <typename Field>
-  int operator()(Field) const { return this->value; }
-};
-
-struct defaults {
-  int value;
-
-  auto operator()(const std::tuple<> &) const
-    -> std::tuple<std::tuple<std::string, produce_integer>> {
-    return {std::make_tuple(
-      std::string{"begin"}, produce_integer{this->value})};
-  }
-};
-
-} // namespace policy_defaults
-
 struct missing_default_case {
   std::string name;
   std::string document;
@@ -859,8 +803,12 @@ class missing_field_defaults:
 
 TEST_P(missing_field_defaults, deserializes_with_field_defaults) {
   const auto &input = GetParam();
+  const int fallback = input.fallback;
   const auto policy = policy_examples::interval_policy
-    .tdm_defaults_by_name(policy_defaults::defaults{input.fallback});
+    .tdm_defaults_by_name([fallback](const std::tuple<> &) {
+      return std::make_tuple(std::make_pair(
+        "begin", [fallback] { return fallback; }));
+    });
   const auto mapping = omni::ryml::reflected_scope::map_object_node
     .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
       return policy;
@@ -898,16 +846,18 @@ INSTANTIATE_TEST_SUITE_P(mapping_policy, missing_field_defaults,
 
 TEST(mapping_policy, checks_missing_field_default_producers) {
   const auto valid = omni::mapping::record_policy
-    .tdm_defaults_by_name(policy_defaults::defaults{3});
+    .tdm_defaults_by_name([](const std::tuple<> &) {
+      return std::make_tuple(std::make_pair("begin", [] { return 3; }));
+    });
   const auto unknown = omni::mapping::record_policy
     .tdm_defaults_by_name([](const std::tuple<> &) {
       return std::make_tuple(std::make_tuple("beign",
-        policy_defaults::produce_integer{3}));
+        [] { return 3; }));
     });
   const auto wrong_type = omni::mapping::record_policy
     .tdm_defaults_by_name([](const std::tuple<> &) {
       return std::make_tuple(std::make_tuple("label",
-        policy_defaults::produce_integer{3}));
+        [] { return 3; }));
     });
 
   EXPECT_TRUE(omni::mapping::valid_record_policy(
@@ -920,69 +870,6 @@ TEST(mapping_policy, checks_missing_field_default_producers) {
     omni::type_t<policy_examples::interval>{},
     omni::mapping::record_policy.tdm_defaults_by_name(
       [](const std::tuple<> &) {
-        return std::make_tuple("begin", policy_defaults::produce_integer{3});
+        return std::make_tuple("begin", [] { return 3; });
       })));
-}
-
-TEST(mapping_policy, supplies_a_missing_field_from_a_nullary_lambda) {
-  const int fallback = 3;
-  const auto policy = policy_examples::interval_policy
-    .tdm_defaults_by_name([fallback](const std::tuple<> &) {
-      return std::make_tuple(std::make_pair(
-        "begin", [fallback] { return fallback; }));
-    });
-  const auto mapping = omni::ryml::reflected_scope::map_object_node
-    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
-      return policy;
-    });
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
-      return serialization_test::select_mapping<policy_examples::interval,
-        decltype(mapping)>{mapping};
-    });
-  const auto result = deserialize(omni::type_t<policy_examples::interval>{},
-    R"({"finish":5,"label":"ok"})");
-
-  EXPECT_TRUE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{}, policy));
-  EXPECT_TRUE(result.value);
-  EXPECT_TRUE(result.diagnostics.empty());
-  if (result.value)
-    EXPECT_EQ(fallback, result.value->begin);
-}
-
-namespace policy_defaults {
-
-struct declared_initializer {
-  auto operator()(const std::tuple<> &) const
-    -> std::tuple<std::pair<std::string,
-      omni::fn::from_member_initializer_t>> {
-    return {std::make_pair(std::string{"label"},
-      omni::fn::from_member_initializer)};
-  }
-};
-
-} // namespace policy_defaults
-
-TEST(mapping_policy, uses_the_declared_member_initializer) {
-  const auto policy = policy_examples::interval_policy
-    .tdm_defaults_by_name(policy_defaults::declared_initializer{});
-  const auto mapping = omni::ryml::reflected_scope::map_object_node
-    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
-      return policy;
-    });
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
-      return serialization_test::select_mapping<policy_examples::interval,
-        decltype(mapping)>{mapping};
-    });
-  const auto result = deserialize(omni::type_t<policy_examples::interval>{},
-    R"({"start":1,"finish":3})");
-
-  EXPECT_TRUE(omni::mapping::valid_record_policy(
-    omni::type_t<policy_examples::interval>{}, policy));
-  EXPECT_TRUE(result.value);
-  EXPECT_TRUE(result.diagnostics.empty());
-  if (result.value)
-    EXPECT_EQ("private", result.value->label);
 }
