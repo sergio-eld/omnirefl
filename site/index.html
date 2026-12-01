@@ -186,6 +186,7 @@
         z-index: 1;
         top: 0;
         display: flex;
+        align-items: center;
         gap: 1rem;
         width: calc(100% + 2rem);
         margin: -2rem -1rem 1.5rem;
@@ -222,6 +223,12 @@
         color: var(--link);
       }
 
+      .site-nav .sponsor {
+        flex: none;
+        border: 0;
+        border-radius: 6px;
+      }
+
       @media (min-width: 90rem) {
         :root {
           --desktop-content-left:
@@ -240,6 +247,7 @@
           top: 2rem;
           left: calc(var(--desktop-content-left) - 10rem);
           flex-direction: column;
+          align-items: stretch;
           gap: 0.5rem;
           width: 9rem;
           margin: 0;
@@ -325,6 +333,12 @@
         <a href="#how-it-works">How It Works</a>
         <a href="#limitations">Limitations</a>
         <a class="source" href="https://github.com/sergio-eld/omnirefl">GitHub ↗</a>
+        <iframe
+          class="sponsor"
+          src="https://github.com/sponsors/sergio-eld/button"
+          title="Sponsor sergio-eld"
+          height="32"
+          width="114"></iframe>
       </nav>
       <!-- omnirefl:readme -->
       <footer>

@@ -18,6 +18,7 @@ POLICY_FILES = {
     '.github/workflows/full_validation.yml',
     'ci/full_validation.py', 'ci/reuse_ci.py', 'ci/validation_inputs.py',
     'README.md', 'CONVENTIONS.md', 'AGENTS.md', 'omnirefl-banner.png',
+    '.github/FUNDING.yml',
 }
 
 
