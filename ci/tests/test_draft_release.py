@@ -14,6 +14,10 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
+# Follow the project version without changing the draft/publication scenarios.
+RELEASE_TAG = 'v' + re.search(r'^\s+VERSION (\d+\.\d+\.\d+)',
+                            (ROOT / 'CMakeLists.txt').read_text(),
+                            re.MULTILINE).group(1)
 GITHUB_CLI = '''\
 #!/usr/bin/env python3
 import json
@@ -56,14 +60,15 @@ class DraftRelease(unittest.TestCase):
         for draft in (True, False):
             with self.subTest(draft=draft), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                old = {'id': 7, 'tag_name': 'v0.0.8', 'draft': draft,
+                old = {'id': 7, 'tag_name': RELEASE_TAG, 'draft': draft,
                        'assets': ['old-commit.tar.gz']}
                 state = root / 'release.json'
                 state.write_text(json.dumps(old))
                 (root / 'gh').write_text(GITHUB_CLI)
                 (root / 'gh').chmod(0o755)
                 environment = dict(os.environ, GH_TOKEN='fixture',
-                    GITHUB_REPOSITORY='example/project', GITHUB_REF_NAME='v0.0.8',
+                    GITHUB_REPOSITORY='example/project',
+                    GITHUB_REF_NAME=RELEASE_TAG,
                     GITHUB_OUTPUT=str(root / 'outputs'), RELEASE_FIXTURE=str(state),
                     PATH=directory + os.pathsep + os.environ['PATH'])
                 preflight = run_step('Validate Release Target', environment)
@@ -73,20 +78,22 @@ class DraftRelease(unittest.TestCase):
                 if draft:
                     result = run_step('Create Draft Prerelease', environment)
                     self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertEqual({'id': 8, 'tag_name': 'v0.0.8', 'draft': True,
-                                      'assets': []}, json.loads(state.read_text()))
+                    self.assertEqual({'id': 8, 'tag_name': RELEASE_TAG,
+                                      'draft': True, 'assets': []},
+                                     json.loads(state.read_text()))
 
     def test_publication_during_validation_blocks_replacement(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            published = {'id': 7, 'tag_name': 'v0.0.8', 'draft': False,
+            published = {'id': 7, 'tag_name': RELEASE_TAG, 'draft': False,
                          'assets': ['published.tar.gz']}
             state = root / 'release.json'
             state.write_text(json.dumps(published))
             (root / 'gh').write_text(GITHUB_CLI)
             (root / 'gh').chmod(0o755)
             result = run_step('Create Draft Prerelease', dict(os.environ,
-                GITHUB_REPOSITORY='example/project', GITHUB_REF_NAME='v0.0.8',
+                GITHUB_REPOSITORY='example/project',
+                GITHUB_REF_NAME=RELEASE_TAG,
                 RELEASE_FIXTURE=str(state), PATH=directory + os.pathsep + os.environ['PATH']))
             self.assertNotEqual(0, result.returncode)
             self.assertEqual(published, json.loads(state.read_text()))
