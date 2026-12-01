@@ -32,8 +32,8 @@ struct public_fields {
 } // namespace reflected_scope
 
 struct public_record {
-  template <typename Strategy>
-  constexpr auto operator()(const Strategy &s) const
+  template <typename Policy>
+  constexpr auto operator()(const Policy &s) const
     -> decltype(s.tdm_filter_fields(
       omni::fn::default_value<reflected_scope::public_fields>{})) {
     return s.tdm_filter_fields(
@@ -51,20 +51,24 @@ inline auto location_numbers(const std::tuple<> &)
   return {std::make_tuple(omni::compat::string_view{"count"}, 9u)};
 }
 
-struct custom_strategy_for: omni::protobuf::strategy_for_t {
-  using omni::protobuf::strategy_for_t::operator();
+struct custom_select_policy {
+  template <typename T>
+  constexpr auto operator()(omni::type_t<T> type) const
+    -> decltype(omni::protobuf::select_policy(type)) {
+    return omni::protobuf::select_policy(type);
+  }
 
   auto operator()(omni::type_t<custom_packet>) const
-    -> decltype(omni::protobuf::message_strategy.tdm_record(public_record{})
+    -> decltype(omni::protobuf::message_policy.tdm_record(public_record{})
         .tdm_field_numbers(packet_numbers)) {
-    return omni::protobuf::message_strategy.tdm_record(public_record{})
+    return omni::protobuf::message_policy.tdm_record(public_record{})
       .tdm_field_numbers(packet_numbers);
   }
 
   auto operator()(omni::type_t<custom_location>) const
-    -> decltype(omni::protobuf::message_strategy.tdm_field_numbers(
+    -> decltype(omni::protobuf::message_policy.tdm_field_numbers(
       location_numbers)) {
-    return omni::protobuf::message_strategy.tdm_field_numbers(location_numbers);
+    return omni::protobuf::message_policy.tdm_field_numbers(location_numbers);
   }
 };
 
@@ -78,3 +82,13 @@ inline custom_packet custom_sample() {
 }
 
 } // namespace wire_models
+
+// Register canonical names once; default wire and schema operations reuse it.
+template <>
+struct omni::protobuf::cp::field_numbers_t<wire_models::registered_record> {
+  auto operator()() const
+    -> std::tuple<std::pair<omni::compat::string_view, unsigned>,
+      std::pair<omni::compat::string_view, unsigned>> {
+    return {{"first", 17u}, {"second", 4u}};
+  }
+};

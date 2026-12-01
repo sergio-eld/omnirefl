@@ -1,5 +1,5 @@
 #pragma once
-#include "../model.hpp"
+#include "model.hpp"
 #include <omnirefl/extensions/compat.hpp>
 #include <string>
 

@@ -7,7 +7,8 @@
  *   basics.mapping_result - complete values or owned error messages
  *   basics.render_schema - generate the matching proto3 declarations
  * Advanced
- *   advanced.shared_strategy - filtering and explicit IDs shared by all paths
+ *   advanced.registered_field_numbers - one registration for wire and schema
+ *   advanced.shared_policy - filtering and explicit IDs shared by all paths
  *   advanced.designated_configuration - bind the same per-type selector
  *   advanced.wire_occurrences - unknown, repeated, and singular wire fields
  *   advanced.field_validation - value checks with expected-returning functions
@@ -36,6 +37,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -72,7 +74,7 @@ struct counter {
 /** `serialize` returns owned wire bytes; `deserialize` requests a C++ type.
  * The outer record's metadata discovers its nested record dependencies.
  * Default field numbers follow accessible non-static data-member order.
- * Reordering declarations changes that contract; see `advanced.shared_strategy`
+ * Reordering declarations changes that contract; see `advanced.shared_policy`
  * for explicit IDs. Neither operation needs Google's protobuf runtime. */
 TEST(basics, round_trip_record) {
   const models::packet source{
@@ -132,6 +134,40 @@ message models__packet {
     schema);
 }
 
+namespace registered_numbers {
+
+struct counter {
+  int value;
+};
+
+} // namespace registered_numbers
+
+// One canonical-name table configures the default wire and schema operations.
+template <>
+const auto omni::protobuf::cp::field_numbers<registered_numbers::counter> =
+  omni::protobuf::field_numbers_dict(std::pair{"value", 17u});
+
+/** Register field numbers once with `cp::field_numbers<Record>`.
+ * Without a registration, numbering follows accessible non-static member
+ * order. The C++11 alternative is a `cp::field_numbers_t<Record>` nullary
+ * callable returning the same dictionary. Use canonical C++ names as keys. */
+TEST(advanced, registered_field_numbers) {
+  const std::string bytes{"\x88\x01\x07", 3};
+  EXPECT_EQ(bytes, omni::protobuf::serialize(registered_numbers::counter{7}));
+  const auto result = omni::protobuf::deserialize(
+    omni::type<registered_numbers::counter>, bytes);
+
+  EXPECT_TRUE(result);
+  if (result)
+    EXPECT_EQ(7, result->value);
+
+  EXPECT_EQ("syntax = \"proto3\";\n\n"
+    "message registered_numbers__counter {\n"
+    "  int32 value = 17;\n"
+    "}\n", omni::protobuf::render_proto(
+      omni::type<registered_numbers::counter>));
+}
+
 namespace public_view {
 
 using namespace std::string_view_literals;
@@ -145,63 +181,48 @@ struct profile {
 namespace reflected_scope {
 
 constexpr auto public_fields = //
-  []<typename _F>(omni::data_member_meta_t<_F>) {
-    return std::bool_constant< //
-      std::string_view{omni::data_member_meta_t<_F>{}.name()} != "token">{};
+  [](omni::data_member_meta auto field) {
+    return std::bool_constant<std::string_view{field.name()} != "token">{};
   };
 
 } // namespace reflected_scope
 
-constexpr auto profile_strategy =
-  omni::protobuf::message_strategy
-    .tdm_record([](auto s) {
+constexpr auto profile_policy =
+  omni::protobuf::message_policy
+    .tdm_record([](omni::mapping::record_policy_like auto s) {
       return s.tdm_filter_fields(
         [](auto) { return reflected_scope::public_fields; });
     })
     .tdm_field_numbers([](auto) {
-      // make_tuple preserves the outer dictionary; tuple CTAD copies its entry.
-      return std::make_tuple(std::tuple{"id"sv, 17u});
+      return omni::protobuf::field_numbers_dict(std::pair{"id"sv, 17u});
     });
 
-constexpr auto strategy_for = []<typename T>(omni::type_t<T>) {
+constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, profile>)
-    return profile_strategy;
+    return profile_policy;
   else
-    return omni::protobuf::message_strategy;
+    return omni::protobuf::select_policy(omni::type<T>);
 };
 
 } // namespace public_view
 
-/** `.strategy_for` is a callable member selecting a `message_strategy_t` for
+/** `.select_policy` is a callable member selecting a `message_policy_t` for
  * each record type, including records reached through nested containers.
- * Its default returns `message_strategy`. That strategy's `.record` is the
- * shared `mapping::record_strategy_t`; `.field_numbers` is protobuf-specific.
+ * The default looks up `cp::field_numbers<Record>`; unconfigured fields use
+ * accessible non-static data-member order, starting at one. `.record` is the
+ * shared `mapping::record_policy_t`; `.field_numbers` is protobuf-specific.
  *
- * The same selector configures wire reading, writing, and schema generation.
- * Filtering leaves numbering gaps. Explicit IDs are checked against all
- * original fields, including filtered fields; overrides cannot collide with
- * retained default IDs. Aliases do not change the numeric wire contract.
- *
- * C++11 selectors can inherit `strategy_for_t` and add a typed overload:
- *
- * struct select_profile: omni::protobuf::strategy_for_t {
- *   using omni::protobuf::strategy_for_t::operator();
- *   auto operator()(omni::type_t<public_view::profile>) const
- *     -> decltype(public_view::profile_strategy) {
- *     return public_view::profile_strategy;
- *   }
- * };
- *
- * Name the filter callable before C++14 as well. A complete C++11 example is
- * in `extras/extensions/protobuf/strategy_model.hpp`; its typed string token
- * avoids the C++11 string-view comparison restriction. */
-TEST(advanced, shared_strategy) {
-  const auto serialize = omni::protobuf::serialize.tdm_strategy_for(
-    [](auto) { return public_view::strategy_for; });
-  const auto deserialize = omni::protobuf::deserialize.tdm_strategy_for(
-    [](auto) { return public_view::strategy_for; });
-  const auto render_proto = omni::protobuf::render_proto.tdm_strategy_for(
-    [](auto) { return public_view::strategy_for; });
+ * Reuse the selector across wire reading, writing, and schema generation.
+ * Filtering leaves gaps; numbering uses canonical C++ names, not aliases.
+ * The C++11 example in `tests/policy_model.hpp` delegates unmatched types to
+ * `select_policy` without inheriting from the default selector. */
+TEST(advanced, shared_policy) {
+  const auto serialize = omni::protobuf::serialize.tdm_select_policy(
+    [](auto) { return public_view::select_policy; });
+  const auto deserialize = omni::protobuf::deserialize.tdm_select_policy(
+    [](auto) { return public_view::select_policy; });
+  const auto render_proto = omni::protobuf::render_proto.tdm_select_policy(
+    [](auto) { return public_view::select_policy; });
   const public_view::profile source{.id = 7,
     .name = "Ada",
     .token = "not-public"};
@@ -231,14 +252,14 @@ message public_view__profile {
 }
 
 /** C++20 designated initialization binds the same selector directly.
- * `.tdm_strategy_for` is the functional-update form across C++11 and later. */
+ * `.tdm_select_policy` is the functional-update form across C++11 and later. */
 TEST(advanced, designated_configuration) {
   constexpr omni::protobuf::serialize_t serialize{
-    .strategy_for = public_view::strategy_for};
+    .select_policy = public_view::select_policy};
   constexpr omni::protobuf::deserialize_t deserialize{
-    .strategy_for = public_view::strategy_for};
+    .select_policy = public_view::select_policy};
   constexpr omni::protobuf::render_proto_t render_proto{
-    .strategy_for = public_view::strategy_for};
+    .select_policy = public_view::select_policy};
   const auto bytes =
     serialize(public_view::profile{.id = 9, .name = "Eve", .token = "private"});
 
@@ -302,9 +323,10 @@ auto ordered(date_range v)
   return v;
 }
 
-constexpr auto strategy_for = []<typename T>(omni::type_t<T>) {
+constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, date_range>) {
-    return omni::protobuf::message_strategy.tdm_record([](auto s) {
+    return omni::protobuf::message_policy.tdm_record(
+      [](omni::mapping::record_policy_like auto s) {
       return s
         .tdm_validate_fields([](auto) {
           return std::tuple{
@@ -315,20 +337,20 @@ constexpr auto strategy_for = []<typename T>(omni::type_t<T>) {
         .tdm_finalize([](auto) { return ordered; });
     });
   } else {
-    return omni::protobuf::message_strategy;
+    return omni::protobuf::select_policy(omni::type<T>);
   }
 };
 
 } // namespace validation
 
-/** The shared strategy's `.validate_fields` associates canonical names with
+/** The shared policy's `.validate_fields` associates canonical names with
  * value-preserving checks. Each returns `expected<T, Error>`; string-like
  * errors are copied into the mapping result. Field checks also see omitted
  * defaults, including absent optionals. Nested optionals are traversed only
  * when present. Serialization does not run deserialization validators. */
 TEST(advanced, field_validation) {
-  const auto deserialize = omni::protobuf::deserialize.tdm_strategy_for(
-    [](auto) { return validation::strategy_for; });
+  const auto deserialize = omni::protobuf::deserialize.tdm_select_policy(
+    [](auto) { return validation::select_policy; });
   const auto bytes =
     omni::protobuf::serialize(validation::date_range{.begin = -1, .end = 4});
 
@@ -347,8 +369,8 @@ TEST(advanced, field_validation) {
  * A failed nested record stops the validation pass before parent finalization.
  * These runtime checks are not inferred as `.proto` options. */
 TEST(advanced, record_validation) {
-  const auto deserialize = omni::protobuf::deserialize.tdm_strategy_for(
-    [](auto) { return validation::strategy_for; });
+  const auto deserialize = omni::protobuf::deserialize.tdm_select_policy(
+    [](auto) { return validation::select_policy; });
   const validation::schedule source{
     .primary = {.begin = 2, .end = 7},
     .alternatives = {{.begin = 1, .end = 4}},

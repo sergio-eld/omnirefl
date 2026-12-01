@@ -41,6 +41,11 @@ struct custom_packet {
   omni::compat::optional<custom_location> fallback;
 };
 
+struct registered_record {
+  int first;
+  int second;
+};
+
 inline packet sample() {
   return {
     -7,

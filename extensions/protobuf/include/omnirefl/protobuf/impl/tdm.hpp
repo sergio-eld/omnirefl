@@ -9,62 +9,62 @@
 namespace omni {
 namespace protobuf {
 
-template <typename RecordStrategy, typename FieldNumbers>
-struct message_strategy_t;
-template <typename StrategyFor>
+template <typename RecordPolicy, typename FieldNumbers>
+struct message_policy_t;
+template <typename SelectPolicy>
 struct serialize_t;
-template <typename StrategyFor>
+template <typename SelectPolicy>
 struct deserialize_t;
-template <typename StrategyFor>
+template <typename SelectPolicy>
 struct render_proto_t;
 
 namespace detail {
 
-template <template <typename> class Operation, typename StrategyFor>
-struct strategy_for_updates {
-  /** (QoL) Functional update of .strategy_for. */
+template <template <typename> class Operation, typename SelectPolicy>
+struct select_policy_updates {
+  /** (QoL) Functional update of .select_policy. */
   OMNI_CONSTRAINED_TEMPLATE(
     (typename F,
-      typename Result = compat::invoke_result_t<F &&, const StrategyFor &>),
+      typename Result = compat::invoke_result_t<F &&, const SelectPolicy &>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value))
-  constexpr auto tdm_strategy_for(
+  constexpr auto tdm_select_policy(
     F &&f) const & -> Operation<compat::decay_t<Result>> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*tdm_base=*/{},
 #endif
       compat::invoke(std::forward<F>(f),
-        static_cast<const Operation<StrategyFor> &>(*this).strategy_for),
+        static_cast<const Operation<SelectPolicy> &>(*this).select_policy),
     };
   }
 
-  /** (QoL) Functional update consuming .strategy_for. */
+  /** (QoL) Functional update consuming .select_policy. */
   OMNI_CONSTRAINED_TEMPLATE(
     (typename F,
-      typename Result = compat::invoke_result_t<F &&, StrategyFor &&>),
+      typename Result = compat::invoke_result_t<F &&, SelectPolicy &&>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value))
-  OMNI_CPP14_CONSTEXPR auto tdm_strategy_for(
+  OMNI_CPP14_CONSTEXPR auto tdm_select_policy(
     F &&f) && -> Operation<compat::decay_t<Result>> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*tdm_base=*/{},
 #endif
       compat::invoke(std::forward<F>(f),
-        std::move(static_cast<Operation<StrategyFor> &>(*this).strategy_for)),
+        std::move(static_cast<Operation<SelectPolicy> &>(*this).select_policy)),
     };
   }
 };
 
-template <typename RecordStrategy, typename FieldNumbers>
-struct message_strategy_updates {
+template <typename RecordPolicy, typename FieldNumbers>
+struct message_policy_updates {
   /** (QoL) Functional update of .record. */
   OMNI_CONSTRAINED_TEMPLATE(
     (typename F,
-      typename Result = compat::invoke_result_t<F &&, const RecordStrategy &>),
+      typename Result = compat::invoke_result_t<F &&, const RecordPolicy &>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FieldNumbers, const FieldNumbers &>::value))
   constexpr auto tdm_record(F &&f)
-    const & -> message_strategy_t<compat::decay_t<Result>, FieldNumbers> {
+    const & -> message_policy_t<compat::decay_t<Result>, FieldNumbers> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*tdm_base=*/{},
@@ -77,11 +77,11 @@ struct message_strategy_updates {
   /** (QoL) Functional update consuming .record. */
   OMNI_CONSTRAINED_TEMPLATE(
     (typename F,
-      typename Result = compat::invoke_result_t<F &&, RecordStrategy &&>),
+      typename Result = compat::invoke_result_t<F &&, RecordPolicy &&>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FieldNumbers, FieldNumbers &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_record(
-    F &&f) && -> message_strategy_t<compat::decay_t<Result>, FieldNumbers> {
+    F &&f) && -> message_policy_t<compat::decay_t<Result>, FieldNumbers> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*tdm_base=*/{},
@@ -96,9 +96,9 @@ struct message_strategy_updates {
     (typename F,
       typename Result = compat::invoke_result_t<F &&, const FieldNumbers &>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
-      && std::is_constructible<RecordStrategy, const RecordStrategy &>::value))
+      && std::is_constructible<RecordPolicy, const RecordPolicy &>::value))
   constexpr auto tdm_field_numbers(F &&f)
-    const & -> message_strategy_t<RecordStrategy, compat::decay_t<Result>> {
+    const & -> message_policy_t<RecordPolicy, compat::decay_t<Result>> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*tdm_base=*/{},
@@ -113,9 +113,9 @@ struct message_strategy_updates {
     (typename F,
       typename Result = compat::invoke_result_t<F &&, FieldNumbers &&>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
-      && std::is_constructible<RecordStrategy, RecordStrategy &&>::value))
+      && std::is_constructible<RecordPolicy, RecordPolicy &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_field_numbers(
-    F &&f) && -> message_strategy_t<RecordStrategy, compat::decay_t<Result>> {
+    F &&f) && -> message_policy_t<RecordPolicy, compat::decay_t<Result>> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*tdm_base=*/{},
@@ -127,15 +127,15 @@ struct message_strategy_updates {
   }
 
   private:
-  constexpr const message_strategy_t<RecordStrategy, FieldNumbers> &
+  constexpr const message_policy_t<RecordPolicy, FieldNumbers> &
     derived() const & {
     return static_cast<
-      const message_strategy_t<RecordStrategy, FieldNumbers> &>(*this);
+      const message_policy_t<RecordPolicy, FieldNumbers> &>(*this);
   }
 
-  OMNI_CPP14_CONSTEXPR message_strategy_t<RecordStrategy, FieldNumbers> &
+  OMNI_CPP14_CONSTEXPR message_policy_t<RecordPolicy, FieldNumbers> &
     derived() & {
-    return static_cast<message_strategy_t<RecordStrategy, FieldNumbers> &>(
+    return static_cast<message_policy_t<RecordPolicy, FieldNumbers> &>(
       *this);
   }
 };

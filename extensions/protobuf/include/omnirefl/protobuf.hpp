@@ -10,7 +10,7 @@
 // contract; expected<Record, string> cannot preserve successful warnings.
 // Accept expected-returning validators until that contract is available.
 
-#include <omnirefl/protobuf/strategy.hpp>
+#include <omnirefl/protobuf/policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
 
 #include <string>
@@ -21,17 +21,18 @@ namespace omni {
 namespace protobuf {
 
 /** Serialize a reflected record into owned Protobuf bytes. */
-template <typename StrategyFor = strategy_for_t>
-struct serialize_t: detail::strategy_for_updates<serialize_t, StrategyFor> {
-  using tdm_provider = detail::strategy_for_updates<serialize_t, StrategyFor>;
+template <typename SelectPolicy = select_policy_t>
+struct serialize_t final:
+    detail::select_policy_updates<serialize_t, SelectPolicy> {
+  using tdm_provider = detail::select_policy_updates<serialize_t, SelectPolicy>;
 
-  // strategy_for :: type<Record> -> message_strategy
-  StrategyFor strategy_for OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_strategy_for;
+  // select_policy :: type<Record> -> message_policy
+  SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_select_policy;
 
   /** serialize :: Record -> expected<bytes, string>
-   * Nested records use the same .strategy_for selector.
-   * See \ref message_strategy_t for numbering and field selection. */
+   * Nested records use the same .select_policy selector.
+   * See \ref message_policy_t for numbering and field selection. */
   OMNI_CONSTRAINED_TEMPLATE((typename Record),
     (std::is_class<Record>::value && !std::is_const<Record>::value))
   auto operator()(const Record &value) const
@@ -39,23 +40,25 @@ struct serialize_t: detail::strategy_for_updates<serialize_t, StrategyFor> {
 
 // Before C++17, aggregate bases need constructors for tdm_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
-  constexpr serialize_t(): strategy_for{} {}
+  constexpr serialize_t(): select_policy{} {}
 
   OMNI_CONSTRAINED_TEMPLATE((typename Selector),
-    (std::is_constructible<StrategyFor, Selector &&>::value))
+    (std::is_constructible<SelectPolicy, Selector &&>::value))
   constexpr serialize_t(Selector &&s)
-      : strategy_for(std::forward<Selector>(s)) {}
+      : select_policy(std::forward<Selector>(s)) {}
 #endif
 };
 
 /** Deserialize Protobuf bytes into a value-initialized record. */
-template <typename StrategyFor = strategy_for_t>
-struct deserialize_t: detail::strategy_for_updates<deserialize_t, StrategyFor> {
-  using tdm_provider = detail::strategy_for_updates<deserialize_t, StrategyFor>;
+template <typename SelectPolicy = select_policy_t>
+struct deserialize_t final:
+    detail::select_policy_updates<deserialize_t, SelectPolicy> {
+  using tdm_provider =
+    detail::select_policy_updates<deserialize_t, SelectPolicy>;
 
-  // strategy_for :: type<Record> -> message_strategy
-  StrategyFor strategy_for OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_strategy_for;
+  // select_policy :: type<Record> -> message_policy
+  SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_select_policy;
 
   /** deserialize :: (type<Record>, bytes) -> expected<Record, string>
    * Unknown fields are skipped; last singular/map entries win. Repeated
@@ -73,25 +76,25 @@ struct deserialize_t: detail::strategy_for_updates<deserialize_t, StrategyFor> {
 
 // Before C++17, aggregate bases need constructors for tdm_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
-  constexpr deserialize_t(): strategy_for{} {}
+  constexpr deserialize_t(): select_policy{} {}
 
   OMNI_CONSTRAINED_TEMPLATE((typename Selector),
-    (std::is_constructible<StrategyFor, Selector &&>::value))
+    (std::is_constructible<SelectPolicy, Selector &&>::value))
   constexpr deserialize_t(Selector &&s)
-      : strategy_for(std::forward<Selector>(s)) {}
+      : select_policy(std::forward<Selector>(s)) {}
 #endif
 };
 
 /** Render the proto3 schema used by the configured wire mapping. */
-template <typename StrategyFor = strategy_for_t>
-struct render_proto_t:
-    detail::strategy_for_updates<render_proto_t, StrategyFor> {
+template <typename SelectPolicy = select_policy_t>
+struct render_proto_t final:
+    detail::select_policy_updates<render_proto_t, SelectPolicy> {
   using tdm_provider =
-    detail::strategy_for_updates<render_proto_t, StrategyFor>;
+    detail::select_policy_updates<render_proto_t, SelectPolicy>;
 
-  // strategy_for :: type<Record> -> message_strategy
-  StrategyFor strategy_for OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_strategy_for;
+  // select_policy :: type<Record> -> message_policy
+  SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_select_policy;
 
   /** render_proto :: type<Record> -> expected<string, string>
    * Uses the same selected fields and numbers as serialize/deserialize.
@@ -106,12 +109,12 @@ struct render_proto_t:
 
 // Before C++17, aggregate bases need constructors for tdm_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
-  constexpr render_proto_t(): strategy_for{} {}
+  constexpr render_proto_t(): select_policy{} {}
 
   OMNI_CONSTRAINED_TEMPLATE((typename Selector),
-    (std::is_constructible<StrategyFor, Selector &&>::value))
+    (std::is_constructible<SelectPolicy, Selector &&>::value))
   constexpr render_proto_t(Selector &&s)
-      : strategy_for(std::forward<Selector>(s)) {}
+      : select_policy(std::forward<Selector>(s)) {}
 #endif
 };
 
@@ -140,6 +143,9 @@ OMNI_SKIP_METADATA(omni::compat::optional<int>,
   omni::compat::expected<int, int>);
 #endif
 
+// TODO: [medium] Apply record_policy.defaults_by_name after tracking field
+// presence across merged embedded messages. Initializing defaults before
+// decoding would incorrectly append supplied repetitions to default contents.
 // TODO: [medium] Support reserved field numbers for deleted schema members.
 // TODO: [medium] Define explicit custom wire representations before adding
 // byte-mapping callbacks; an opaque callback cannot imply a .proto schema.

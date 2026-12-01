@@ -1,4 +1,4 @@
-#include "../model.hpp"
+#include "model.hpp"
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <map>

@@ -40,7 +40,7 @@ else()
 endif()
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_target "cpp_${_standard}.protobuf.test")
-    add_executable(${_target} mapping.cpp strategy.cpp)
+    add_executable(${_target} mapping.cpp policy.cpp)
     set_target_properties(${_target} PROPERTIES
         OUTPUT_NAME "protobuf_test_cpp_${_standard}"
         CXX_STANDARD ${_standard} CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)

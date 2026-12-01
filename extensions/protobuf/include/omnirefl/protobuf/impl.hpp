@@ -150,15 +150,15 @@ struct number_entries {
   }
 };
 
-template <typename Record, typename Strategy>
-auto prepare_layout(const Strategy &strategy) -> compat::expected<
+template <typename Record, typename Policy>
+auto prepare_layout(const Policy &policy) -> compat::expected<
   message_layout<
     std::tuple_size<decltype(omni::meta_for<Record>::accessible_data_members()
       | omni::fn::filter(
         omni::fn::is_non_static && omni::fn::is_non_functional))>::value>,
   std::string> {
-  static_assert(is_message_strategy<Strategy>::value,
-    "strategy_for must return protobuf::message_strategy_t");
+  static_assert(is_message_policy<Policy>::value,
+    "select_policy must return protobuf::message_policy_t");
   constexpr auto fields = omni::meta_for<Record>::accessible_data_members()
     | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional);
   const auto names = compat::apply(field_names{}, fields);
@@ -166,10 +166,10 @@ auto prepare_layout(const Strategy &strategy) -> compat::expected<
   for (std::size_t index = 0; index < names.size(); ++index)
     layout.numbers[index] = static_cast<unsigned>(index + 1);
 
-  if (!mapping::valid_record_strategy(names, strategy.record))
-    return compat::unexpected<std::string>{"invalid record strategy names"};
+  if (!mapping::valid_record_policy(names, policy.record))
+    return compat::unexpected<std::string>{"invalid record policy names"};
 
-  const auto entries = compat::apply(number_entries{}, strategy.field_numbers);
+  const auto entries = compat::apply(number_entries{}, policy.field_numbers);
   for (std::size_t index = 0; index < entries.size(); ++index) {
     const auto &entry = entries[index];
     const auto found = std::find(names.begin(), names.end(), entry.name);
@@ -625,15 +625,15 @@ struct record_codec {
         "message nesting exceeds 64 levels"};
     if (omni::meta_for<Value>::is_union())
       return compat::unexpected<std::string>{"protobuf unions are unsupported"};
-    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
-    const auto layout = prepare_layout<Value>(strategy);
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
     constexpr auto members = omni::meta_for<Value>::accessible_data_members()
       | omni::fn::filter(
         omni::fn::is_non_static && omni::fn::is_non_functional);
     const auto selected =
-      members | omni::fn::filter(strategy.record.filter_fields);
+      members | omni::fn::filter(policy.record.filter_fields);
     const auto checked = omni::fn::try_fold(check_field_type{},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       selected);
@@ -649,7 +649,7 @@ struct record_codec {
       binding.accessible_data_members()
         | omni::fn::filter(
           omni::fn::is_non_static && omni::fn::is_non_functional)
-        | omni::fn::filter(strategy.record.filter_fields));
+        | omni::fn::filter(policy.record.filter_fields));
   }
 
   template <typename Selector>
@@ -670,14 +670,14 @@ struct record_codec {
     read_message(const Selector &selector, reader *input, Value *value) {
     if (omni::meta_for<Value>::is_union())
       return input->fail("protobuf unions are unsupported");
-    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
-    const auto layout = prepare_layout<Value>(strategy);
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return input->fail(layout.error());
     const auto binding = omni::meta_for<Value>::bind(*value);
     const auto fields = binding.accessible_data_members()
       | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
-      | omni::fn::filter(strategy.record.filter_fields)
+      | omni::fn::filter(policy.record.filter_fields)
       | omni::fn::filter(omni::fn::is_assignable);
     const auto checked = omni::fn::try_fold(check_field_type{},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
@@ -937,24 +937,24 @@ struct record_validation {
   template <typename Selector>
   static auto apply(const Selector &selector, Value *value)
     -> compat::expected<compat::monostate, std::string> {
-    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
-    const auto layout = prepare_layout<Value>(strategy);
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
     const auto binding = omni::meta_for<Value>::bind(*value);
     const auto checked = omni::fn::try_fold(
-      validate_field<Selector, decltype(strategy.record.validate_fields)>{
+      validate_field<Selector, decltype(policy.record.validate_fields)>{
         selector,
-        strategy.record.validate_fields},
+        policy.record.validate_fields},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       binding.accessible_data_members()
         | omni::fn::filter(
           omni::fn::is_non_static && omni::fn::is_non_functional)
-        | omni::fn::filter(strategy.record.filter_fields)
+        | omni::fn::filter(policy.record.filter_fields)
         | omni::fn::filter(omni::fn::is_assignable));
     if (!checked)
       return checked;
-    return finish(strategy.record.finalize, value);
+    return finish(policy.record.finalize, value);
   }
 
   static auto finish(const omni::fn::identity &, Value *)
@@ -1207,15 +1207,15 @@ struct record_schema {
       return compat::monostate{};
     if (omni::meta_for<Value>::is_union())
       return compat::unexpected<std::string>{"protobuf unions are unsupported"};
-    const auto strategy = compat::invoke(selector, omni::type_t<Value>{});
-    const auto layout = prepare_layout<Value>(strategy);
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
     constexpr auto members = omni::meta_for<Value>::accessible_data_members()
       | omni::fn::filter(
         omni::fn::is_non_static && omni::fn::is_non_functional);
     const auto selected =
-      members | omni::fn::filter(strategy.record.filter_fields);
+      members | omni::fn::filter(policy.record.filter_fields);
     std::string fields;
     const auto defined = omni::fn::try_fold(
       schema_field<Selector, typename decltype(layout)::value_type>{selector,
@@ -1286,40 +1286,40 @@ struct render_schema {
 } // namespace detail
 } // namespace reflected_scope
 
-template <typename StrategyFor>
+template <typename SelectPolicy>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value))
-auto serialize_t<StrategyFor>::
+auto serialize_t<SelectPolicy>::
   operator()(const Record &value) const
   -> compat::expected<std::string, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::serialize_record<Record, StrategyFor>{value,
-      this->strategy_for},
+    reflected_scope::detail::serialize_record<Record, SelectPolicy>{value,
+      this->select_policy},
     omni::type_t<Record>{});
 }
 
-template <typename StrategyFor>
+template <typename SelectPolicy>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value
     && std::is_default_constructible<Record>::value))
-auto deserialize_t<StrategyFor>::
+auto deserialize_t<SelectPolicy>::
   operator()(omni::type_t<Record>, compat::string_view bytes) const
   -> compat::expected<Record, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::deserialize_record<Record, StrategyFor>{bytes,
-      this->strategy_for},
+    reflected_scope::detail::deserialize_record<Record, SelectPolicy>{bytes,
+      this->select_policy},
     omni::type_t<Record>{});
 }
 
-template <typename StrategyFor>
+template <typename SelectPolicy>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value))
-auto render_proto_t<StrategyFor>::
+auto render_proto_t<SelectPolicy>::
   operator()(omni::type_t<Record>) const
   -> compat::expected<std::string, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::render_schema<Record, StrategyFor>{
-      this->strategy_for},
+    reflected_scope::detail::render_schema<Record, SelectPolicy>{
+      this->select_policy},
     omni::type_t<Record>{});
 }
 

@@ -1,4 +1,4 @@
-#include "../strategy_model.hpp"
+#include "policy_model.hpp"
 
 #include <gtest/gtest.h>
 
@@ -19,13 +19,34 @@ struct numbered_record {
   int second;
 };
 
-TEST(protobuf_strategy, uses_one_layout_for_bytes_and_schema) {
-  const auto write = omni::protobuf::serialize.tdm_strategy_for(
-    omni::fn::default_value<wire_models::custom_strategy_for>{});
-  const auto read = omni::protobuf::deserialize.tdm_strategy_for(
-    omni::fn::default_value<wire_models::custom_strategy_for>{});
-  const auto render = omni::protobuf::render_proto.tdm_strategy_for(
-    omni::fn::default_value<wire_models::custom_strategy_for>{});
+TEST(protobuf_policy, registered_numbers_are_shared_by_default_operations) {
+  const std::string bytes{"\x88\x01\x04\x20\x05", 5};
+  EXPECT_EQ(bytes, omni::protobuf::serialize(
+    wire_models::registered_record{4, 5}));
+
+  const auto result = omni::protobuf::deserialize(
+    omni::type_t<wire_models::registered_record>{}, bytes);
+  EXPECT_TRUE(result);
+  if (result) {
+    EXPECT_EQ(4, result->first);
+    EXPECT_EQ(5, result->second);
+  }
+
+  EXPECT_EQ("syntax = \"proto3\";\n\n"
+    "message wire_models__registered_record {\n"
+    "  int32 first = 17;\n"
+    "  int32 second = 4;\n"
+    "}\n", omni::protobuf::render_proto(
+      omni::type_t<wire_models::registered_record>{}));
+}
+
+TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
+  const auto write = omni::protobuf::serialize.tdm_select_policy(
+    omni::fn::default_value<wire_models::custom_select_policy>{});
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
+    omni::fn::default_value<wire_models::custom_select_policy>{});
+  const auto render = omni::protobuf::render_proto.tdm_select_policy(
+    omni::fn::default_value<wire_models::custom_select_policy>{});
   const std::string expected_bytes{
     "\x88\x01\x07\x1a\x05\x0a\x01x\x48\x04"
     "\x22\x05\x0a\x01y\x48\x05"
@@ -81,9 +102,9 @@ TEST(protobuf_strategy, uses_one_layout_for_bytes_and_schema) {
     omni::protobuf::serialize(numbered_record{4, 5}));
 }
 
-TEST(protobuf_strategy, copies_a_configured_binding) {
-  auto serialize = omni::protobuf::serialize.tdm_strategy_for(
-    omni::fn::default_value<wire_models::custom_strategy_for>{});
+TEST(protobuf_policy, copies_a_configured_binding) {
+  auto serialize = omni::protobuf::serialize.tdm_select_policy(
+    omni::fn::default_value<wire_models::custom_select_policy>{});
   const auto copied = serialize;
 
   EXPECT_EQ((std::string{"\x0a\x01x\x48\x04", 5}),
@@ -109,9 +130,9 @@ struct number_selector {
 
   template <typename T>
   auto operator()(omni::type_t<T>) const
-    -> decltype(omni::protobuf::message_strategy.tdm_field_numbers(
+    -> decltype(omni::protobuf::message_policy.tdm_field_numbers(
       replace_numbers{this->numbers})) {
-    return omni::protobuf::message_strategy.tdm_field_numbers(
+    return omni::protobuf::message_policy.tdm_field_numbers(
       replace_numbers{this->numbers});
   }
 };
@@ -121,7 +142,7 @@ struct use_numbers {
     std::pair<std::string, std::int64_t>>
     numbers;
 
-  number_selector operator()(const omni::protobuf::strategy_for_t &) const {
+  number_selector operator()(const omni::protobuf::select_policy_t &) const {
     return {this->numbers};
   }
 };
@@ -140,11 +161,11 @@ class protobuf_invalid_numbers:
 TEST_P(protobuf_invalid_numbers, rejects_the_layout_in_every_operation) {
   const auto &row = GetParam();
   const auto write =
-    omni::protobuf::serialize.tdm_strategy_for(use_numbers{row.input});
+    omni::protobuf::serialize.tdm_select_policy(use_numbers{row.input});
   const auto read =
-    omni::protobuf::deserialize.tdm_strategy_for(use_numbers{row.input});
+    omni::protobuf::deserialize.tdm_select_policy(use_numbers{row.input});
   const auto render =
-    omni::protobuf::render_proto.tdm_strategy_for(use_numbers{row.input});
+    omni::protobuf::render_proto.tdm_select_policy(use_numbers{row.input});
   const auto bytes = write(numbered_record{1, 2});
   const auto value = read(omni::type_t<numbered_record>{}, std::string{});
   const auto schema = render(omni::type_t<numbered_record>{});
@@ -199,19 +220,19 @@ struct implicit_collision {
 struct collision_selector {
   template <typename T>
   auto operator()(omni::type_t<T>) const
-    -> decltype(omni::protobuf::message_strategy.tdm_field_numbers(
+    -> decltype(omni::protobuf::message_policy.tdm_field_numbers(
       implicit_collision{})) {
-    return omni::protobuf::message_strategy.tdm_field_numbers(
+    return omni::protobuf::message_policy.tdm_field_numbers(
       implicit_collision{});
   }
 };
 
-TEST(protobuf_strategy, rejects_collisions_with_implicit_numbers) {
-  const auto write = omni::protobuf::serialize.tdm_strategy_for(
+TEST(protobuf_policy, rejects_collisions_with_implicit_numbers) {
+  const auto write = omni::protobuf::serialize.tdm_select_policy(
     omni::fn::default_value<collision_selector>{});
-  const auto read = omni::protobuf::deserialize.tdm_strategy_for(
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
     omni::fn::default_value<collision_selector>{});
-  const auto render = omni::protobuf::render_proto.tdm_strategy_for(
+  const auto render = omni::protobuf::render_proto.tdm_select_policy(
     omni::fn::default_value<collision_selector>{});
   EXPECT_FALSE(write(numbered_record{}));
   EXPECT_FALSE(read(omni::type_t<numbered_record>{}, std::string{}));
@@ -258,25 +279,29 @@ auto interval_finish(const omni::fn::identity &) -> decltype(&ordered) {
 }
 
 struct checked_record {
-  template <typename Strategy>
-  auto operator()(const Strategy &s) const
+  template <typename Policy>
+  auto operator()(const Policy &s) const
     -> decltype(s.tdm_validate_fields(interval_checks)
         .tdm_finalize(interval_finish)) {
     return s.tdm_validate_fields(interval_checks).tdm_finalize(interval_finish);
   }
 };
 
-struct checked_selector: omni::protobuf::strategy_for_t {
-  using omni::protobuf::strategy_for_t::operator();
+struct checked_selector {
+  template <typename T>
+  constexpr auto operator()(omni::type_t<T> type) const
+    -> decltype(omni::protobuf::select_policy(type)) {
+    return omni::protobuf::select_policy(type);
+  }
 
   auto operator()(omni::type_t<interval>) const
-    -> decltype(omni::protobuf::message_strategy.tdm_record(checked_record{})) {
-    return omni::protobuf::message_strategy.tdm_record(checked_record{});
+    -> decltype(omni::protobuf::message_policy.tdm_record(checked_record{})) {
+    return omni::protobuf::message_policy.tdm_record(checked_record{});
   }
 };
 
 TEST(protobuf_validation, checks_merged_singular_messages_after_all_fragments) {
-  const auto read = omni::protobuf::deserialize.tdm_strategy_for(
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
     omni::fn::default_value<checked_selector>{});
   // The first fragment alone is reversed: begin = 5, end = 0. The second
   // supplies end = 7, so validation must see the assembled {5, 7}.
@@ -291,7 +316,7 @@ TEST(protobuf_validation, checks_merged_singular_messages_after_all_fragments) {
 }
 
 TEST(protobuf_validation, validates_the_last_scalar_value) {
-  const auto read = omni::protobuf::deserialize.tdm_strategy_for(
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
     omni::fn::default_value<checked_selector>{});
   const auto result = read(omni::type_t<interval>{},
     std::string{"\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"
@@ -311,7 +336,7 @@ TEST(protobuf_validation, validates_the_last_scalar_value) {
 }
 
 TEST(protobuf_validation, validates_only_the_winning_map_entry) {
-  const auto read = omni::protobuf::deserialize.tdm_strategy_for(
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
     omni::fn::default_value<checked_selector>{});
   const auto result = read(omni::type_t<schedule>{},
     std::string{"\x1a\x07\x0a\x01k\x12\x02\x08\x05"
@@ -328,7 +353,7 @@ TEST(protobuf_validation, validates_only_the_winning_map_entry) {
 }
 
 TEST(protobuf_validation, checks_each_repeated_message_independently) {
-  const auto read = omni::protobuf::deserialize.tdm_strategy_for(
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
     omni::fn::default_value<checked_selector>{});
   // Repeated messages are separate values; these fragments cannot repair
   // one another as occurrences of a singular embedded message could.
@@ -357,8 +382,8 @@ struct require_optional {
 };
 
 struct schedule_record {
-  template <typename Strategy>
-  auto operator()(const Strategy &s) const
+  template <typename Policy>
+  auto operator()(const Policy &s) const
     -> decltype(s.tdm_validate_fields(require_optional{})) {
     return s.tdm_validate_fields(require_optional{});
   }
@@ -368,15 +393,15 @@ struct required_selector: checked_selector {
   using checked_selector::operator();
 
   auto operator()(omni::type_t<schedule>) const
-    -> decltype(omni::protobuf::message_strategy.tdm_record(
+    -> decltype(omni::protobuf::message_policy.tdm_record(
       schedule_record{})) {
-    return omni::protobuf::message_strategy.tdm_record(schedule_record{});
+    return omni::protobuf::message_policy.tdm_record(schedule_record{});
   }
 };
 
 TEST(protobuf_validation,
   checks_absent_optionals_without_constructing_children) {
-  const auto read = omni::protobuf::deserialize.tdm_strategy_for(
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
     omni::fn::default_value<required_selector>{});
   const auto absent = read(omni::type_t<schedule>{}, std::string{});
   EXPECT_FALSE(absent);
@@ -397,8 +422,8 @@ TEST(protobuf_validation,
 
 #if defined(OMNI_PROTOBUF_ORACLE)
 TEST(protobuf_interoperability, google_reads_configured_output) {
-  const auto write = omni::protobuf::serialize.tdm_strategy_for(
-    omni::fn::default_value<wire_models::custom_strategy_for>{});
+  const auto write = omni::protobuf::serialize.tdm_select_policy(
+    omni::fn::default_value<wire_models::custom_select_policy>{});
   const auto bytes = write(wire_models::custom_sample());
   EXPECT_TRUE(bytes);
   if (!bytes)
@@ -425,8 +450,8 @@ TEST(protobuf_interoperability, google_reads_configured_output) {
 }
 
 TEST(protobuf_interoperability, omnirefl_reads_configured_google_output) {
-  const auto read = omni::protobuf::deserialize.tdm_strategy_for(
-    omni::fn::default_value<wire_models::custom_strategy_for>{});
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
+    omni::fn::default_value<wire_models::custom_select_policy>{});
   const auto result =
     read(omni::type_t<wire_models::custom_packet>{}, google_encode_custom());
   EXPECT_TRUE(result);
@@ -457,7 +482,7 @@ struct fixed_record {
   int value = 0;
 };
 
-TEST(protobuf_strategy, retains_nonassignable_defaults_and_excludes_statics) {
+TEST(protobuf_policy, retains_nonassignable_defaults_and_excludes_statics) {
   EXPECT_EQ((std::string{"\x08\x03\x10\x00", 4}),
     omni::protobuf::serialize(fixed_record{}));
   const auto result = omni::protobuf::deserialize(omni::type_t<fixed_record>{},
