@@ -5,6 +5,7 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <tuple>
 
 namespace {
 
@@ -114,6 +115,32 @@ TEST(associative_keys, enum_names_with_record_values) {
   EXPECT_EQ("{}", omni::ryml::as_json(std::map<region, endpoint>{}));
 }
 
+TEST(associative_keys, enum_keys_use_the_selected_readers_aliases) {
+  const auto mapping = omni::ryml::reflected_scope::map_node_to_enum
+    .tdm_policy([](omni::mapping::enum_policy_t<> policy) {
+      return policy.tdm_aliases_by_name([](const std::tuple<> &) {
+        return omni::mapping::aliases_dict(std::make_tuple("west", "western"));
+      });
+    });
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    omni::fn::constant(serialization_test::select_mapping<region,
+      decltype(mapping)>{mapping}));
+  const auto value = deserialize(omni::type_t<region>{}, R"("western")");
+  const auto keys = deserialize(omni::type_t<std::map<region, int>>{},
+    R"({"western":7})");
+
+  EXPECT_TRUE(value.value) << value.diagnostics;
+  if (value.value)
+    EXPECT_EQ(region::west, *value.value);
+
+  EXPECT_TRUE(keys.value) << keys.diagnostics;
+  if (keys.value) {
+    EXPECT_EQ((std::map<region, int>{{region::west, 7}}), *keys.value);
+    EXPECT_TRUE(serialization_test::matches_json(
+      R"({"west":7})", omni::ryml::as_json(*keys.value)));
+  }
+}
+
 struct invalid_integer_key {
   std::string name;
   std::string key;
@@ -194,7 +221,5 @@ TEST(associative_keys, decoded_key_collisions_follow_duplicate_policy) {
 //   deserialize(type<std::map<user_id, int>>, R"({"42":7})");
 // TODO: [medium] Define YAML-specific key semantics beyond scalar text:
 //   deserialize(type<std::map<std::vector<int>, int>>, "? [1, 2]\n: 7");
-// TODO: [medium] Expose enum-key aliases through an agreed customization:
-//   deserialize(type<std::map<region, int>>, R"({"western":7})");
 
 } // namespace

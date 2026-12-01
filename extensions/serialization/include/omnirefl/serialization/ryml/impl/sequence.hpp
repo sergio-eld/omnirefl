@@ -56,14 +56,36 @@ auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
     });
 }
 
-OMNI_CONSTRAINED_TEMPLATE((typename T),
+// Only enum conversion needs selection state. Keep other parser bodies
+// independent of path/depth specializations.
+template <typename T, typename State>
+auto parse_object_key(const State &, ::ryml::ConstNodeRef node,
+  omni::type_t<T> type) -> decltype(parse_object_key(node, type)) {
+  return parse_object_key(node, type);
+}
+
+template <typename Policy, typename Check>
+const Policy &object_key_enum_policy(
+  const map_node_to_enum_t<Policy, Check> &mapping) {
+  return mapping.policy;
+}
+
+// Opaque custom readers do not expose their enum policy; preserve declared
+// names until shared policy lookup can provide it independently of a reader.
+template <typename Mapping>
+const mapping::enum_policy_t<> &object_key_enum_policy(const Mapping &) {
+  return mapping::enum_policy;
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
   (std::is_enum<T>::value && !traits::is_string_like<T>::value))
-auto parse_object_key(::ryml::ConstNodeRef node, omni::type_t<T>)
+auto parse_object_key(const State &state, ::ryml::ConstNodeRef node,
+  omni::type_t<T> type)
   -> compat::expected<T, issue> {
-  for (const auto &enumerator : omni::meta_for<T>::enumerators())
-    if (compat::string_view{node.key().str, node.key().len}
-      == compat::string_view{enumerator.second})
-      return enumerator.first;
+  const auto mapping = compat::invoke(state.select_mapping, state.path(), type);
+  if (const auto value = core::reflected_scope::detail::parse_enum_name<T>(
+      {node.key().str, node.key().len}, object_key_enum_policy(mapping)))
+    return *value;
 
   return compat::unexpected<issue>{core::make_issue(
     json::issue_code::invalid_scalar, json::value_kind::string, node)};
@@ -268,7 +290,7 @@ struct read_range_case<true> {
       if (result->stopped())
         break;
 
-      auto key = reflected_scope::detail::parse_object_key(child,
+      auto key = reflected_scope::detail::parse_object_key(result->state, child,
         omni::type_t<traits::key_type_t<T>>{});
       if (!key) {
         key.error().is_key = true;

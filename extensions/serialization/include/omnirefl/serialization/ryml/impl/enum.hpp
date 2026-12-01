@@ -14,14 +14,11 @@ namespace omni {
 namespace ryml {
 namespace core {
 namespace reflected_scope {
+namespace detail {
 
-OMNI_CONSTRAINED_TEMPLATE_REDECL((typename T, typename Policy),
-  (omni::is_reflected_enum<T>::value
-    && mapping::is_enum_policy<Policy>::value))
-auto parse_as_enum(::ryml::ConstNodeRef node, const Policy &policy)
-  -> compat::expected<T, issue> {
-  assert(core::expect_string_node(node));
-
+template <typename T, typename Policy>
+auto parse_enum_name(compat::string_view value, const Policy &policy)
+  -> compat::optional<T> {
   constexpr auto enumerators = omni::meta_for<T>::enumerators();
 #if !defined(NDEBUG)
   std::array<compat::string_view, enumerators.size()> names{};
@@ -38,7 +35,6 @@ auto parse_as_enum(::ryml::ConstNodeRef node, const Policy &policy)
     return compat::nullopt;
   };
 
-  const compat::string_view value{node.val().str, node.val().len};
   if (const auto found = find_name(value))
     return *found;
 
@@ -46,6 +42,21 @@ auto parse_as_enum(::ryml::ConstNodeRef node, const Policy &policy)
       policy.aliases_by_name, value))
     if (const auto found = find_name(*canonical))
       return *found;
+
+  return compat::nullopt;
+}
+
+} // namespace detail
+
+OMNI_CONSTRAINED_TEMPLATE_REDECL((typename T, typename Policy),
+  (omni::is_reflected_enum<T>::value
+    && mapping::is_enum_policy<Policy>::value))
+auto parse_as_enum(::ryml::ConstNodeRef node, const Policy &policy)
+  -> compat::expected<T, issue> {
+  assert(core::expect_string_node(node));
+  if (const auto value = detail::parse_enum_name<T>(
+      {node.val().str, node.val().len}, policy))
+    return *value;
 
   return compat::unexpected<issue>{core::make_issue(
     json::issue_code::invalid_scalar, json::value_kind::string, node)};
