@@ -789,3 +789,37 @@ TEST(mapping_policy, node_check_updates_preserve_the_record_policy) {
       mismatch.diagnostics.issues.front().expected);
   }
 }
+
+namespace policy_contract_examples {
+
+struct invalid_validator {
+  bool operator()(int) const { return true; }
+};
+
+struct invalid_filter {
+  template <typename Field>
+  bool operator()(Field) const { return true; }
+};
+
+} // namespace policy_contract_examples
+
+TEST(mapping_policy, checks_callbacks_against_the_record) {
+  const auto invalid_validator = omni::mapping::record_policy
+    .tdm_validate_fields([](const std::tuple<> &) {
+      return std::make_tuple(std::make_tuple("begin",
+        policy_contract_examples::invalid_validator{}));
+    });
+  const auto invalid_filter = omni::mapping::record_policy.tdm_filter_fields(
+    omni::fn::default_value<policy_contract_examples::invalid_filter>{});
+
+  EXPECT_TRUE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, policy_examples::interval_policy));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, invalid_validator));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, invalid_filter));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{},
+    omni::mapping::record_policy.tdm_finalize(
+      omni::fn::default_value<policy_examples::nonnegative>{})));
+}

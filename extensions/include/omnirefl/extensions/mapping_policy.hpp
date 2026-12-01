@@ -375,7 +375,9 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
   (compat::is_invocable<const Aliases &, compat::string_view>::value))
 constexpr bool valid_aliases(const Names &, const Aliases &) { return true; }
 
-/** Field-name and alias validation for a record policy. */
+/** Check dictionary names and aliases against known field names.
+ * For callback checks against a record type, include
+ * `omnirefl/extensions/reflected_mapping_policy.hpp` and pass `type<T>`. */
 template <typename Names, typename Policy>
 OMNI_CPP14_CONSTEXPR bool valid_record_policy(const Names &names,
   const Policy &policy) {

@@ -4,7 +4,7 @@
  * Signature notation: docs/CONVENTIONS.md#functional-composition-notation. */
 
 #include <omnirefl/extensions/compat.hpp>
-#include <omnirefl/extensions/mapping_policy.hpp>
+#include <omnirefl/extensions/reflected_mapping_policy.hpp>
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/reflected_scope.hpp>
 #include <omnirefl/serialization/ryml/core.hpp>

@@ -1663,6 +1663,9 @@ constexpr auto public_fields = omni::mapping::record_policy
     };
   });
 
+static_assert(omni::mapping::valid_record_policy(
+  omni::type<account>, public_fields), "Invalid account policy");
+
 } // namespace record_policy_example
 
 template <>
@@ -1679,6 +1682,8 @@ const auto omni::ryml::cp::from_type<record_policy_example::account> =
 
 /** `record_policy_t` configures field selection, aliases, validation,
  * and output null retention.
+ * `valid_record_policy(type<T>, policy)` checks names and callback contracts
+ * before attaching the policy to a mapper; use it in `static_assert`.
  * `.tdm_policy` attaches it to a record mapping. Both `cp::` registrations
  * share one policy: `secret` is neither emitted nor required on input.
  * The default `.filter_fields` is `fn::is_non_static && fn::is_non_functional`.
