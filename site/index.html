@@ -191,16 +191,35 @@
         width: calc(100% + 2rem);
         margin: -2rem -1rem 1.5rem;
         padding: 0.75rem 1rem;
-        overflow-x: auto;
         border-bottom: 1px solid var(--border);
         font-size: 0.875rem;
         white-space: nowrap;
         background: var(--background);
+      }
+
+      .section-links {
+        position: relative;
+        display: flex;
+        flex: 1;
+        gap: 1rem;
+        min-width: 0;
+        padding: 0.2rem;
+        margin: -0.2rem;
+        overflow-x: auto;
         scrollbar-width: none;
       }
 
-      .site-nav::-webkit-scrollbar {
+      .section-links::-webkit-scrollbar {
         display: none;
+      }
+
+      .project-links {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 1rem;
+        padding-left: 1rem;
+        border-left: 1px solid var(--border);
       }
 
       .site-nav a {
@@ -218,15 +237,25 @@
         font-weight: 600;
       }
 
-      .site-nav .source {
-        margin-left: auto;
+      .site-nav .project-links a {
         color: var(--link);
       }
 
-      .site-nav .sponsor {
+      .sponsor {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+      }
+
+      .sponsor svg {
         flex: none;
-        border: 0;
-        border-radius: 6px;
+        color: #bf3989;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .sponsor svg {
+          color: #db61a2;
+        }
       }
 
       @media (min-width: 90rem) {
@@ -260,8 +289,20 @@
           background: transparent;
         }
 
-        .site-nav .source {
-          margin: 1rem 0 0;
+        .section-links {
+          flex: none;
+          flex-direction: column;
+          gap: 0.5rem;
+          overflow: visible;
+        }
+
+        .project-links {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 0.5rem;
+          margin-top: 1rem;
+          padding-left: 0;
+          border-left: 0;
         }
       }
 
@@ -319,26 +360,35 @@
   </head>
   <body>
     <main>
-      <nav class="site-nav" aria-label="Page sections">
-        <a href="#introduction">Omnirefl</a>
-        <a href="#experience">Seamless Experience</a>
-        <a href="#sneak-peek">Sneak Peek</a>
-        <a href="#status">Status</a>
-        <a href="#functional-utilities">Functional Utilities</a>
-        <a href="#install">Install</a>
-        <a href="#examples-tests-and-benchmarks">Examples &amp; Tests</a>
-        <a href="#extensions">Extensions</a>
-        <a href="#performance">Is It Slow?</a>
-        <a href="#scope">Supported Scope</a>
-        <a href="#how-it-works">How It Works</a>
-        <a href="#limitations">Limitations</a>
-        <a class="source" href="https://github.com/sergio-eld/omnirefl">GitHub ↗</a>
-        <iframe
-          class="sponsor"
-          src="https://github.com/sponsors/sergio-eld/button"
-          title="Sponsor sergio-eld"
-          height="32"
-          width="114"></iframe>
+      <nav class="site-nav" aria-label="Page navigation">
+        <div class="section-links">
+          <a href="#introduction">Omnirefl</a>
+          <a href="#experience">Seamless Experience</a>
+          <a href="#sneak-peek">Sneak Peek</a>
+          <a href="#status">Status</a>
+          <a href="#functional-utilities">Functional Utilities</a>
+          <a href="#install">Install</a>
+          <a href="#examples-tests-and-benchmarks">Examples &amp; Tests</a>
+          <a href="#extensions">Extensions</a>
+          <a href="#performance">Is It Slow?</a>
+          <a href="#scope">Supported Scope</a>
+          <a href="#how-it-works">How It Works</a>
+          <a href="#limitations">Limitations</a>
+        </div>
+        <div class="project-links">
+          <a href="https://github.com/sergio-eld/omnirefl">GitHub ↗</a>
+          <a class="sponsor" href="https://github.com/sponsors/sergio-eld"
+            aria-label="Sponsor sergio-eld on GitHub">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24"
+              fill="none" stroke="currentColor" stroke-width="1.7"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1
+                a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1
+                a5.5 5.5 0 0 0-.1-7.8Z" />
+            </svg>
+            Sponsor
+          </a>
+        </div>
       </nav>
       <!-- omnirefl:readme -->
       <footer>
@@ -349,7 +399,8 @@
     </main>
     <script type="module">
       const navigation = document.querySelector('.site-nav')
-      const links = [...navigation.querySelectorAll('a[href^="#"]')]
+      const sectionLinks = navigation.querySelector('.section-links')
+      const links = [...sectionLinks.querySelectorAll('a[href^="#"]')]
       const sections = links.map(link => document.querySelector(link.hash))
       const desktop = window.matchMedia('(min-width: 90rem)')
       const scrollKeys = new Set([
@@ -393,11 +444,11 @@
             link.removeAttribute('aria-current')
         })
 
-        if (!desktop.matches && navigation.clientWidth < navigation.scrollWidth)
-          navigation.scrollTo({
+        if (!desktop.matches && sectionLinks.clientWidth < sectionLinks.scrollWidth)
+          sectionLinks.scrollTo({
             behavior: 'instant',
             left: currentLink.offsetLeft
-              - (navigation.clientWidth - currentLink.offsetWidth) / 2,
+              - (sectionLinks.clientWidth - currentLink.offsetWidth) / 2,
           })
       }
 
