@@ -23,6 +23,11 @@ int interval::revision = 4;
 
 struct schedule { std::vector<interval> intervals; };
 
+struct connection {
+  int port = 8080;
+  int retries = 3;
+};
+
 struct nonnegative {
   auto operator()(int value) const
     -> omni::compat::expected<int, omni::ryml::issue> {
@@ -787,6 +792,32 @@ TEST(mapping_policy, node_check_updates_preserve_the_record_policy) {
   if (!mismatch.diagnostics.issues.empty()) {
     EXPECT_EQ(omni::json::value_kind::mapping,
       mismatch.diagnostics.issues.front().expected);
+  }
+}
+
+TEST(mapping_policy, missing_fields_use_member_initializer_policy) {
+  const auto policy = omni::mapping::record_policy
+    .tdm_defaults_by_name([](const std::tuple<> &) {
+      return std::make_tuple(std::make_pair("retries",
+        omni::reflected_scope::fn::from_member_initializer));
+    });
+  const auto mapping = omni::ryml::reflected_scope::map_object_node
+    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
+      return policy;
+    });
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
+      return serialization_test::select_mapping<policy_examples::connection,
+        decltype(mapping)>{mapping};
+    });
+  const auto result = deserialize(
+    omni::type_t<policy_examples::connection>{}, R"({"port":9000})");
+
+  EXPECT_TRUE(result.value);
+  EXPECT_TRUE(result.diagnostics.empty());
+  if (result.value) {
+    EXPECT_EQ(9000, result.value->port);
+    EXPECT_EQ(3, result.value->retries);
   }
 }
 

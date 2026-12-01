@@ -1665,6 +1665,7 @@ constexpr auto public_fields = omni::mapping::record_policy
     };
   });
 
+// Optional QoL: check before mapper instantiation to narrow compiler errors.
 static_assert(omni::mapping::valid_record_policy(
   omni::type<account>, public_fields), "Invalid account policy");
 
@@ -1683,9 +1684,10 @@ const auto omni::ryml::cp::from_type<record_policy_example::account> =
   });
 
 /** `record_policy_t` configures field selection, aliases, validation,
- * and output null retention.
- * `valid_record_policy(type<T>, policy)` checks names and callback contracts
- * before attaching the policy to a mapper; use it in `static_assert`.
+ * defaults, and output null retention.
+ * (QoL) `valid_record_policy(type<T>, policy)` checks names and callback
+ * contracts before mapper instantiation, narrowing compiler errors.
+ * Use it optionally in `static_assert` for a constant-evaluable policy.
  * `.tdm_policy` attaches it to a record mapping. Both `cp::` registrations
  * share one policy: `secret` is neither emitted nor required on input.
  * The default `.filter_fields` is `fn::is_non_static && fn::is_non_functional`.
@@ -1761,26 +1763,35 @@ TEST(advanced, missing_field_defaults) {
     EXPECT_EQ(7U, result.value->retries);
 }
 
-/** `reflected_scope::fn::from_member_initializer` copies an accessible
- * member initializer.
- * Here a plain string map supplies port; the omitted retries field becomes 3.
- * The producer receives field metadata and never substitutes T{}. */
+/** Register `reflected_scope::fn::from_member_initializer` in
+ * `.defaults_by_name` to use a field's declared initializer when input is
+ * missing. Here port is supplied; retries uses its declared 3, not `int{}`. */
 TEST(advanced, member_initializer_defaults) {
-  const std::map<std::string, std::string> input{{"port", "9000"}};
-  missing_defaults::connection result{.port = -1, .retries = -1};
+  constexpr auto policy = omni::mapping::record_policy
+    .tdm_defaults_by_name([](auto) {
+      return std::make_tuple(std::pair{"retries",
+        omni::reflected_scope::fn::from_member_initializer});
+    });
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [policy](auto) {
+      return [policy]<typename T>(omni::ryml::schema_path auto path,
+        omni::type_t<T> type) {
+        if constexpr (std::is_same_v<T, missing_defaults::connection>)
+          return omni::ryml::reflected_scope::map_object_node.tdm_policy(
+            [policy](auto) { return policy; });
+        else
+          return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
+      };
+    });
+  const omni::ryml::with_diagnostics_t result = deserialize(
+    omni::type<missing_defaults::connection>, R"({"port":9000})");
 
-  omni::reflected_call([&input](omni::record_binding auto record) -> void {
-    record.accessible_data_members() | omni::fn::each(
-      [&input](omni::data_member_binding auto field) {
-        const auto source = input.find(field.name());
-        field.set_value(source != input.end()
-          ? std::stoi(source->second)
-          : omni::reflected_scope::fn::from_member_initializer(field.as_meta()));
-      });
-  }, result);
-
-  EXPECT_EQ(9000, result.port);
-  EXPECT_EQ(3, result.retries);
+  EXPECT_TRUE(result.value);
+  EXPECT_TRUE(result.diagnostics.empty());
+  if (result.value) {
+    EXPECT_EQ(9000, result.value->port);
+    EXPECT_EQ(3, result.value->retries);
+  }
 }
 
 namespace policy_aliases {
