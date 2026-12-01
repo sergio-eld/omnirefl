@@ -97,8 +97,9 @@ struct record_policy_t:
   using tdm_provider::tdm_keep_nulls;
 
   /** Values produced for missing input fields, before field validation.
-   * Supplied nulls and invalid values do not use these defaults. */
-  // defaults_by_name :: {field_name: (field_meta -> field_value)}
+   * Supplied nulls and invalid values do not use these defaults.
+   * Metadata-aware invocation takes precedence when both forms are supported. */
+  // defaults_by_name :: {field_name: (() -> T) | (field_meta -> T)}
   DefaultsByName defaults_by_name OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_defaults_by_name;
 

@@ -1724,8 +1724,8 @@ struct settings {
 } // namespace missing_defaults
 
 /** `.policy.defaults_by_name` supplies values for missing input fields.
- * Each producer receives the field metadata and returns its value. Supplied
- * nulls and invalid input still fail normally; defaults undergo field
+ * Producers can be nullary (`[] { return 7U; }`) or take field metadata.
+ * Supplied nulls and invalid input still fail normally; defaults undergo field
  * validation. An empty table preserves the normal missing-field rules. */
 TEST(advanced, missing_field_defaults) {
   constexpr auto policy = omni::mapping::record_policy

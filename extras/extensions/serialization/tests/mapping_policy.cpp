@@ -923,3 +923,30 @@ TEST(mapping_policy, checks_missing_field_default_producers) {
         return std::make_tuple("begin", policy_defaults::produce_integer{3});
       })));
 }
+
+TEST(mapping_policy, supplies_a_missing_field_from_a_nullary_lambda) {
+  const int fallback = 3;
+  const auto policy = policy_examples::interval_policy
+    .tdm_defaults_by_name([fallback](const std::tuple<> &) {
+      return std::make_tuple(std::make_pair(
+        "begin", [fallback] { return fallback; }));
+    });
+  const auto mapping = omni::ryml::reflected_scope::map_object_node
+    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
+      return policy;
+    });
+  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+    [&mapping](const omni::ryml::reflected_scope::mapping_to_type_t &) {
+      return serialization_test::select_mapping<policy_examples::interval,
+        decltype(mapping)>{mapping};
+    });
+  const auto result = deserialize(omni::type_t<policy_examples::interval>{},
+    R"({"finish":5,"label":"ok"})");
+
+  EXPECT_TRUE(omni::mapping::valid_record_policy(
+    omni::type_t<policy_examples::interval>{}, policy));
+  EXPECT_TRUE(result.value);
+  EXPECT_TRUE(result.diagnostics.empty());
+  if (result.value)
+    EXPECT_EQ(fallback, result.value->begin);
+}

@@ -108,14 +108,30 @@ OMNI_CPP14_CONSTEXPR bool valid_field_callbacks(const Groups &groups,
   return true;
 }
 
+// Preserve metadata-aware producers when both callable forms are available.
+template <typename Producer, typename Field>
+auto invoke_default_producer(const Producer &producer, Field field)
+  -> decltype(compat::invoke(producer, field)) {
+  return compat::invoke(producer, field);
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename Producer, typename Field),
+  (!compat::is_invocable<const Producer &, Field>::value))
+auto invoke_default_producer(const Producer &producer, Field)
+  -> decltype(compat::invoke(producer)) {
+  return compat::invoke(producer);
+}
+
 template <typename Field, typename Producer, typename = void>
 struct policy_default_for: std::false_type {};
 
 template <typename Field, typename Producer>
 struct policy_default_for<Field, Producer, compat::void_t<
-    compat::invoke_result_t<const Producer &, Field>>>:
+    decltype(invoke_default_producer(std::declval<const Producer &>(),
+      Field{}))>>:
     std::is_constructible<typename Field::type,
-      compat::invoke_result_t<const Producer &, Field>> {};
+      decltype(invoke_default_producer(std::declval<const Producer &>(),
+        Field{}))> {};
 
 // Name selection precedes callback instantiation for type-carried keys.
 // A null destination queries availability without producing a value.
@@ -128,7 +144,8 @@ struct record_field_default {
   void store(const Group &group, std::true_type) {
     this->found = true;
     if (this->into)
-      this->into->emplace(compat::invoke(std::get<1>(group), Field{}));
+      this->into->emplace(invoke_default_producer(
+        std::get<1>(group), Field{}));
   }
 
   template <typename Group>
