@@ -240,6 +240,8 @@ struct issue {
   ::ryml::id_type node_id = ::ryml::NONE;
 
   // Conversion failed in the object's key rather than its mapped value.
+  // REFACTORME: [high] Reassess diagnostic source tracking: node_id identifies
+  // the whole entry, so rendering needs this extra key/value discriminator.
   bool is_key = false;
 
   // TODO: Revisit path storage if C++11 constant evaluation becomes necessary.
