@@ -1739,22 +1739,23 @@ struct connection {
 TEST(advanced, missing_field_defaults) {
   static constexpr auto configure_policy =
     [](omni::mapping::record_policy_like auto policy) {
-      return policy.tdm_defaults_by_name(omni::fn::constant(
-        omni::mapping::defaults_dict(
-          std::pair{"retries", omni::fn::constant(7U)})));
+      return policy.tdm_defaults_by_name([](auto /*prev*/) {
+        return omni::mapping::defaults_dict(
+          std::pair{"retries", [] { return 7U; }});
+      });
     };
 
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    // Without `fn::constant`: [selector](auto) { return selector; },
-    // where `selector` is the (path, type) lambda below.
-    omni::fn::constant(
-      []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
+    [](auto /*prev*/) {
+      return []<typename T>(omni::ryml::schema_path auto path,
+        omni::type_t<T> type) {
         if constexpr (std::is_same_v<T, missing_defaults::settings>)
           return omni::ryml::reflected_scope::map_object_node.tdm_policy(
             configure_policy);
         else
           return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-      }));
+      };
+    });
   const omni::ryml::with_diagnostics_t result = deserialize(
     omni::type<missing_defaults::settings>, "{}");
 
@@ -1769,22 +1770,23 @@ TEST(advanced, missing_field_defaults) {
 TEST(advanced, member_initializer_defaults) {
   static constexpr auto configure_policy =
     [](omni::mapping::record_policy_like auto policy) {
-      return policy.tdm_defaults_by_name(omni::fn::constant(
-        omni::mapping::defaults_dict(std::pair{"retries",
-          omni::reflected_scope::fn::from_member_initializer})));
+      return policy.tdm_defaults_by_name([](auto /*prev*/) {
+        return omni::mapping::defaults_dict(std::pair{"retries",
+          omni::reflected_scope::fn::from_member_initializer});
+      });
     };
 
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    // Without `fn::constant`: [selector](auto) { return selector; },
-    // where `selector` is the (path, type) lambda below.
-    omni::fn::constant(
-      []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
+    [](auto /*prev*/) {
+      return []<typename T>(omni::ryml::schema_path auto path,
+        omni::type_t<T> type) {
         if constexpr (std::is_same_v<T, missing_defaults::connection>)
           return omni::ryml::reflected_scope::map_object_node.tdm_policy(
             configure_policy);
         else
           return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-      }));
+      };
+    });
   const omni::ryml::with_diagnostics_t result = deserialize(
     omni::type<missing_defaults::connection>, R"({"port":9000})");
 
