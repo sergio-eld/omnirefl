@@ -523,12 +523,12 @@ struct type_access_path {
     std::string name;
   };
 
-  struct indexed_type {
+  struct template_arg {
     std::size_t index;
     std::string accessor;
   };
 
-  std::vector<std::variant<field, member_type, indexed_type>> steps;
+  std::vector<std::variant<field, member_type, template_arg>> steps;
 };
 
 struct namespace_component {
@@ -6127,13 +6127,14 @@ collected_dependencies recursively_collect_dependency_types(
       // Do not ask Clang to instantiate a specialization around an incomplete
       // argument. Some standard-library templates fail inside Sema before it
       // can return an invalid declaration.
-      if (has_incomplete_argument && !is_compound_dependency) {
+      if (has_incomplete_argument) {
         log_skipped_dependency(log,
           ast,
           *cur_decl,
           "template specialization has an incomplete type argument");
 
-        continue;
+        if (!is_compound_dependency)
+          continue;
       }
 
       // A dependent wrapper may not have been instantiated by the program,
@@ -6227,38 +6228,36 @@ collected_dependencies recursively_collect_dependency_types(
     if (!visited.emplace(dependency_parent, cur_decl).second)
       continue;
 
-    if (cur_definition) {
-      for (std::string_view name : meta::k_supported_member_aliases) {
-        clang::LookupResult lookup(sema,
-          &ast.Idents.get(llvm::StringRef{name}),
-          point_of_instantiation,
-          clang::Sema::LookupMemberName);
-        // Follow C++ lookup, including inherited aliases and hiding.
-        lookup.suppressDiagnostics();
-        if (!sema.LookupQualifiedName(lookup, cur_decl)
-          || !lookup.isSingleResult()
-          || clang::AS_public != lookup.begin().getAccess())
-          continue;
+    for (std::string_view name : meta::k_supported_member_aliases) {
+      clang::LookupResult lookup(sema,
+        &ast.Idents.get(llvm::StringRef{name}),
+        point_of_instantiation,
+        clang::Sema::LookupMemberName);
+      // Optional protocols follow C++ lookup, including inheritance and hiding.
+      lookup.suppressDiagnostics();
+      if (!cur_definition || !sema.LookupQualifiedName(lookup, cur_decl)
+        || !lookup.isSingleResult()
+        || clang::AS_public != lookup.begin().getAccess())
+        continue;
 
-        const auto *alias = llvm::dyn_cast<clang::TypedefNameDecl>(
-          lookup.getFoundDecl()->getUnderlyingDecl());
-        if (!alias)
-          continue;
+      const auto *alias = llvm::dyn_cast<clang::TypedefNameDecl>(
+        lookup.getFoundDecl()->getUnderlyingDecl());
+      if (!alias)
+        continue;
 
-        std::optional public_access_path = pending.public_access_path;
+      std::optional public_access_path = pending.public_access_path;
 
-        if (public_access_path) {
-          public_access_path->steps.emplace_back(
-            meta::type_access_path::member_type{
-              .name = alias->getNameAsString(),
-            });
-        }
-
-        enqueue(dependency_parent,
-          ast.getCanonicalType(alias->getUnderlyingType().getUnqualifiedType())
-            .getTypePtr(),
-          std::move(public_access_path));
+      if (public_access_path) {
+        public_access_path->steps.emplace_back(
+          meta::type_access_path::member_type{
+            .name = alias->getNameAsString(),
+          });
       }
+
+      enqueue(dependency_parent,
+        ast.getCanonicalType(alias->getUnderlyingType().getUnqualifiedType())
+          .getTypePtr(),
+        std::move(public_access_path));
     }
 
     // Element traits describe logical positions, which need not match the
@@ -6271,7 +6270,7 @@ collected_dependencies recursively_collect_dependency_types(
           std::optional public_access_path = pending.public_access_path;
           if (public_access_path) {
             public_access_path->steps.emplace_back(
-              meta::type_access_path::indexed_type{
+              meta::type_access_path::template_arg{
                 .index = static_cast<std::size_t>(index),
                 .accessor = std::string(trait),
               });
@@ -7014,6 +7013,9 @@ std::string reflectable_head(const meta::nm_qual_type &t,
     documentation_method(annotation));
 }
 
+// FIXME: [high] Preserve the discovery root of saved paths. Callers anchor
+// them at the nested type's declaration owner, which can lose private metadata
+// when public aliases or traits expose a type from another record.
 std::string format_accessed_type(std::string root,
   const meta::type_access_path &path) {
   return std::ranges::fold_left(path.steps,
@@ -7032,7 +7034,7 @@ std::string format_accessed_type(std::string root,
               : std::format("typename {}::{}", type, access.name);
           } else {
             static_assert(
-              std::same_as<meta::type_access_path::indexed_type, Step>);
+              std::same_as<meta::type_access_path::template_arg, Step>);
             return std::format("typename {}<{}, {}>::type",
               access.accessor,
               access.index,
@@ -7791,7 +7793,7 @@ auto render::generate_reflection(reflection_context ctx, std::ofstream file)
       return std::ranges::any_of(nested.type.public_access_path.steps,
         [](const auto &step) {
           const auto *element =
-            std::get_if<meta::type_access_path::indexed_type>(&step);
+            std::get_if<meta::type_access_path::template_arg>(&step);
           return element
             && element->accessor == "::std::variant_alternative";
         });
