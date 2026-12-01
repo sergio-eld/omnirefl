@@ -150,7 +150,7 @@ INSTANTIATE_TEST_SUITE_P(associative_keys, invalid_integer_keys,
 
 TEST(associative_keys, rejects_unknown_enum_names) {
   const auto result = serialization_test::deserialize(
-    omni::type_t<std::map<region, int>>{}, R"({"north":7})");
+    omni::type_t<std::map<region, int>>{}, R"({"donkey":7})");
 
   EXPECT_FALSE(result.value);
   EXPECT_EQ(1U, result.diagnostics.issues.size());
@@ -159,7 +159,7 @@ TEST(associative_keys, rejects_unknown_enum_names) {
       result.diagnostics.issues.front().reason);
 
   EXPECT_NE(std::string::npos,
-    result.diagnostics.message.find("/north: \"north\" "));
+    result.diagnostics.message.find("/donkey: \"donkey\" "));
 }
 
 // Different spellings can decode to the same key. Existing duplicate policy
