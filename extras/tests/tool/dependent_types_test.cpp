@@ -10,6 +10,53 @@
 #include <utility>
 #include <vector>
 
+#if 201703L <= OMNI_CPLUSPLUS && defined(__has_include)
+#  if __has_include(<variant>)
+#    include <variant>
+#  endif
+#endif
+
+namespace tuple_protocol {
+
+struct item { int value; };
+struct view {};
+struct root { using type = view; };
+
+template <typename T>
+struct scalar { T value; };
+
+struct inspect {
+  template <typename Binding>
+  std::pair<bool, bool> operator()(Binding) const {
+    using view_type = typename Binding::type::type;
+    using item_type = typename std::tuple_element<0, view_type>::type;
+
+    return {omni::is_reflected<item_type>::value,
+      omni::is_reflected<view_type>::value};
+  }
+};
+
+} // namespace tuple_protocol
+
+namespace std {
+
+template <>
+struct tuple_size<tuple_protocol::view>: integral_constant<size_t, 1> {};
+
+template <>
+struct tuple_element<0, tuple_protocol::view> {
+  using type = tuple_protocol::item;
+};
+
+// A scalar remains reflectable even when a library rejects tuple access to it.
+// This specialization is harmless until a synthetic discovery probe uses it.
+template <typename T>
+struct tuple_size<tuple_protocol::scalar<T>> {
+  static_assert(sizeof(T) == 0, "Scalar has no tuple protocol");
+};
+
+} // namespace std
+
 namespace dependency_types {
 
 // Keep this template otherwise unused. The test below verifies that a visible
@@ -72,6 +119,17 @@ struct private_alias_and_public_field {
   private_child exposed;
 };
 
+namespace compound_alias {
+
+struct payload { int value; };
+
+template <typename T>
+struct tuple { using value_type = payload; };
+
+struct root { using value_type = tuple<int>; };
+
+} // namespace compound_alias
+
 namespace inspect {
 
 static const struct first_field_type_is_reflected_t {
@@ -83,6 +141,15 @@ static const struct first_field_type_is_reflected_t {
     return omni::is_reflected<typename field::type>::value;
   }
 } first_field_type_is_reflected;
+
+static const struct compound_alias_is_reflected_t {
+  template <typename Binding>
+  bool operator()(Binding) const {
+    using value_type = typename Binding::type::value_type::value_type;
+
+    return omni::is_reflected<value_type>::value;
+  }
+} compound_alias_is_reflected;
 
 } // namespace inspect
 
@@ -385,6 +452,58 @@ TEST(alias_dependency, reflected_enum_alias_dependency) {
     omni::reflected_call(dt::as_alias::get_dependency_name, v);
   EXPECT_EQ("enum_alias_dep::scoped_status:int", r);
 }
+
+TEST(alias_dependency, compound_wrapper_alias) {
+  // The unused tuple specialization exposes a dependency through its alias.
+  EXPECT_TRUE(omni::reflected_call(
+    dependency_types::inspect::compound_alias_is_reflected,
+    dependency_types::compound_alias::root{}));
+}
+
+TEST(template_dependency, tuple_traits_expose_logical_elements) {
+  const auto result = omni::reflected_call(tuple_protocol::inspect{},
+    tuple_protocol::root{});
+
+  EXPECT_TRUE(result.first);
+  EXPECT_TRUE(result.second);
+}
+
+TEST(template_dependency, unavailable_tuple_traits_preserve_record_mapping) {
+  EXPECT_EQ((std::vector<std::string>{"value"}),
+    omni::reflected_call(dependency_types::inspect::field_names,
+      tuple_protocol::scalar<int>{42}));
+}
+
+#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
+namespace variant_protocol {
+
+struct root {
+private:
+  struct item { int value; };
+
+public:
+  std::variant<item, int> value;
+};
+
+struct inspect {
+  template <typename Binding>
+  bool operator()(Binding) const {
+    using variant_type = decltype(std::declval<typename Binding::type>().value);
+    using item_type = typename std::variant_alternative<0, variant_type>::type;
+
+    return omni::is_reflected<item_type>::value;
+  }
+};
+
+} // namespace variant_protocol
+
+// Private alternatives must be named through the standard trait in the header
+// that is force-included before the source's own <variant> include.
+TEST(template_dependency, variant_traits_expose_private_alternatives) {
+  EXPECT_TRUE(omni::reflected_call(variant_protocol::inspect{},
+    variant_protocol::root{}));
+}
+#endif
 
 TEST(template_dependency, tuple_level_1_value) {
   namespace dt = dependency_types;

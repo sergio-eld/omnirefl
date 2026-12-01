@@ -749,14 +749,18 @@ Additional reflected types are discovered through:
   - `type`
   - `value`
   - `value_type`
-- template-pack routes named `tuple` or `variant`
+- `std::tuple_size<T>` and `std::tuple_element<I, T>::type`
+- `std::variant_size<T>` and `std::variant_alternative<I, T>::type`, when available
+- existing template-pack routes named `tuple` or `variant`
 
 Types declared privately can still be discovered through a public field or a
 supported public alias such as `value_type`.
 
 Standard-library records and types explicitly skipped by the user do not receive
 metadata. Their supported member aliases and tuple/variant routes still expose
-dependencies.
+dependencies. Trait routes use the declared element types, independently of the
+wrapper's storage or template parameters. Their definitions must be visible;
+unsupported traits leave ordinary record discovery available.
 
 <!-- pages:dependency-protocols:end -->
 
