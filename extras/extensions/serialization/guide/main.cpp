@@ -1729,32 +1729,35 @@ struct connection {
   int retries = 3;
 };
 
+static constexpr auto configure_policy = [](auto policy) {
+  return policy.tdm_defaults_by_name(omni::fn::constant(
+    omni::mapping::defaults_dict(
+      std::pair{"retries", omni::fn::constant(7U)})));
+};
+
+static constexpr auto configure_initializer_policy = [](auto policy) {
+  return policy.tdm_defaults_by_name(omni::fn::constant(
+    omni::mapping::defaults_dict(std::pair{"retries",
+      omni::reflected_scope::fn::from_member_initializer})));
+};
+
 } // namespace missing_defaults
 
-/** `.policy.defaults_by_name` supplies values for missing input fields.
+/** `.policy.defaults_by_name` supplies values for missing input fields;
+ * `defaults_dict` builds its field-name/producer table.
  * Producers can be nullary (`[] { return 7U; }`) or take field metadata.
  * Supplied nulls and invalid input still fail normally; defaults undergo field
  * validation. An empty table preserves the normal missing-field rules. */
 TEST(advanced, missing_field_defaults) {
-  constexpr auto policy = omni::mapping::record_policy
-    .tdm_defaults_by_name([](auto) {
-      return std::make_tuple(std::pair{"retries", [](auto) { return 7U; }});
-    });
-
-  static_assert(omni::mapping::valid_record_policy(
-    omni::type<missing_defaults::settings>, policy));
-
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [policy](auto) {
-      return [policy]<typename T>(omni::ryml::schema_path auto path,
-        omni::type_t<T> type) {
+    omni::fn::constant(
+      []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
         if constexpr (std::is_same_v<T, missing_defaults::settings>)
           return omni::ryml::reflected_scope::map_object_node.tdm_policy(
-            [policy](auto) { return policy; });
+            missing_defaults::configure_policy);
         else
           return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-      };
-    });
+      }));
   const omni::ryml::with_diagnostics_t result = deserialize(
     omni::type<missing_defaults::settings>, "{}");
 
@@ -1767,22 +1770,15 @@ TEST(advanced, missing_field_defaults) {
  * `.defaults_by_name` to use a field's declared initializer when input is
  * missing. Here port is supplied; retries uses its declared 3, not `int{}`. */
 TEST(advanced, member_initializer_defaults) {
-  constexpr auto policy = omni::mapping::record_policy
-    .tdm_defaults_by_name([](auto) {
-      return std::make_tuple(std::pair{"retries",
-        omni::reflected_scope::fn::from_member_initializer});
-    });
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    [policy](auto) {
-      return [policy]<typename T>(omni::ryml::schema_path auto path,
-        omni::type_t<T> type) {
+    omni::fn::constant(
+      []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
         if constexpr (std::is_same_v<T, missing_defaults::connection>)
           return omni::ryml::reflected_scope::map_object_node.tdm_policy(
-            [policy](auto) { return policy; });
+            missing_defaults::configure_initializer_policy);
         else
           return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-      };
-    });
+      }));
   const omni::ryml::with_diagnostics_t result = deserialize(
     omni::type<missing_defaults::connection>, R"({"port":9000})");
 

@@ -234,6 +234,15 @@ constexpr auto validators_dict(Groups &&...groups)
   return {std::forward<Groups>(groups)...};
 }
 
+/** (QoL) Field-name/default-producer pairs.
+ * defaults_dict :: (pair, ...) -> {field_name: producer}
+ * Borrowed names must outlive uses of the policy. */
+template <typename... Pairs>
+constexpr auto defaults_dict(Pairs &&...pairs)
+  -> std::tuple<compat::decay_t<Pairs>...> {
+  return {std::forward<Pairs>(pairs)...};
+}
+
 /** Alias-to-canonical-name lookup.
  * Opaque string_view -> optional<string_view> resolvers are also accepted;
  * their configuration cannot be inspected by schema generation. */
