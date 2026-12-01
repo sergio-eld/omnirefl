@@ -540,8 +540,9 @@ to_range :: (state, node, T*) -> with_diagnostics<monostate>
  *
  * Elements are mapped through state.select_mapping.
  * @pre into is non-null; node is valid and has the destination's shape.
- * Object keys are string-like; range operations use \ref adapt::clear and
- * the insertion adapters. */
+ * Object keys accept string-like values, integers, Booleans, and
+ * reflected enum names. Range operations use \ref adapt::clear and insertion
+ * adapters. */
 struct to_range_t final: detail::with_depth_exceeded_operator {
   using detail::with_depth_exceeded_operator::operator();
 
@@ -550,9 +551,6 @@ struct to_range_t final: detail::with_depth_exceeded_operator {
       is_read_state<State>>::value))
   auto operator()(State context, ::ryml::ConstNodeRef node, T *into) const
     -> with_diagnostics_t<compat::monostate, diagnostics>;
-
-  // TODO: [high] Define the representation of non-string object keys before
-  // enabling their default mapping. JSON object names are always strings.
 };
 
 /** Maps array nodes into element ranges and object nodes into key/value ranges.

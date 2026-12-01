@@ -271,7 +271,10 @@ map_range :: (state, const T&) -> node
  * \ref serialize_config_t unless `.policy.keep_nulls` overrides it.
  * This policy covers immediate elements; nested records/ranges own theirs.
  * \ref traits::is_key_value selects object or array output.
- * @pre Non-scalar elements are exposed as lvalue references to value_type. */
+ * Object keys use string adapters, decimal integers, Boolean literals, or
+ * reflected enum names; output names are quoted strings.
+ * @pre Non-scalar elements are exposed as lvalue references to value_type.
+ * Enum keys have reflected names. */
 template <typename Policy = mapping::range_policy_t<>>
 struct map_range_t final:
     detail::tdm_for_map_range<Policy>,

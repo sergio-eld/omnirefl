@@ -437,7 +437,11 @@ TEST(basics, optional_sequence_elements) {
 }
 
 /** Key/value ranges map to objects. Unique keys follow duplicate policies;
- * non-unique ranges such as multimap retain every repeated name. */
+ * non-unique ranges such as multimap retain every repeated name.
+ * Keys may also be integers, Booleans, or reflected enums: JSON names remain
+ * strings, such as `{"42":7}` or `{"busy":7}`. YAML accepts unquoted integer
+ * and Boolean keys too. See `tests/associative_keys.cpp` for
+ * conversion errors, decoded-key collisions, and deferred custom-key support. */
 TEST(basics, key_value_ranges) {
   using namespace std::string_literals;
 
