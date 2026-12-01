@@ -577,8 +577,8 @@ to_range :: (state, node, T*) -> with_diagnostics<monostate>
  * Elements are mapped through state.select_mapping.
  * @pre into is non-null; node is valid and has the destination's shape.
  * Object keys accept string-like values, integers, Booleans, and
- * reflected enum names. Selected map_node_to_enum policies also supply key
- * aliases. Range operations use \ref adapt::clear and insertion adapters. */
+ * reflected enum names. Range operations use \ref adapt::clear and insertion
+ * adapters. */
 struct to_range_t final: detail::with_depth_exceeded_operator {
   using detail::with_depth_exceeded_operator::operator();
 
