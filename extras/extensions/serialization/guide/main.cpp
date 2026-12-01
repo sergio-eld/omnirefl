@@ -1745,8 +1745,8 @@ TEST(advanced, missing_field_defaults) {
     };
 
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    // `.tdm_select_mapping` calls an updater with the old selector.
-    // `fn::constant` returns this replacement selector.
+    // Without `fn::constant`: [selector](auto) { return selector; },
+    // where `selector` is the (path, type) lambda below.
     omni::fn::constant(
       []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
         if constexpr (std::is_same_v<T, missing_defaults::settings>)
@@ -1775,8 +1775,8 @@ TEST(advanced, member_initializer_defaults) {
     };
 
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    // `.tdm_select_mapping` calls an updater with the old selector.
-    // `fn::constant` returns this replacement selector.
+    // Without `fn::constant`: [selector](auto) { return selector; },
+    // where `selector` is the (path, type) lambda below.
     omni::fn::constant(
       []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
         if constexpr (std::is_same_v<T, missing_defaults::connection>)
