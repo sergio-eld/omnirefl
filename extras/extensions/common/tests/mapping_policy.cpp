@@ -24,7 +24,7 @@ struct read_integer_field {
     const auto source = this->input.find(field.name());
     field.set_value(source != this->input.end()
       ? std::stoi(source->second)
-      : omni::fn::from_member_initializer(field.as_meta()));
+      : omni::reflected_scope::fn::from_member_initializer(field.as_meta()));
   }
 };
 

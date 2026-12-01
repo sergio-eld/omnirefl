@@ -1761,7 +1761,8 @@ TEST(advanced, missing_field_defaults) {
     EXPECT_EQ(7U, result.value->retries);
 }
 
-/** `fn::from_member_initializer` copies an accessible member initializer.
+/** `reflected_scope::fn::from_member_initializer` copies an accessible
+ * member initializer.
  * Here a plain string map supplies port; the omitted retries field becomes 3.
  * The producer receives field metadata and never substitutes T{}. */
 TEST(advanced, member_initializer_defaults) {
@@ -1774,7 +1775,7 @@ TEST(advanced, member_initializer_defaults) {
         const auto source = input.find(field.name());
         field.set_value(source != input.end()
           ? std::stoi(source->second)
-          : omni::fn::from_member_initializer(field.as_meta()));
+          : omni::reflected_scope::fn::from_member_initializer(field.as_meta()));
       });
   }, result);
 

@@ -265,7 +265,10 @@ OMNI_CPP14_CONSTEXPR bool valid_record_policy(const Names &names,
     detail::valid_record_tables<Policy>{});
 }
 
+} // namespace mapping
+
 namespace reflected_scope {
+namespace fn {
 
 /** (QoL) Copy a field's accessible declared member initializer.
  * from_member_initializer :: field_meta -> field_value
@@ -281,14 +284,6 @@ struct from_member_initializer_t {
   }
 };
 
-} // namespace reflected_scope
-
-} // namespace mapping
-
-namespace fn {
-
-using mapping::reflected_scope::from_member_initializer_t;
-
 #if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
 inline constexpr from_member_initializer_t from_member_initializer{};
 #else
@@ -297,6 +292,7 @@ static constexpr const from_member_initializer_t &from_member_initializer =
 #endif
 
 } // namespace fn
+} // namespace reflected_scope
 } // namespace omni
 
 // Record-aware checks require generated metadata; plain policy configuration
