@@ -525,7 +525,12 @@ struct type_access_path {
 
   struct template_arg {
     std::size_t index;
+
+    // Ad hoc: template name in `accessor<index, Owner>::type` distinguishes
+    // raw arguments from trait elements within the existing indexed step.
     std::string accessor;
+
+    // REFACTORME: [medium] Use typed routes; select C++ names at emission.
   };
 
   std::vector<std::variant<field, member_type, template_arg>> steps;
