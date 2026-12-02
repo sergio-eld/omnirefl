@@ -139,7 +139,7 @@ OMNI_CPP14_CONSTEXPR bool valid_field_groups(const Names &names,
 }
 
 // Type-only probe: malformed entries remove this declaration by substitution.
-// Alias/validator groups are nonempty; default entries are key/value pairs.
+// Alias groups are nonempty; validator/default entries are key/value pairs.
 template <typename Groups, bool PairsOnly, std::size_t... Index>
 auto valid_policy_entries(compat::index_sequence<Index...>)
   -> compat::conjunction<compat::bool_constant<
@@ -164,7 +164,7 @@ using valid_record_tables = compat::conjunction<
     const decltype(std::declval<Policy>().aliases_by_name) &,
     compat::string_view>, valid_policy_table<
       decltype(std::declval<Policy>().aliases_by_name)>>,
-  valid_policy_table<decltype(std::declval<Policy>().validate_fields)>,
+  valid_policy_table<decltype(std::declval<Policy>().validate_fields), true>,
   valid_policy_table<decltype(std::declval<Policy>().defaults_by_name), true>>;
 
 template <typename Names, typename Aliases>

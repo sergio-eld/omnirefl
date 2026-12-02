@@ -1,0 +1,138 @@
+#pragma once
+
+#include <omnirefl/extensions/compat.hpp>
+
+#include <cstdint>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+
+namespace omni {
+namespace fn {
+namespace expect {
+namespace detail {
+
+enum class ordering { less, equal, greater, unordered };
+
+// C++11 comparison for heterogeneous bounds. Signed integers retain their
+// mathematical ordering; unordered floating-point values satisfy no bound.
+template <typename Left, typename Right>
+constexpr auto compare(const Left &left, const Right &right,
+  std::integral_constant<int, 0>)
+  -> decltype(left < right, left == right, ordering{}) {
+  return left < right ? ordering::less : left == right ? ordering::equal
+    : right < left ? ordering::greater : ordering::unordered;
+}
+
+template <typename Left, typename Right>
+constexpr ordering compare(const Left &left, const Right &right,
+  std::integral_constant<int, 1>) {
+  return left < 0 ? ordering::less
+    : compare(static_cast<std::uintmax_t>(left), right,
+        std::integral_constant<int, 0>{});
+}
+
+template <typename Left, typename Right>
+constexpr ordering compare(const Left &left, const Right &right,
+  std::integral_constant<int, -1>) {
+  return right < 0 ? ordering::greater
+    : compare(left, static_cast<std::uintmax_t>(right),
+        std::integral_constant<int, 0>{});
+}
+
+template <typename Left, typename Right>
+constexpr auto compare(const Left &left, const Right &right)
+  -> decltype(compare(left, right, std::integral_constant<int, 0>{})) {
+  return compare(left, right, std::integral_constant<int,
+    std::is_integral<Left>::value && std::is_integral<Right>::value
+      && (std::is_signed<Left>::value != std::is_signed<Right>::value)
+      ? (std::is_signed<Left>::value ? 1 : -1) : 0>{});
+}
+
+// Probe every child so policy validation rejects an incompatible later check
+// without instantiating the composition's execution body.
+template <typename T, typename Checks, typename = void>
+struct result_for {};
+
+template <typename T, typename First, typename... Rest>
+struct result_for<T, std::tuple<First, Rest...>, compat::void_t<
+    compat::invoke_result_t<const First &, T &&>,
+    compat::invoke_result_t<const Rest &, T &&>...>>:
+    std::enable_if<compat::conjunction<std::is_same<
+      compat::invoke_result_t<const First &, T &&>,
+      compat::invoke_result_t<const Rest &, T &&>>...>::value,
+      compat::invoke_result_t<const First &, T &&>> {};
+
+template <std::size_t Index, std::size_t Size>
+struct all_steps {
+  template <typename Checks, typename Result>
+  static Result call(const Checks &checks, Result result) {
+    return all_steps<Index + 1, Size>::call(checks,
+      std::move(result).and_then(std::get<Index>(checks)));
+  }
+};
+
+template <std::size_t Size>
+struct all_steps<Size, Size> {
+  template <typename Checks, typename Result>
+  static Result call(const Checks &, Result result) { return result; }
+};
+
+// Diagnostic-bearing results expose an optional `.value` instead of bool.
+template <typename Result>
+auto succeeded(const Result &result, int) -> decltype(bool(result)) {
+  return bool(result);
+}
+
+template <typename Result>
+auto succeeded(const Result &result, long) -> decltype(bool(result.value)) {
+  return bool(result.value);
+}
+
+template <std::size_t Index, std::size_t Size>
+struct any_steps {
+  template <typename Checks, typename T>
+  static auto call(const Checks &checks, T &&value)
+    -> decltype(compat::invoke(std::get<Index>(checks), T(value))) {
+    auto result = compat::invoke(std::get<Index>(checks), T(value));
+    return succeeded(result, 0) ? std::move(result)
+      : any_steps<Index + 1, Size>::call(checks, std::move(value));
+  }
+};
+
+template <std::size_t Size>
+struct any_steps<Size, Size> {
+  template <typename Checks, typename T>
+  static auto call(const Checks &checks, T &&value)
+    -> decltype(compat::invoke(std::get<Size>(checks), std::move(value))) {
+    return compat::invoke(std::get<Size>(checks), std::move(value));
+  }
+};
+
+template <typename Check, typename = void>
+struct is_check: std::false_type {};
+
+template <typename Check>
+struct is_check<Check, compat::void_t<typename Check::expectation_tag>>:
+    std::true_type {};
+
+// Flatten matching operators' children; preserve mixed grouping.
+template <template <typename...> class Composition, typename Check>
+constexpr std::tuple<Check> parts(Check check) {
+  return {std::move(check)};
+}
+
+template <template <typename...> class Composition, typename... Check>
+constexpr std::tuple<Check...> parts(Composition<Check...> composition) {
+  return std::move(composition.checks);
+}
+
+template <template <typename...> class Composition, typename... Check>
+constexpr Composition<Check...> compose(std::tuple<Check...> checks) {
+  return {std::move(checks)};
+}
+
+} // namespace detail
+} // namespace expect
+} // namespace fn
+} // namespace omni

@@ -222,23 +222,14 @@ struct validate_field_group {
   Frame *frame;
   Field field;
 
-  template <typename Group, std::size_t... Index>
-  void apply(const Group &group, compat::index_sequence<Index...>) const {
-    // Initializer-list evaluation preserves validator order before C++17.
-    const int checked[] = {0,
-      (this->frame->check(std::get<Index + 1>(group),
-        is_validator_for<decltype(std::get<Index + 1>(group)),
-          typename Frame::value_type>{}), 0)...};
-    (void)checked;
-  }
-
   template <typename Group>
   void apply_selected(const Group &, std::false_type) const {}
 
   template <typename Group>
   void apply_selected(const Group &group, std::true_type) const {
-    this->apply(group,
-      compat::make_index_sequence<std::tuple_size<Group>::value - 1>{});
+    this->frame->check(std::get<1>(group),
+      is_validator_for<decltype(std::get<1>(group)),
+        typename Frame::value_type>{});
   }
 
   template <typename Group>
