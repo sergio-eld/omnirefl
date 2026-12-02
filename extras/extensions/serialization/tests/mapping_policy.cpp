@@ -211,21 +211,18 @@ struct settings {
   long total;
 };
 
-// Keep the int-only callback contract: applying it to ratio/total would change
-// their result types, rather than merely checking the wrong field's value.
-struct nonnegative {
-  auto operator()(int value) const
-    -> omni::compat::expected<int, omni::fn::expect::error> {
-    return omni::fn::expect::non_negative(value);
-  }
-};
+// An int-only user validator must leave the double/long sibling fields alone.
+auto nonnegative(int value)
+  -> omni::compat::expected<int, omni::fn::expect::error> {
+  return omni::fn::expect::non_negative(value);
+}
 
 struct field_checks {
   auto operator()(const std::tuple<> &) const
     -> decltype(std::make_tuple(
-      std::make_tuple("age", nonnegative{}))) {
+      std::make_tuple("age", &nonnegative))) {
     return std::make_tuple(
-      std::make_tuple("age", nonnegative{}));
+      std::make_tuple("age", &nonnegative));
   }
 };
 

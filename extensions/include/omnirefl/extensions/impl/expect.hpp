@@ -56,11 +56,13 @@ struct result_for {};
 
 template <typename T, typename First, typename... Rest>
 struct result_for<T, std::tuple<First, Rest...>, compat::void_t<
-    compat::invoke_result_t<const First &, T &&>,
+    typename compat::invoke_result_t<const First &, T &&>::value_type,
     compat::invoke_result_t<const Rest &, T &&>...>>:
-    std::enable_if<compat::conjunction<std::is_same<
-      compat::invoke_result_t<const First &, T &&>,
-      compat::invoke_result_t<const Rest &, T &&>>...>::value,
+    std::enable_if<compat::conjunction<
+      std::is_same<T, typename compat::invoke_result_t<
+        const First &, T &&>::value_type>,
+      std::is_same<compat::invoke_result_t<const First &, T &&>,
+        compat::invoke_result_t<const Rest &, T &&>>...>::value,
       compat::invoke_result_t<const First &, T &&>> {};
 
 template <std::size_t Index, std::size_t Size>

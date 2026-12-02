@@ -91,7 +91,8 @@ struct all_t final {
 
   template <typename T>
   auto operator()(T value) const
-    -> typename detail::result_for<T, std::tuple<Check...>>::type {
+    -> decltype(std::declval<typename detail::result_for<
+        T, std::tuple<Check...>>::type>().and_then(std::get<0>(checks))) {
     return detail::all_steps<1, sizeof...(Check)>::call(checks,
       compat::invoke(std::get<0>(checks), std::move(value)));
   }
@@ -131,6 +132,7 @@ struct not_t final {
   template <typename T>
   auto operator()(T value) const -> decltype(
     detail::succeeded(compat::invoke(check, T(value)), 0),
+    std::declval<typename detail::result_for<T, std::tuple<Check>>::type>(),
     compat::expected<T, error>{std::move(value)}) {
     static_assert(std::is_copy_constructible<T>::value,
       "negated validation requires a copyable value");

@@ -11,6 +11,18 @@ namespace {
 namespace expect = omni::fn::expect;
 using result_t = omni::compat::expected<int, expect::error>;
 
+// Ordinary Boolean predicates are not value-preserving validators.
+struct positive_predicate {
+  bool operator()(int value) const { return value > 0; }
+};
+
+static_assert(!omni::compat::is_invocable<decltype(
+    expect::all(positive_predicate{}, positive_predicate{})), int>::value,
+  "Conjunction must reject Boolean predicates");
+static_assert(!omni::compat::is_invocable<decltype(
+    expect::any(positive_predicate{}, positive_predicate{})), int>::value,
+  "Disjunction must reject Boolean predicates");
+
 TEST(expectations, inclusive_bounds) {
   const auto validate = expect::non_negative && expect::max(100)
     && expect::min(4U);
