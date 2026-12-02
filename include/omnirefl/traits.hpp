@@ -19,12 +19,6 @@
 #  endif
 #endif
 
-// The discovery adapter only needs mpark's public template declaration.
-namespace mpark {
-template <typename...>
-class variant;
-}
-
 namespace omni {
 namespace traits {
 
@@ -488,15 +482,5 @@ struct variant_alternative<Index, volatile T>:
 template <std::size_t Index, typename T>
 struct variant_alternative<Index, const volatile T>:
     std::add_cv<typename variant_alternative<Index, T>::type> {};
-
-// The alternative pack is public API; discovery does not instantiate mpark's
-// storage or require its header, including for incomplete alternatives.
-template <typename... Alternative>
-struct variant_size<mpark::variant<Alternative...>>:
-    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
-
-template <std::size_t Index, typename... Alternative>
-struct variant_alternative<Index, mpark::variant<Alternative...>>:
-    tuple_element<Index, std::tuple<Alternative...>> {};
 
 } // namespace omni

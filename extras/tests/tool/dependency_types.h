@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include <mpark/variant.hpp>
+#include <omnirefl/compat/mpark_variant.hpp>
 
 #if defined(__cpp_lib_variant)
 #  include <variant>

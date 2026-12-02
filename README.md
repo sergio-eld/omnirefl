@@ -754,44 +754,17 @@ Additional reflected types are discovered through:
 - variant alternatives exposed by `omni::variant_alternative<I, T>::type`,
   enumerated using `omni::variant_size<T>::value`
 
-The Omni traits delegate to the standard protocols when available, so existing
-`std::tuple_size` / `std::tuple_element` and `std::variant_size` /
-`std::variant_alternative` definitions are sufficient. `mpark::variant` is
-supported in C++11 and later without requiring its storage to be instantiated.
-Template names alone do not expose element types.
-
-The traits are defined in `<omnirefl/traits.hpp>`. For another tuple or variant,
-specialize both the count and indexed-type trait.
-For example, an opaque variant template can expose its alternatives as follows:
-
-```cpp
-namespace third_party {
-template <typename... Alternative>
-class choice;
-}
-
-namespace omni {
-template <typename... Alternative>
-struct variant_size<third_party::choice<Alternative...>>:
-    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
-
-template <std::size_t Index, typename... Alternative>
-struct variant_alternative<Index, third_party::choice<Alternative...>>:
-    std::tuple_element<Index, std::tuple<Alternative...>> {};
-}
-```
-
-These traits describe the type graph for reflection discovery. They do not
-provide element access, visitation, or serialization operations.
+The traits in `<omnirefl/traits.hpp>` use the standard tuple/variant protocols
+by default and can be specialized for custom types. MPark.Variant support is
+in `<omnirefl/compat/mpark_variant.hpp>`, included automatically by extensions
+when using mpark as their variant implementation.
 
 Types declared privately can still be discovered through a public field or a
 supported public alias such as `value_type`.
 
 Standard-library records and types explicitly skipped by the user do not receive
 metadata. Their supported member aliases and tuple/variant traits still expose
-dependencies. Trait routes use the declared element types, independently of the
-wrapper's storage or template parameters. Their definitions must be visible;
-unsupported traits leave ordinary record discovery available.
+dependencies.
 
 <!-- pages:dependency-protocols:end -->
 

@@ -29,7 +29,7 @@
 #if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
 #  include <variant>
 #else
-#  include <mpark/variant.hpp>
+#  include <omnirefl/compat/mpark_variant.hpp>
 #endif
 
 // The extensions use expected's monadic operations, not just value storage.
