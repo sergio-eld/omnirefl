@@ -5947,11 +5947,13 @@ collected_dependencies recursively_collect_dependency_types(
     return meta::canonical_type_id(ast, type);
   };
 
-  std::map<const clang::CXXRecordDecl *, std::optional<compound_protocol>>
-    compound_protocols;
-  const auto protocol_for =
-    [&sema, point_of_instantiation, &callers, &compound_protocols](
-      const clang::CXXRecordDecl *record)
+  auto protocol_for =
+    [&sema,
+      point_of_instantiation,
+      &callers,
+      compound_protocols = std::map<const clang::CXXRecordDecl *,
+        std::optional<compound_protocol>>{}](
+      const clang::CXXRecordDecl *record) mutable
     -> const std::optional<compound_protocol> & {
     const auto key = record->getCanonicalDecl();
     if (const auto found = compound_protocols.find(key);
