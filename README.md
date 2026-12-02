@@ -755,9 +755,8 @@ Additional reflected types are discovered through:
   enumerated using `omni::variant_size<T>::value`
 
 The traits in `<omnirefl/traits.hpp>` use the standard tuple/variant protocols
-by default and can be specialized for custom types. MPark.Variant support is
-in `<omnirefl/compat/mpark_variant.hpp>`, included automatically by extensions
-when using mpark as their variant implementation.
+by default and can be specialized for custom types. Extensions register their
+MPark.Variant fallback automatically.
 See `advanced.custom_dependency_protocols` in the
 [comprehensive guide](extras/examples/comprehensive_guide/main.cpp).
 

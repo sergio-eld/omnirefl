@@ -68,7 +68,7 @@
 // Public reflection entry point, metadata queries, and object bindings.
 #include <omnirefl/reflected_scope.hpp>
 
-#include <omnirefl/compat/mpark_variant.hpp>
+#include <mpark/variant.hpp>
 
 #include <array>
 #include <functional>
@@ -1542,7 +1542,7 @@ struct variant_alternative<Index,
  * `omni::tuple_element` and `omni::tuple_size` instead. Existing standard
  * protocols work by default.
  * These traits enable dependency discovery; they do not provide visitation or
- * serialization. MPark.Variant's adapter is in `compat/mpark_variant.hpp`.
+ * serialization.
  */
 TEST(advanced, custom_dependency_protocols) {
   const auto name = omni::reflected_call(

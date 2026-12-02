@@ -11,13 +11,24 @@
 #include <utility>
 #include <vector>
 
-#include <omnirefl/compat/mpark_variant.hpp>
+#include <mpark/variant.hpp>
 
 #if defined(__cpp_lib_variant)
 #  include <variant>
 #endif
 
 namespace omni {
+
+// Core tests register MPark through the public discovery traits. The production
+// fallback registration belongs to the extension compatibility header.
+template <typename... Alternative>
+struct variant_size<mpark::variant<Alternative...>>:
+    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
+
+template <std::size_t Index, typename... Alternative>
+struct variant_alternative<Index, mpark::variant<Alternative...>>:
+    tuple_element<Index, std::tuple<Alternative...>> {};
+
 namespace compat {
 #if defined(__cpp_lib_variant)
 template <typename... T>

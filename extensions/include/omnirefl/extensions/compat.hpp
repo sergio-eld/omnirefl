@@ -1,6 +1,6 @@
 #pragma once
 
-#include <omnirefl/compat.hpp>
+#include <omnirefl/traits.hpp>
 
 #if defined(__has_include)
 #  if __has_include(<version>)
@@ -29,7 +29,20 @@
 #if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
 #  include <variant>
 #else
-#  include <omnirefl/compat/mpark_variant.hpp>
+#  include <mpark/variant.hpp>
+
+namespace omni {
+
+// Read alternative types without instantiating the variant's storage.
+template <typename... Alternative>
+struct variant_size<mpark::variant<Alternative...>>:
+    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
+
+template <std::size_t Index, typename... Alternative>
+struct variant_alternative<Index, mpark::variant<Alternative...>>:
+    tuple_element<Index, std::tuple<Alternative...>> {};
+
+} // namespace omni
 #endif
 
 // The extensions use expected's monadic operations, not just value storage.
