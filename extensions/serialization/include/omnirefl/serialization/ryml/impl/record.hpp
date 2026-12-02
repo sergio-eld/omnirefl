@@ -40,24 +40,9 @@ struct record_value_slot: Field {
   typename Field::type &&value() && { return std::move(*this->stored); }
 };
 
-// Flat slots provide lookup by metadata type; index tags select their bases
-// without instantiating recursive tuple_element chains.
-template <std::size_t Index, typename Field>
-struct record_field_index {};
-
-template <std::size_t Index, typename Field>
-omni::type_t<Field> record_field_at(record_field_index<Index, Field>);
-
-template <typename Indices, typename... Field>
-struct record_value_slots_base;
-
-template <std::size_t... Index, typename... Field>
-struct record_value_slots_base<compat::index_sequence<Index...>, Field...>:
-    record_value_slot<Field>..., record_field_index<Index, Field>... {};
-
+// Flat slots select values by metadata without recursive tuple indexing.
 template <typename... Field>
-struct record_value_slots: record_value_slots_base<
-    compat::make_index_sequence<sizeof...(Field)>, Field...> {
+struct record_value_slots: record_value_slot<Field>... {
   template <typename Tag>
   typename omni::data_member_meta_t<Tag>::type take() {
     using field = omni::data_member_meta_t<Tag>;
@@ -372,36 +357,6 @@ bool process_record_presence_event(Frame *frame) {
 template <typename Record, std::size_t Index, typename Field, typename Frame>
 bool process_record_member(Frame *frame);
 
-// Index tags retain the expected-like fold without indexing a field tuple.
-template <typename Record, typename Frame, bool CheckPresence>
-struct cpp11_process_record_event {
-  Frame *frame;
-
-  template <std::size_t Index>
-  auto operator()(compat::monostate,
-    std::integral_constant<std::size_t, Index>) const
-    -> compat::expected<compat::monostate, compat::monostate> {
-    if (this->template process<Index>(compat::bool_constant<CheckPresence>{}))
-      return compat::monostate{};
-
-    return compat::unexpected<compat::monostate>{compat::monostate{}};
-  }
-
-  template <std::size_t Index>
-  bool process(std::true_type) const {
-    using field = typename decltype(reflected_scope::detail::record_field_at<
-      Index>(this->frame->values))::type;
-    return process_record_presence_event<Index, field>(this->frame);
-  }
-
-  template <std::size_t Index>
-  bool process(std::false_type) const {
-    using field = typename decltype(reflected_scope::detail::record_field_at<
-      Index>(this->frame->values))::type;
-    return process_record_member<Record, Index, field>(this->frame);
-  }
-};
-
 // Field types select value slots; indices pair them with the selected nodes.
 template <typename Record, typename State, typename... Field,
   typename Policy, typename Finalizer, std::size_t... Index>
@@ -421,25 +376,25 @@ auto process_record_members(node_accumulator<State> *result,
     compat::optional<typename Finalizer::result_type::value_type> *value;
   } frame{result, object, *values, pending, policy, nullptr};
 
-  // Index-tag tuple types are shared by records of the same width.
-  constexpr std::tuple<std::integral_constant<std::size_t, Index>...> events{};
-
-  // Separate passes bound each fold's instantiation depth to the field count.
-  auto checked = events | omni::fn::try_fold(
-    cpp11_process_record_event<Record, decltype(frame), true>{&frame},
-    compat::expected<compat::monostate, compat::monostate>{
-      compat::monostate{}});
-  auto folded = events | omni::fn::try_fold(
-    cpp11_process_record_event<Record, decltype(frame), false>{&frame},
-    std::move(checked));
+  // Expanding both packs avoids MSVC's recursive tuple/get instantiations.
+  // C++11 initializer lists preserve field order; && skips stopped traversal.
+  bool proceed = true;
+  const int checked[] = {0,
+    (proceed = proceed
+      && process_record_presence_event<Index, Field>(&frame), 0)...};
+  static_cast<void>(checked);
+  const int mapped[] = {0,
+    (proceed = proceed
+      && process_record_member<Record, Index, Field>(&frame), 0)...};
+  static_cast<void>(mapped);
   if (!result->result.value)
     return {compat::nullopt, std::move(result->result.diagnostics)};
 
-  // The output starts after traversal and remains unaliased during the fold.
+  // Construct the output after traversal, keeping it unaliased while mapping.
   compat::optional<typename Finalizer::result_type::value_type> value{};
   frame.value = &value;
-  static_cast<void>(std::move(folded).transform(
-    [&frame, &finalizer](compat::monostate) { finalizer(&frame); }));
+  if (proceed)
+    finalizer(&frame);
   return {std::move(value), std::move(result->result.diagnostics)};
 }
 
@@ -489,11 +444,10 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
     | omni::fn::filter(filter_type{});
   static_cast<void>(checked_filter);
 
-#if 201402L <= OMNI_CPLUSPLUS
-  constexpr auto table = omni::fn::lookup_table(Field{}...);
-#else
-  const auto table = omni::fn::lookup_table(Field{}...);
-#endif
+  // Only name indices are used. Constructing lookup_table's descriptor tuple
+  // still imposes recursive MSVC tuple instantiations on wide records.
+  using table = omni::fn::detail::lookup_table_data<Field...>;
+  static_assert(table::unique(), "lookup_table requires unique entry names");
 
   // Selected children share this object's tree; only IDs need storage.
   std::array<::ryml::id_type, sizeof...(Field)> pending;
@@ -510,21 +464,18 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
 
     const auto name = child.key();
     const compat::string_view input_name{name.str, name.len};
-    auto direct = table.lookup(input_name);
-    const auto canonical = direct
+    const std::size_t direct = table::find(input_name);
+    const bool is_direct = direct != table::count;
+    const auto canonical = is_direct
       ? compat::decay_t<decltype(mapping::resolve_alias(
           policy.aliases_by_name, input_name))>{}
       : mapping::resolve_alias(policy.aliases_by_name, input_name);
-    const auto field = std::move(direct).or_else([&table, &canonical](
-      omni::fn::not_found_t<compat::string_view> missing) {
-      if (canonical)
-        return table.lookup(compat::string_view{*canonical});
+    const std::size_t field_index = is_direct || !canonical ? direct
+      : table::find(compat::string_view{*canonical});
+    const bool found = field_index != table::count;
 
-      return decltype(table.lookup(missing.name))::failure(std::move(missing));
-    });
-
-    if (canonical && field) {
-      auto &presence = canonical_presence[field.value().index];
+    if (canonical && found) {
+      auto &presence = canonical_presence[field_index];
       if (!presence)
         presence = !node.find_child(
           {canonical->data(), canonical->size()}).invalid();
@@ -533,8 +484,7 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
         continue;
     }
 
-    const auto entry = field ? pending.begin() + field.value().index
-      : pending.end();
+    const auto entry = found ? pending.begin() + field_index : pending.end();
 
     const bool known = entry != pending.end();
     const bool duplicate = known && *entry != ::ryml::NONE;
