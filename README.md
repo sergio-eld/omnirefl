@@ -749,13 +749,22 @@ Additional reflected types are discovered through:
   - `type`
   - `value`
   - `value_type`
-- template-pack routes named `tuple` or `variant`
+- tuple elements exposed by `omni::tuple_element<I, T>::type`, enumerated using
+  `omni::tuple_size<T>::value`
+- variant alternatives exposed by `omni::variant_alternative<I, T>::type`,
+  enumerated using `omni::variant_size<T>::value`
+
+The traits in `<omnirefl/traits.hpp>` use the standard tuple/variant protocols
+by default and can be specialized for custom types. Extensions register their
+MPark.Variant fallback automatically.
+See `advanced.custom_variant` in the
+[comprehensive guide](extras/examples/comprehensive_guide/main.cpp).
 
 Types declared privately can still be discovered through a public field or a
 supported public alias such as `value_type`.
 
 Standard-library records and types explicitly skipped by the user do not receive
-metadata. Their supported member aliases and tuple/variant routes still expose
+metadata. Their supported member aliases and tuple/variant traits still expose
 dependencies.
 
 <!-- pages:dependency-protocols:end -->

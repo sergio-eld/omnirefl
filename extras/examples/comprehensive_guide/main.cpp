@@ -43,6 +43,7 @@
  *   advanced.primary_record_templates - primary-template metadata
  *   advanced.reflected_value_query - query metadata from an existing value
  *   advanced.metadata_skips - skip metadata, preserve discovery protocols
+ *   advanced.custom_variant - expose alternatives of a custom variant
  *   advanced.nested_enum_metadata - enclosing names and documentation
  *   advanced.non_dependent_queries - guard early concrete-type queries
  *
@@ -1510,6 +1511,48 @@ TEST(advanced, metadata_skips) {
 
   EXPECT_FALSE(result.view_reflected);
   EXPECT_TRUE(result.element_reflected);
+}
+
+namespace custom_variant {
+
+// The variant implementation need not expose its storage to reflection.
+template <typename... Alternative>
+class choice;
+
+struct message { std::string text; };
+struct root { using type = choice<message, int>; };
+
+} // namespace custom_variant
+
+// Qualified specializations also work when the names import standard traits.
+template <typename... Alternative>
+struct omni::variant_size<custom_variant::choice<Alternative...>>:
+    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
+
+template <std::size_t Index, typename... Alternative>
+struct omni::variant_alternative<Index,
+  custom_variant::choice<Alternative...>>:
+    std::tuple_element<Index, std::tuple<Alternative...>> {};
+
+/** Specialize `omni::variant_alternative` to expose alternative types;
+ * `omni::variant_size` supplies their count. Custom tuples use
+ * `omni::tuple_element` and `omni::tuple_size` instead. Existing standard
+ * protocols work by default.
+ * These traits enable dependency discovery; they do not provide visitation or
+ * serialization.
+ */
+TEST(advanced, custom_variant) {
+  const auto name = omni::reflected_call(
+    [](omni::record_meta auto record) -> std::string_view {
+      using Root = typename decltype(record)::reflected_type;
+      using Message = typename omni::variant_alternative<0,
+        typename Root::type>::type;
+
+      return omni::reflected(omni::type<Message>).type_name();
+    },
+    omni::type<custom_variant::root>);
+
+  EXPECT_EQ("message", name);
 }
 
 namespace nested_declarations {

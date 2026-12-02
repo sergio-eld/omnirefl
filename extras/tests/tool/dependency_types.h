@@ -11,23 +11,9 @@
 #include <utility>
 #include <vector>
 
+// Direct MPark cases also run when compatibility selects std::variant.
 #include <mpark/variant.hpp>
-
-#if defined(__cpp_lib_variant)
-#  include <variant>
-#endif
-
-namespace omni {
-namespace compat {
-#if defined(__cpp_lib_variant)
-template <typename... T>
-using variant = std::variant<T...>;
-#else
-template <typename... T>
-using variant = mpark::variant<T...>;
-#endif
-} // namespace compat
-} // namespace omni
+#include <omnirefl/extensions/compat.hpp>
 
 namespace dependency_types {
 

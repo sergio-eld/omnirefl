@@ -13,6 +13,12 @@
 #include <type_traits>
 #include <utility>
 
+#if 201703L <= OMNI_CPLUSPLUS && defined(__has_include)
+#  if __has_include(<variant>)
+#    include <variant>
+#  endif
+#endif
+
 namespace omni {
 namespace traits {
 
@@ -384,4 +390,45 @@ constexpr bool is() {
 }
 
 } // namespace traits
+
+// Sema queries these names regardless of the selected standard library.
+using std::tuple_size;
+using std::tuple_element;
+
+// Older libraries also provide these traits under the 201603 feature revision.
+#if defined(__cpp_lib_variant)
+using std::variant_size;
+using std::variant_alternative;
+#else
+/** Alternative count for a registered variant. */
+template <typename T>
+struct variant_size;
+
+template <typename T>
+struct variant_size<const T>: variant_size<T> {};
+
+template <typename T>
+struct variant_size<volatile T>: variant_size<T> {};
+
+template <typename T>
+struct variant_size<const volatile T>: variant_size<T> {};
+
+/** Indexed alternative; specialize with variant_size for a custom variant. */
+template <std::size_t Index, typename T>
+struct variant_alternative;
+
+template <std::size_t Index, typename T>
+struct variant_alternative<Index, const T>:
+    std::add_const<typename variant_alternative<Index, T>::type> {};
+
+template <std::size_t Index, typename T>
+struct variant_alternative<Index, volatile T>:
+    std::add_volatile<typename variant_alternative<Index, T>::type> {};
+
+template <std::size_t Index, typename T>
+struct variant_alternative<Index, const volatile T>:
+    std::add_cv<typename variant_alternative<Index, T>::type> {};
+
+#endif
+
 } // namespace omni

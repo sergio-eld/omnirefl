@@ -59,6 +59,13 @@ set(_dependency_compile_options ${_project_compile_options})
 list(REMOVE_ITEM _dependency_compile_options -Wall -Wextra -pedantic -Werror /W4 /WX)
 set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "${_dependency_compile_options}")
 FetchContent_MakeAvailable(tl_expected tl_optional mpark_variant googletest)
+# Core fixtures exercise the real compatibility header, including its fallback
+# registrations. Reuse its dependencies without enabling a serialization target.
+if(DEFINED omnirefl_DIR)
+    include("${omnirefl_DIR}/components/dependencies.cmake")
+else()
+    include("${omnirefl_SOURCE_DIR}/extensions/dependencies.cmake")
+endif()
 set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "${_project_compile_options}")
 # An empty parent must unset CMAKE_FOLDER, not create an empty IDE group.
 set(CMAKE_FOLDER ${_dependencies_parent_folder})
@@ -80,5 +87,10 @@ if(NOT TARGET std_compat)
     target_link_libraries(std_compat INTERFACE
         tl::expected
         tl::optional
-        mpark_variant)
+        mpark_variant
+        nonstd::string-view-lite)
+    if(NOT DEFINED omnirefl_DIR)
+        target_include_directories(std_compat INTERFACE
+            "${omnirefl_SOURCE_DIR}/extensions/include")
+    endif()
 endif()

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <omnirefl/compat.hpp>
+#include <omnirefl/traits.hpp>
 
 #if defined(__has_include)
 #  if __has_include(<version>)
@@ -26,10 +27,22 @@
 #  include <tl/optional.hpp>
 #endif
 
-#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
+#if defined(__cpp_lib_variant)
 #  include <variant>
-#else
+#endif
+
+#if !defined(__cpp_lib_variant) || defined(MPARK_VARIANT_HPP)
 #  include <mpark/variant.hpp>
+
+// Register the fallback or MPark explicitly included before this header.
+// Qualified specializations follow the selected std or Omni declarations.
+template <typename... Alternative>
+struct omni::variant_size<mpark::variant<Alternative...>>:
+    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
+
+template <std::size_t Index, typename... Alternative>
+struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
+    std::tuple_element<Index, std::tuple<Alternative...>> {};
 #endif
 
 // The extensions use expected's monadic operations, not just value storage.
@@ -70,7 +83,7 @@ using tl::expected;
 using tl::unexpected;
 #endif
 
-#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
+#if defined(__cpp_lib_variant)
 using std::variant;
 using std::monostate;
 using std::visit;
