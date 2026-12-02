@@ -461,12 +461,6 @@ constexpr std::array k_supported_member_aliases = //
     "value_type",
   });
 
-constexpr std::array k_compound_dependency_route_names = //
-  std::to_array<std::string_view>({
-    "tuple",
-    "variant",
-  });
-
 template <typename>
 struct map_decl_to_type_t;
 
@@ -526,11 +520,8 @@ struct type_access_path {
   struct template_arg {
     std::size_t index;
 
-    // Ad hoc: template name in `accessor<index, Owner>::type` distinguishes
-    // raw arguments from trait elements within the existing indexed step.
-    std::string accessor;
-
-    // REFACTORME: [medium] Use typed routes; select C++ names at emission.
+    // Select the tuple-element or variant-alternative discovery query.
+    bool is_variant = false;
   };
 
   std::vector<std::variant<field, member_type, template_arg>> steps;
@@ -1203,26 +1194,6 @@ type_id reflectable_type_id(const clang::ASTContext &ast,
     template_spec->getSpecializedTemplate()
       ->getCanonicalDecl()
       ->getQualifiedNameAsString());
-}
-
-// Tuple/variant wrappers have no value_type alias exposing all heterogeneous
-// elements, so discover their template arguments instead of implementation
-// members. Unqualified primary-template names cover standard and compatibility
-// wrappers.
-bool is_compound_dependency_route(const clang::CXXRecordDecl *record) {
-  assert(record);
-
-  return std::ranges::contains(
-           std::array{
-             clang::Decl::ClassTemplateSpecialization,
-             clang::Decl::ClassTemplatePartialSpecialization,
-           },
-           record->getKind())
-    && std::ranges::contains(k_compound_dependency_route_names,
-      omni::fn::as<std::string_view>()(
-        clang::cast<clang::ClassTemplateSpecializationDecl>(record)
-          ->getSpecializedTemplate()
-          ->getName()));
 }
 
 std::string format_type_name(const nm_qual_type &type) {
@@ -5739,7 +5710,7 @@ std::set<std::string> skipped_overloaded_public_method_names(
 
 // Resolve logical elements through traits rather than container layout.
 struct compound_protocol {
-  std::string element_trait;
+  bool is_variant;
   std::vector<const clang::Type *> elements;
 };
 
@@ -5776,6 +5747,11 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
     return result.getFoundDecl()->getUnderlyingDecl();
   };
 
+  auto *omni_namespace = llvm::dyn_cast_or_null<clang::NamespaceDecl>(
+    lookup(sema.Context.getTranslationUnitDecl(), "omni"));
+  if (!omni_namespace)
+    return std::nullopt;
+
   // std::array is homogeneous: its existing value_type route is constant
   // cost. Enumerating tuple_element would scale with the buffer's length.
   if (const auto *specialization =
@@ -5794,9 +5770,9 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
     clang::Sema::SFINAETrap substitution(sema, /*WithAccessChecking=*/true);
     clang::DiagnosticErrorTrap errors(diagnostics);
     auto *size_template = llvm::dyn_cast_or_null<clang::ClassTemplateDecl>(
-      lookup(std_namespace, size_name));
+      lookup(omni_namespace, size_name));
     auto *element_template = llvm::dyn_cast_or_null<clang::ClassTemplateDecl>(
-      lookup(std_namespace, element_name));
+      lookup(omni_namespace, element_name));
     if (!size_template || !element_template)
       continue;
 
@@ -5852,7 +5828,7 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
       continue;
 
     compound_protocol protocol{
-      .element_trait = std::format("::std::{}", element_name),
+      .is_variant = element_name == "variant_alternative",
       .elements = {},
     };
     for (std::size_t index = 0; index < size.Val.getInt().getZExtValue();
@@ -5939,15 +5915,6 @@ collected_dependencies recursively_collect_dependency_types(
   const std::set<meta::type_id> &metadata_skips,
   clang::CXXRecordDecl &root,
   ast::caller_cache &callers) {
-  // todo: monadic return.
-  const auto template_specialization_types = //
-    [](const util::viewable_range_of<clang::TemplateArgument> auto &args)
-    -> util::viewable_range_of<const clang::Type *> auto {
-    return args //
-      | std::views::transform(&clang::TemplateArgument::getAsType)
-      | std::views::transform(&clang::QualType::getTypePtr);
-  };
-
   struct pending_record {
     const clang::TagType *parent;
     clang::CXXRecordDecl *record;
@@ -6019,9 +5986,7 @@ collected_dependencies recursively_collect_dependency_types(
 
       // Exclusion suppresses metadata, not the dependency discovery protocol.
       if (dependency->getDecl()->isInStdNamespace()
-        || (record
-          && (meta::is_compound_dependency_route(record)
-            || protocol_for(record)))
+        || (record && protocol_for(record))
         || (!metadata_skips.empty()
           && metadata_skips.contains(
             meta::reflectable_type_id(ast, dependency)))) {
@@ -6086,10 +6051,8 @@ collected_dependencies recursively_collect_dependency_types(
     const auto &protocol = protocol_for(cur_decl);
     // A user trait can instantiate the wrapper while resolving its elements.
     clang::CXXRecordDecl *cur_definition = cur_decl->getDefinition();
-    const bool is_legacy_compound =
-      meta::is_compound_dependency_route(cur_decl);
-    const bool is_compound_dependency =
-      protocol.has_value() || is_legacy_compound;
+    const bool is_compound_dependency = protocol.has_value();
+    const bool is_variant = protocol && protocol->is_variant;
 
     if (!cur_definition) {
       auto *specialization =
@@ -6204,16 +6167,14 @@ collected_dependencies recursively_collect_dependency_types(
     }
 
     const clang::TagType *dependency_parent =
-      in_std || is_legacy_compound || is_excluded || !cur_definition
+      in_std || is_variant || is_excluded || !cur_definition
         ? pending.parent
         : cur_type;
 
     // The caller registers roots; std records and explicit metadata skips
     // expose discovery protocols without metadata of their own.
-    // Ad hoc: legacy named wrappers omit metadata because record metadata
-    // does not describe their positions. Retain this exclusion until compound
-    // metadata is supported; trait-enabled user records keep their metadata.
-    if (!pending.is_root && !in_std && !is_legacy_compound
+    // Variant alternatives are discovered without reflecting their storage.
+    if (!pending.is_root && !in_std && !is_variant
       && !is_excluded && cur_definition) {
       dependencies_by_type[concrete_id(pending.parent)].emplace(
         concrete_id(cur_type));
@@ -6265,54 +6226,25 @@ collected_dependencies recursively_collect_dependency_types(
         std::move(public_access_path));
     }
 
-    // Element traits describe logical positions, which need not match the
-    // wrapper's template arguments. Keep named routes for compatibility.
-    if (is_compound_dependency) {
-      const auto enqueue_elements = [&](auto &&elements,
-                                      std::string_view trait) {
-        for (const auto &[index, type] :
-          elements | std_c::views::enumerate) {
-          std::optional public_access_path = pending.public_access_path;
-          if (public_access_path) {
-            public_access_path->steps.emplace_back(
-              meta::type_access_path::template_arg{
-                .index = static_cast<std::size_t>(index),
-                .accessor = std::string(trait),
-              });
-          }
-          enqueue(dependency_parent, type, std::move(public_access_path));
+    if (protocol) {
+      for (const auto &[index, type] :
+        protocol->elements | std_c::views::enumerate) {
+        std::optional public_access_path = pending.public_access_path;
+        if (public_access_path) {
+          public_access_path->steps.emplace_back(
+            meta::type_access_path::template_arg{
+              .index = static_cast<std::size_t>(index),
+              .is_variant = protocol->is_variant,
+            });
         }
-      };
-
-      if (protocol) {
-        enqueue_elements(protocol->elements, protocol->element_trait);
-      } else {
-        const auto raw_args =
-          clang::cast<clang::ClassTemplateSpecializationDecl>(cur_decl)
-            ->getTemplateArgs()
-            .asArray();
-        const llvm::ArrayRef<clang::TemplateArgument> args =
-          1 == raw_args.size()
-            && clang::TemplateArgument::Pack == raw_args.front().getKind()
-          ? raw_args.front().getPackAsArray()
-          : raw_args;
-
-        if (std::ranges::all_of(args, [](const clang::TemplateArgument &arg) {
-              return clang::TemplateArgument::Type == arg.getKind();
-            })) {
-          enqueue_elements(template_specialization_types(args),
-            "_omni_template_arg");
-        }
+        enqueue(dependency_parent, type, std::move(public_access_path));
       }
-
-      if (is_legacy_compound)
-        continue;
     }
 
     // Standard-library and excluded records expose protocol aliases above,
     // without reflecting their own fields, bases, or methods. Some standard
     // declarations also lack definition data required by Clang's bases().
-    if (in_std || is_excluded || !cur_definition)
+    if (in_std || is_variant || is_excluded || !cur_definition)
       continue;
 
     // bases
@@ -7040,8 +6972,8 @@ std::string format_accessed_type(std::string root,
           } else {
             static_assert(
               std::same_as<meta::type_access_path::template_arg, Step>);
-            return std::format("typename {}<{}, {}>::type",
-              access.accessor,
+            return std::format("typename ::omni::{}<{}, {}>::type",
+              access.is_variant ? "variant_alternative" : "tuple_element",
               access.index,
               type);
           }
@@ -7793,21 +7725,9 @@ auto render::generate_reflection(reflection_context ctx, std::ofstream file)
     ctx.fwd_declarables,
     ctx.nested);
 
-  const bool uses_variant_traits = std::ranges::any_of(ctx.nested,
-    [](const auto &nested) {
-      return std::ranges::any_of(nested.type.public_access_path.steps,
-        [](const auto &step) {
-          const auto *element =
-            std::get_if<meta::type_access_path::template_arg>(&step);
-          return element
-            && element->accessor == "::std::variant_alternative";
-        });
-    });
-
   const std::vector required_includes = //
     std::to_array<std::string_view>({
       "omnirefl/reflected_scope.hpp",
-      uses_variant_traits ? "variant" : "",
       has_enums ? "array" : "",
       has_enums ? "omnirefl/compat/pair.hpp" : "",
     }) //
@@ -7834,16 +7754,6 @@ auto render::generate_reflection(reflection_context ctx, std::ofstream file)
     "\nstruct _wrt {{ using type = U; }};"
     "\n"
     "\n{1}"
-    "\n"
-    "\n// Keeps template-argument lookup dependent for private nested types"
-    "\n// reached through tuple/variant fields."
-    "\ntemplate <std::size_t I, typename T>"
-    "\nstruct _omni_template_arg;"
-    "\n"
-    "\ntemplate <std::size_t I, template <typename...> class Template,"
-    "\n  typename... T>"
-    "\nstruct _omni_template_arg<I, Template<T...>>:"
-    "\n    std::tuple_element<I, std::tuple<T...>> {{}};"
     "\n"
     "\n#if defined(__GNUC__) && !defined(__clang__) && 16 <= __GNUC__"
     "\n// GCC 16 diagnoses the intentional incomplete-type SFINAE used to"

@@ -57,6 +57,64 @@ struct tuple_size<tuple_protocol::scalar<T>> {
 
 } // namespace std
 
+namespace custom_discovery {
+
+struct tuple_item { int value; };
+struct variant_item { int value; };
+struct mpark_item { int value; };
+struct packet {};
+struct choice {};
+struct root { packet tuple; choice variant; };
+struct mpark_root { using type = mpark::variant<int, mpark_item>; };
+
+struct inspect {
+  template <typename Binding>
+  std::pair<bool, bool> operator()(Binding) const {
+    using tuple_type = decltype(std::declval<typename Binding::type>().tuple);
+    using variant_type =
+      decltype(std::declval<typename Binding::type>().variant);
+    using first = typename omni::tuple_element<0, tuple_type>::type;
+    using second = typename omni::variant_alternative<0, variant_type>::type;
+
+    return {omni::is_reflected<first>::value,
+      omni::is_reflected<second>::value};
+  }
+};
+
+struct inspect_mpark {
+  template <typename Binding>
+  bool operator()(Binding) const {
+    using variant_type = typename Binding::type::type;
+    using item = typename mpark::variant_alternative<1, variant_type>::type;
+
+    return omni::is_reflected<item>::value;
+  }
+};
+
+} // namespace custom_discovery
+
+namespace omni {
+
+template <>
+struct tuple_size<custom_discovery::packet>:
+    std::integral_constant<std::size_t, 1> {};
+
+template <>
+struct tuple_element<0, custom_discovery::packet> {
+  using type = custom_discovery::tuple_item;
+};
+
+template <>
+struct variant_size<custom_discovery::choice>:
+    std::integral_constant<std::size_t, 1> {};
+
+template <>
+struct variant_alternative<0, custom_discovery::choice> {
+  using type = custom_discovery::variant_item;
+};
+
+} // namespace omni
+
 namespace dependency_types {
 
 // Keep this template otherwise unused. The test below verifies that a visible
@@ -466,6 +524,21 @@ TEST(template_dependency, tuple_traits_expose_logical_elements) {
 
   EXPECT_TRUE(result.first);
   EXPECT_TRUE(result.second);
+}
+
+// Discovery traits expose types independently of storage and visitation.
+TEST(template_dependency, custom_discovery_traits) {
+  const auto result = omni::reflected_call(custom_discovery::inspect{},
+    custom_discovery::root{});
+
+  EXPECT_TRUE(result.first);
+  EXPECT_TRUE(result.second);
+}
+
+// Only an alias names the variant, so its storage need not be instantiated.
+TEST(template_dependency, mpark_alias_exposes_alternatives) {
+  EXPECT_TRUE(omni::reflected_call(custom_discovery::inspect_mpark{},
+    custom_discovery::mpark_root{}));
 }
 
 TEST(template_dependency, unavailable_tuple_traits_preserve_record_mapping) {

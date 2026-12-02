@@ -13,6 +13,18 @@
 #include <type_traits>
 #include <utility>
 
+#if 201703L <= OMNI_CPLUSPLUS && defined(__has_include)
+#  if __has_include(<variant>)
+#    include <variant>
+#  endif
+#endif
+
+// The discovery adapter only needs mpark's public template declaration.
+namespace mpark {
+template <typename...>
+class variant;
+}
+
 namespace omni {
 namespace traits {
 
@@ -65,6 +77,39 @@ struct select<case_<Condition, Operation>, Case...> {
 };
 
 namespace detail {
+
+template <typename T, typename = void>
+struct std_tuple_size {};
+
+template <typename T>
+struct std_tuple_size<T, compat::void_t<decltype(std::tuple_size<T>::value)>>:
+    std::tuple_size<T> {};
+
+template <std::size_t Index, typename T, typename = void>
+struct std_tuple_element {};
+
+template <std::size_t Index, typename T>
+struct std_tuple_element<Index, T,
+  compat::void_t<typename std::tuple_element<Index, T>::type>>:
+    std::tuple_element<Index, T> {};
+
+template <typename T, typename = void>
+struct std_variant_size {};
+
+template <std::size_t Index, typename T, typename = void>
+struct std_variant_alternative {};
+
+#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
+template <typename T>
+struct std_variant_size<T,
+  compat::void_t<decltype(std::variant_size<T>::value)>>:
+    std::variant_size<T> {};
+
+template <std::size_t Index, typename T>
+struct std_variant_alternative<Index, T,
+  compat::void_t<typename std::variant_alternative<Index, T>::type>>:
+    std::variant_alternative<Index, T> {};
+#endif
 
 #if defined(__cpp_concepts) && 201907L <= __cpp_concepts
 template <typename T>
@@ -384,4 +429,74 @@ constexpr bool is() {
 }
 
 } // namespace traits
+
+/** Tuple element count for dependency discovery; defaults to std::tuple_size. */
+template <typename T>
+struct tuple_size: traits::detail::std_tuple_size<T> {};
+
+template <typename T>
+struct tuple_size<const T>: tuple_size<T> {};
+
+template <typename T>
+struct tuple_size<volatile T>: tuple_size<T> {};
+
+template <typename T>
+struct tuple_size<const volatile T>: tuple_size<T> {};
+
+/** Indexed tuple type; specialize with tuple_size for a custom tuple. */
+template <std::size_t Index, typename T>
+struct tuple_element: traits::detail::std_tuple_element<Index, T> {};
+
+template <std::size_t Index, typename T>
+struct tuple_element<Index, const T>:
+    std::add_const<typename tuple_element<Index, T>::type> {};
+
+template <std::size_t Index, typename T>
+struct tuple_element<Index, volatile T>:
+    std::add_volatile<typename tuple_element<Index, T>::type> {};
+
+template <std::size_t Index, typename T>
+struct tuple_element<Index, const volatile T>:
+    std::add_cv<typename tuple_element<Index, T>::type> {};
+
+/** Alternative count; uses the standard protocol when available. */
+template <typename T>
+struct variant_size: traits::detail::std_variant_size<T> {};
+
+template <typename T>
+struct variant_size<const T>: variant_size<T> {};
+
+template <typename T>
+struct variant_size<volatile T>: variant_size<T> {};
+
+template <typename T>
+struct variant_size<const volatile T>: variant_size<T> {};
+
+/** Indexed alternative; specialize with variant_size for a custom variant. */
+template <std::size_t Index, typename T>
+struct variant_alternative:
+    traits::detail::std_variant_alternative<Index, T> {};
+
+template <std::size_t Index, typename T>
+struct variant_alternative<Index, const T>:
+    std::add_const<typename variant_alternative<Index, T>::type> {};
+
+template <std::size_t Index, typename T>
+struct variant_alternative<Index, volatile T>:
+    std::add_volatile<typename variant_alternative<Index, T>::type> {};
+
+template <std::size_t Index, typename T>
+struct variant_alternative<Index, const volatile T>:
+    std::add_cv<typename variant_alternative<Index, T>::type> {};
+
+// The alternative pack is public API; discovery does not instantiate mpark's
+// storage or require its header, including for incomplete alternatives.
+template <typename... Alternative>
+struct variant_size<mpark::variant<Alternative...>>:
+    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
+
+template <std::size_t Index, typename... Alternative>
+struct variant_alternative<Index, mpark::variant<Alternative...>>:
+    tuple_element<Index, std::tuple<Alternative...>> {};
+
 } // namespace omni
