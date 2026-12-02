@@ -2,7 +2,6 @@
 
 #include <omnirefl/extensions/compat.hpp>
 
-#include <cstdint>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -12,41 +11,38 @@ namespace fn {
 namespace expect {
 namespace detail {
 
-enum class ordering { less, equal, greater, unordered };
-
-// C++11 comparison for heterogeneous bounds. Signed integers retain their
-// mathematical ordering; unordered floating-point values satisfy no bound.
 template <typename Left, typename Right>
-constexpr auto compare(const Left &left, const Right &right,
-  std::integral_constant<int, 0>)
-  -> decltype(left < right, left == right, ordering{}) {
-  return left < right ? ordering::less : left == right ? ordering::equal
-    : right < left ? ordering::greater : ordering::unordered;
-}
-
-template <typename Left, typename Right>
-constexpr ordering compare(const Left &left, const Right &right,
-  std::integral_constant<int, 1>) {
-  return left < 0 ? ordering::less
-    : compare(static_cast<std::uintmax_t>(left), right,
-        std::integral_constant<int, 0>{});
-}
-
-template <typename Left, typename Right>
-constexpr ordering compare(const Left &left, const Right &right,
-  std::integral_constant<int, -1>) {
-  return right < 0 ? ordering::greater
-    : compare(left, static_cast<std::uintmax_t>(right),
-        std::integral_constant<int, 0>{});
-}
-
-template <typename Left, typename Right>
-constexpr auto compare(const Left &left, const Right &right)
-  -> decltype(compare(left, right, std::integral_constant<int, 0>{})) {
-  return compare(left, right, std::integral_constant<int,
+struct mixed_sign_integers: compat::bool_constant<
     std::is_integral<Left>::value && std::is_integral<Right>::value
-      && (std::is_signed<Left>::value != std::is_signed<Right>::value)
-      ? (std::is_signed<Left>::value ? 1 : -1) : 0>{});
+      && (std::is_signed<Left>::value != std::is_signed<Right>::value)> {};
+
+OMNI_CONSTRAINED_TEMPLATE((typename Left, typename Right),
+  (!mixed_sign_integers<Left, Right>::value))
+constexpr auto less(const Left &left, const Right &right)
+  -> decltype(left < right) { return left < right; }
+
+// Exclude negative operands before the usual integer conversion. Once both
+// are nonnegative, their common type preserves both values. Unary + applies
+// integer promotions, avoiding bool-comparison warnings in the sign tests.
+OMNI_CONSTRAINED_TEMPLATE((typename Left, typename Right),
+  (mixed_sign_integers<Left, Right>::value))
+constexpr bool less(const Left &left, const Right &right) {
+  using common_type = typename std::common_type<Left, Right>::type;
+  return +left < 0 || (+right >= 0
+    && static_cast<common_type>(left) < static_cast<common_type>(right));
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename Left, typename Right),
+  (!mixed_sign_integers<Left, Right>::value))
+constexpr auto less_equal(const Left &left, const Right &right)
+  -> decltype(left <= right) { return left <= right; }
+
+OMNI_CONSTRAINED_TEMPLATE((typename Left, typename Right),
+  (mixed_sign_integers<Left, Right>::value))
+constexpr bool less_equal(const Left &left, const Right &right) {
+  using common_type = typename std::common_type<Left, Right>::type;
+  return +left < 0 || (+right >= 0
+    && static_cast<common_type>(left) <= static_cast<common_type>(right));
 }
 
 // Probe every child so policy validation rejects an incompatible later check

@@ -22,10 +22,9 @@ struct min_t final {
   Bound bound;
 
   template <typename T>
-  auto operator()(T value) const -> decltype(detail::compare(value, bound),
+  auto operator()(T value) const -> decltype(detail::less_equal(bound, value),
     compat::expected<T, error>{std::move(value)}) {
-    const auto order = detail::compare(value, bound);
-    if (order == detail::ordering::greater || order == detail::ordering::equal)
+    if (detail::less_equal(bound, value))
       return std::move(value);
     return compat::unexpected<error>{error::min};
   }
@@ -39,10 +38,9 @@ struct max_t final {
   Bound bound;
 
   template <typename T>
-  auto operator()(T value) const -> decltype(detail::compare(value, bound),
+  auto operator()(T value) const -> decltype(detail::less_equal(value, bound),
     compat::expected<T, error>{std::move(value)}) {
-    const auto order = detail::compare(value, bound);
-    if (order == detail::ordering::less || order == detail::ordering::equal)
+    if (detail::less_equal(value, bound))
       return std::move(value);
     return compat::unexpected<error>{error::max};
   }
@@ -56,9 +54,9 @@ struct gt_t final {
   Bound bound;
 
   template <typename T>
-  auto operator()(T value) const -> decltype(detail::compare(value, bound),
+  auto operator()(T value) const -> decltype(detail::less(bound, value),
     compat::expected<T, error>{std::move(value)}) {
-    if (detail::compare(value, bound) == detail::ordering::greater)
+    if (detail::less(bound, value))
       return std::move(value);
     return compat::unexpected<error>{error::gt};
   }
@@ -72,9 +70,9 @@ struct lt_t final {
   Bound bound;
 
   template <typename T>
-  auto operator()(T value) const -> decltype(detail::compare(value, bound),
+  auto operator()(T value) const -> decltype(detail::less(value, bound),
     compat::expected<T, error>{std::move(value)}) {
-    if (detail::compare(value, bound) == detail::ordering::less)
+    if (detail::less(value, bound))
       return std::move(value);
     return compat::unexpected<error>{error::lt};
   }
