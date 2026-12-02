@@ -827,6 +827,42 @@ struct lookup_table_data {
   static constexpr lookup_array<std::uint64_t, count> hashes =
     make_hashes(compat::make_index_sequence<count>{});
 
+#if 201402L <= OMNI_CPLUSPLUS
+  // Bucket chains compare only possible duplicates, without evaluating every
+  // pair of field names during compilation.
+  static constexpr bool unique() {
+    for (std::size_t index = 0; index != count; ++index)
+      for (auto next = links[index]; next != count; next = links[next])
+        if (hashes[index] == hashes[next]
+          && lookup_names_equal(names[index], names[next]))
+          return false;
+    return true;
+  }
+
+  struct buckets {
+    lookup_array<std::size_t, bucket_count> heads;
+    lookup_array<std::size_t, count> links;
+  };
+
+  // Reverse insertion preserves the existing first-index lookup order.
+  static constexpr buckets make_buckets() {
+    buckets result{};
+    for (std::size_t bucket = 0; bucket != bucket_count; ++bucket)
+      result.heads.values[bucket] = count;
+    for (std::size_t index = count; index != 0;) {
+      --index;
+      const auto bucket = hashes[index] & (bucket_count - 1);
+      result.links.values[index] = result.heads[bucket];
+      result.heads.values[bucket] = index;
+    }
+    return result;
+  }
+
+  static constexpr lookup_array<std::size_t, bucket_count> heads =
+    make_buckets().heads;
+  static constexpr lookup_array<std::size_t, count> links =
+    make_buckets().links;
+#else
   // Divide the pair range to bound C++11 constant-evaluation recursion depth.
   static constexpr bool unique(std::size_t begin = 0,
     std::size_t size = count * count) {
@@ -860,6 +896,7 @@ struct lookup_table_data {
     make_heads(compat::make_index_sequence<bucket_count>{});
   static constexpr lookup_array<std::size_t, count> links =
     make_next(compat::make_index_sequence<count>{});
+#endif
 
   template <typename Key>
   static std::size_t find_hashed(const Key &key) {
