@@ -5,6 +5,7 @@
 // need not provide these functions.
 
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/extensions/expect.hpp>
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/serialization/ryml/state.hpp>
 #include <omnirefl/serialization/ryml/with_diagnostics.hpp>
@@ -260,6 +261,17 @@ auto node_result(State state,
   result.report(node_function_error(std::move(mapped.error()), node));
 
   return {compat::nullopt, std::move(result.result.diagnostics)};
+}
+
+// Shared expectations carry the constraint failure; this backend adds location.
+template <typename T, typename State>
+auto node_result(State state, compat::expected<T, fn::expect::error> mapped,
+  ::ryml::ConstNodeRef node) -> with_diagnostics_t<T> {
+  return node_result(std::move(state),
+    std::move(mapped).transform_error([node](fn::expect::error) {
+      return core::make_issue(json::issue_code::out_of_range,
+        node_kind(node), node);
+    }), node);
 }
 
 OMNI_CONSTRAINED_TEMPLATE((typename T, typename Errors, typename State,

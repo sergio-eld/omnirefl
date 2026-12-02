@@ -1,4 +1,5 @@
 #include <omnirefl/serialization/ryml/with_diagnostics.hpp>
+#include <omnirefl/extensions/expect.hpp>
 
 #include <gtest/gtest.h>
 
@@ -65,6 +66,29 @@ TEST(with_diagnostics,
   EXPECT_TRUE(result.diagnostics);
   if (result.diagnostics)
     EXPECT_EQ("warning", *result.diagnostics);
+}
+
+// Composed application checks keep warnings when a later check rejects a value.
+TEST(with_diagnostics, expectation_composition_preserves_reports) {
+  const auto review = [](int value)
+    -> omni::ryml::with_diagnostics_t<int, std::string> {
+    return {value, "reviewed"};
+  };
+  const auto positive = [](int value)
+    -> omni::ryml::with_diagnostics_t<int, std::string> {
+    return value > 0
+      ? omni::ryml::with_diagnostics_t<int, std::string>{value, {}}
+      : omni::ryml::with_diagnostics_t<int, std::string>{
+          omni::compat::nullopt, "must be positive"};
+  };
+  const auto validate = omni::fn::expect::all(review, positive);
+  const auto accepted = validate(2);
+  const auto rejected = validate(-2);
+
+  EXPECT_EQ(2, accepted.value);
+  EXPECT_EQ("reviewed", accepted.diagnostics);
+  EXPECT_FALSE(rejected.value);
+  EXPECT_EQ("reviewed\nmust be positive", rejected.diagnostics);
 }
 
 struct sequence_case {

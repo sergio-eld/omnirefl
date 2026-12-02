@@ -80,8 +80,6 @@ struct record_policy_t:
   /** Validator for each named field, run after decoding; empty by default. */
   // validate_fields :: {field_name: validator}
   // validator :: T -> expected<T, Error> | with_diagnostics<T>
-  // FIXME: [high] Implement monadic validator composition and remove temporary
-  // (field_name, check, ...) entries; each field should have one validator.
   ValidateFields validate_fields OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_validate_fields;
 

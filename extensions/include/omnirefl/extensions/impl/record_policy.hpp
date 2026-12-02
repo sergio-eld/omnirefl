@@ -66,20 +66,14 @@ template <typename Key>
 struct is_policy_string_token<Key, compat::void_t<
     decltype(Key::equals(""))>>: std::true_type {};
 
-template <typename Field, typename Group, std::size_t... Index>
-constexpr bool valid_field_validators(compat::index_sequence<Index...>) {
-  return compat::conjunction<policy_validator_for<
-    const typename std::tuple_element<Index + 1, Group>::type &,
-    typename Field::type>...>::value;
-}
-
 template <typename Field, typename Group>
 constexpr bool valid_selected_validators(std::false_type) { return true; }
 
 template <typename Field, typename Group>
 constexpr bool valid_selected_validators(std::true_type) {
-  return valid_field_validators<Field, Group>(
-    compat::make_index_sequence<std::tuple_size<Group>::value - 1>{});
+  return policy_validator_for<
+    const typename std::tuple_element<1, Group>::type &,
+    typename Field::type>::value;
 }
 
 template <typename Field, typename Group>

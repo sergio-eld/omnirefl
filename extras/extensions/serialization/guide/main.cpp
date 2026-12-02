@@ -69,7 +69,7 @@
  *   advanced.missing_field_defaults - values for omitted input fields
  *   advanced.member_initializer_defaults - declared C++ member initializers
  *   advanced.policy_aliases - alternate record field and enum names
- *   advanced.field_validation - validate decoded fields without changing them
+ *   advanced.field_validation - named checks and composed field validation
  *   advanced.record_validation - validate whole records, including nested ones
  *   advanced.path_specific_mapping - customize one use of a nested type
  *   advanced.tree_ownership - choose owning or borrowed string storage
@@ -106,8 +106,9 @@
 
 #include <omnirefl/functional.hpp>
 
-// Mapping callables, parsing, config, and diagnostics.
+// Mapping callables, parsing, config, diagnostics, and shared value checks.
 #include <omnirefl/serialization/ryml.hpp>
+#include <omnirefl/extensions/expect.hpp>
 
 #include <algorithm>
 #include <charconv>
@@ -1913,16 +1914,6 @@ struct interval {
 
 struct schedule { std::vector<interval> windows; };
 
-auto nonnegative(int value)
-  -> omni::compat::expected<int, omni::ryml::issue> {
-  if (value < 0)
-    return omni::compat::unexpected{omni::ryml::core::make_issue(
-      omni::json::issue_code::out_of_range,
-      omni::json::value_kind::integer, ::ryml::ConstNodeRef{})};
-
-  return value;
-}
-
 auto ordered(interval value)
   -> omni::compat::expected<interval, omni::ryml::issue> {
   if (value.end < value.begin)
@@ -1942,16 +1933,22 @@ const auto omni::ryml::cp::to_type<policy_validation::interval> =
       return policy
         .tdm_validate_fields([](auto) {
           return omni::mapping::validators_dict(
-            std::tuple{"begin", &policy_validation::nonnegative},
-            std::tuple{"end", &policy_validation::nonnegative});
+            std::tuple{"begin", omni::fn::expect::non_negative
+              && omni::fn::expect::max(100)},
+            std::tuple{"end", omni::fn::expect::non_negative});
         })
         .tdm_finalize([](auto) { return policy_validation::ordered; });
     });
 
-/** `.validate_fields` associates C++ field names with value-preserving checks.
- * Validators receive the decoded field and return `expected<T, issue>` or
- * `with_diagnostics_t<T>`. A failed check prevents a mapped result; its issue
- * receives the field's document path. Here both bounds must be nonnegative. */
+/** `.validate_fields` pairs each field name with one validator.
+ * Shared `fn::expect` checks return `expected<T, fn::expect::error>`; JSON/YAML
+ * attaches the field's document path on failure. `min`/`max` are inclusive,
+ * `gt`/`lt` strict; `in_range(low, high)` combines inclusive bounds.
+ * `&&` stops on failure, `||` selects the first success, and `!` accepts a
+ * rejected value. Alternatives and negation require copyable values and
+ * discard rejected results; conjunction preserves accumulated diagnostics.
+ * Custom validators return `expected<T, issue>` or `with_diagnostics_t<T>`.
+ * Use `expect::all`/`any` for callbacks with the same result type. */
 TEST(advanced, field_validation) {
   const omni::ryml::with_diagnostics_t valid = omni::ryml::deserialize(
     omni::type<policy_validation::interval>, R"({"begin": 1, "end": 3})");

@@ -28,30 +28,6 @@ struct connection {
   int retries = 3;
 };
 
-// TODO: [high] Add composable fn::expect_min/expect_max validators to replace
-// these local bound checks.
-struct nonnegative {
-  auto operator()(int value) const
-    -> omni::compat::expected<int, omni::ryml::issue> {
-    if (value < 0)
-      return omni::compat::unexpected<omni::ryml::issue>{
-        omni::ryml::core::make_issue(omni::json::issue_code::out_of_range,
-          omni::json::value_kind::integer, ::ryml::ConstNodeRef{})};
-    return value;
-  }
-};
-
-struct at_most_one_hundred {
-  auto operator()(int value) const
-    -> omni::compat::expected<int, omni::ryml::issue> {
-    if (100 < value)
-      return omni::compat::unexpected<omni::ryml::issue>{
-        omni::ryml::core::make_issue(omni::json::issue_code::out_of_range,
-          omni::json::value_kind::integer, ::ryml::ConstNodeRef{})};
-    return value;
-  }
-};
-
 struct review_label {
   auto operator()(std::string value) const
     -> omni::ryml::with_diagnostics_t<std::string> {
@@ -84,17 +60,15 @@ struct interval_aliases {
   }
 };
 
-// FIXME: [high] Replace the two-check "begin" tuple with one composed
-// validator once monadic validator composition is implemented.
 struct interval_validators {
   auto operator()(const std::tuple<> &) const
     -> decltype(omni::mapping::validators_dict(
-      std::make_tuple("begin", nonnegative{}, at_most_one_hundred{}),
-      std::make_tuple("end", nonnegative{}),
+      std::make_tuple("begin", omni::fn::expect::in_range(0, 100)),
+      std::make_tuple("end", omni::fn::expect::non_negative),
       std::make_tuple("label", review_label{}))) {
     return omni::mapping::validators_dict(
-      std::make_tuple("begin", nonnegative{}, at_most_one_hundred{}),
-      std::make_tuple("end", nonnegative{}),
+      std::make_tuple("begin", omni::fn::expect::in_range(0, 100)),
+      std::make_tuple("end", omni::fn::expect::non_negative),
       std::make_tuple("label", review_label{}));
   }
 };
@@ -237,12 +211,18 @@ struct settings {
   long total;
 };
 
+// An int-only user validator must leave the double/long sibling fields alone.
+auto nonnegative(int value)
+  -> omni::compat::expected<int, omni::fn::expect::error> {
+  return omni::fn::expect::non_negative(value);
+}
+
 struct field_checks {
   auto operator()(const std::tuple<> &) const
     -> decltype(std::make_tuple(
-      std::make_tuple("age", policy_examples::nonnegative{}))) {
+      std::make_tuple("age", &nonnegative))) {
     return std::make_tuple(
-      std::make_tuple("age", policy_examples::nonnegative{}));
+      std::make_tuple("age", &nonnegative));
   }
 };
 
