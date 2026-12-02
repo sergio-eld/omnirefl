@@ -26,13 +26,10 @@
 #  include <tl/optional.hpp>
 #endif
 
-#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
-#  include <variant>
-#else
+#if !defined(__cpp_lib_variant) || __cpp_lib_variant < 201606L \
+  || defined(MPARK_VARIANT_HPP)
 #  include <mpark/variant.hpp>
-#endif
 
-#if defined(MPARK_VARIANT_HPP)
 // Register the fallback or MPark explicitly included before this header.
 // Qualified specializations follow the selected std or Omni declarations.
 template <typename... Alternative>

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+// Direct MPark cases also run when compatibility selects std::variant.
 #include <mpark/variant.hpp>
 #include <omnirefl/extensions/compat.hpp>
 
