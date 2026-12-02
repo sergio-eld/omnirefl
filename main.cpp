@@ -6950,9 +6950,11 @@ std::string reflectable_head(const meta::nm_qual_type &t,
     documentation_method(annotation));
 }
 
-// FIXME: [high] Preserve the discovery root of saved paths. Callers anchor
-// them at the nested type's declaration owner, which can lose private metadata
-// when public aliases or traits expose a type from another record.
+// FIXME: [low] Keep saved access paths consistent with their rendering root.
+// For root::type = owner and owner::value_type = item, replaying [type,
+// value_type] from owner produces owner::type::value_type instead of the valid
+// owner::value_type. This uncommon route is avoidable by reflecting owner
+// directly. See alias_dependency.DISABLED_indirect_public_alias_exposes_type.
 std::string format_accessed_type(std::string root,
   const meta::type_access_path &path) {
   return std::ranges::fold_left(path.steps,

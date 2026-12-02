@@ -518,6 +518,37 @@ TEST(alias_dependency, compound_wrapper_alias) {
     dependency_types::compound_alias::root{}));
 }
 
+namespace indirect_public_alias {
+
+struct owner {
+private:
+  struct item { int value; };
+
+public:
+  using value_type = item;
+};
+
+struct root { using type = owner; };
+
+struct query_item_metadata {
+  template <typename Binding>
+  bool operator()(Binding) const {
+    using item = typename Binding::type::type::value_type;
+
+    return omni::is_reflected<item>::value;
+  }
+};
+
+} // namespace indirect_public_alias
+
+// FIXME: [low] The public aliases expose item, but generation replays root's
+// path from owner and loses its metadata. Reflecting owner directly avoids it.
+TEST(alias_dependency, DISABLED_indirect_public_alias_exposes_type) {
+  EXPECT_TRUE(omni::reflected_call(
+    indirect_public_alias::query_item_metadata{},
+    indirect_public_alias::root{}));
+}
+
 TEST(template_dependency, tuple_traits_expose_logical_elements) {
   const auto result = omni::reflected_call(tuple_protocol::inspect{},
     tuple_protocol::root{});
