@@ -534,7 +534,8 @@ template <typename T, typename State, typename Policy, typename Finalizer>
 auto map_record(State context, ::ryml::ConstNodeRef node,
   const Policy &policy, Finalizer finalizer)
   -> typename Finalizer::result_type {
-  return map_record_fields<T>(std::move(context), node, policy,
+  // ADL would complete the field tuple just to find this private helper.
+  return detail::map_record_fields<T>(std::move(context), node, policy,
     std::move(finalizer),
     omni::type_t<readable_record_fields_t<T, Policy>>{});
 }
