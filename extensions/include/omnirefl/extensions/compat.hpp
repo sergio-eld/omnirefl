@@ -26,6 +26,10 @@
 #  include <tl/optional.hpp>
 #endif
 
+#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
+#  include <variant>
+#endif
+
 #if !defined(__cpp_lib_variant) || __cpp_lib_variant < 201606L \
   || defined(MPARK_VARIANT_HPP)
 #  include <mpark/variant.hpp>
