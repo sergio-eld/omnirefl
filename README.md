@@ -758,6 +758,8 @@ The traits in `<omnirefl/traits.hpp>` use the standard tuple/variant protocols
 by default and can be specialized for custom types. MPark.Variant support is
 in `<omnirefl/compat/mpark_variant.hpp>`, included automatically by extensions
 when using mpark as their variant implementation.
+See `advanced.custom_dependency_protocols` in the
+[comprehensive guide](extras/examples/comprehensive_guide/main.cpp).
 
 Types declared privately can still be discovered through a public field or a
 supported public alias such as `value_type`.

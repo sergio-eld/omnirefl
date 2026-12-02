@@ -43,6 +43,7 @@
  *   advanced.primary_record_templates - primary-template metadata
  *   advanced.reflected_value_query - query metadata from an existing value
  *   advanced.metadata_skips - skip metadata, preserve discovery protocols
+ *   advanced.custom_dependency_protocols - expose custom tuple/variant elements
  *   advanced.nested_enum_metadata - enclosing names and documentation
  *   advanced.non_dependent_queries - guard early concrete-type queries
  *
@@ -67,7 +68,7 @@
 // Public reflection entry point, metadata queries, and object bindings.
 #include <omnirefl/reflected_scope.hpp>
 
-#include <mpark/variant.hpp>
+#include <omnirefl/compat/mpark_variant.hpp>
 
 #include <array>
 #include <functional>
@@ -1510,6 +1511,51 @@ TEST(advanced, metadata_skips) {
 
   EXPECT_FALSE(result.view_reflected);
   EXPECT_TRUE(result.element_reflected);
+}
+
+namespace dependency_protocols {
+
+// The variant implementation need not expose its storage to reflection.
+template <typename... Alternative>
+class choice;
+
+struct message { std::string text; };
+struct root { using type = choice<message, int>; };
+
+} // namespace dependency_protocols
+
+namespace omni {
+
+template <typename... Alternative>
+struct variant_size<dependency_protocols::choice<Alternative...>>:
+    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
+
+template <std::size_t Index, typename... Alternative>
+struct variant_alternative<Index,
+  dependency_protocols::choice<Alternative...>>:
+    std::tuple_element<Index, std::tuple<Alternative...>> {};
+
+} // namespace omni
+
+/** Specialize `omni::variant_alternative` to expose alternative types;
+ * `omni::variant_size` supplies their count. Custom tuples use
+ * `omni::tuple_element` and `omni::tuple_size` instead. Existing standard
+ * protocols work by default.
+ * These traits enable dependency discovery; they do not provide visitation or
+ * serialization. MPark.Variant's adapter is in `compat/mpark_variant.hpp`.
+ */
+TEST(advanced, custom_dependency_protocols) {
+  const auto name = omni::reflected_call(
+    [](omni::record_meta auto record) -> std::string_view {
+      using Root = typename decltype(record)::reflected_type;
+      using Message = typename omni::variant_alternative<0,
+        typename Root::type>::type;
+
+      return omni::reflected(omni::type<Message>).type_name();
+    },
+    omni::type<dependency_protocols::root>);
+
+  EXPECT_EQ("message", name);
 }
 
 namespace nested_declarations {
