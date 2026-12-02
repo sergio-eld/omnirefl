@@ -395,7 +395,8 @@ constexpr bool is() {
 using std::tuple_size;
 using std::tuple_element;
 
-#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
+// Older libraries also provide these traits under the 201603 feature revision.
+#if defined(__cpp_lib_variant)
 using std::variant_size;
 using std::variant_alternative;
 #else

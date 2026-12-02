@@ -1,5 +1,6 @@
 #pragma once
 
+#include <omnirefl/compat.hpp>
 #include <omnirefl/traits.hpp>
 
 #if defined(__has_include)
@@ -26,12 +27,11 @@
 #  include <tl/optional.hpp>
 #endif
 
-#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
+#if defined(__cpp_lib_variant)
 #  include <variant>
 #endif
 
-#if !defined(__cpp_lib_variant) || __cpp_lib_variant < 201606L \
-  || defined(MPARK_VARIANT_HPP)
+#if !defined(__cpp_lib_variant) || defined(MPARK_VARIANT_HPP)
 #  include <mpark/variant.hpp>
 
 // Register the fallback or MPark explicitly included before this header.
@@ -83,7 +83,7 @@ using tl::expected;
 using tl::unexpected;
 #endif
 
-#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
+#if defined(__cpp_lib_variant)
 using std::variant;
 using std::monostate;
 using std::visit;

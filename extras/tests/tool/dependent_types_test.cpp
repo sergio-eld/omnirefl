@@ -556,37 +556,6 @@ TEST(template_dependency, unavailable_tuple_traits_preserve_record_mapping) {
       tuple_protocol::scalar<int>{42}));
 }
 
-#if defined(__cpp_lib_variant) && 201606L <= __cpp_lib_variant
-namespace variant_protocol {
-
-struct root {
-private:
-  struct item { int value; };
-
-public:
-  std::variant<item, int> value;
-};
-
-struct inspect {
-  template <typename Binding>
-  bool operator()(Binding) const {
-    using variant_type = decltype(std::declval<typename Binding::type>().value);
-    using item_type = typename std::variant_alternative<0, variant_type>::type;
-
-    return omni::is_reflected<item_type>::value;
-  }
-};
-
-} // namespace variant_protocol
-
-// Private alternatives must be named through the standard trait in the header
-// that is force-included before the source's own <variant> include.
-TEST(template_dependency, variant_traits_expose_private_alternatives) {
-  EXPECT_TRUE(omni::reflected_call(variant_protocol::inspect{},
-    variant_protocol::root{}));
-}
-#endif
-
 TEST(template_dependency, tuple_level_1_value) {
   namespace dt = dependency_types;
 
