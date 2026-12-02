@@ -11,6 +11,7 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
+#include <initializer_list>
 #include <memory>
 #include <tuple>
 #include <type_traits>
@@ -376,24 +377,21 @@ auto process_record_members(node_accumulator<State> *result,
     compat::optional<typename Finalizer::result_type::value_type> *value;
   } frame{result, object, *values, pending, policy, nullptr};
 
-  // Expanding both packs avoids MSVC's recursive tuple/get instantiations.
-  // C++11 initializer lists preserve field order; && skips stopped traversal.
-  bool proceed = true;
-  const int checked[] = {0,
-    (proceed = proceed
-      && process_record_presence_event<Index, Field>(&frame), 0)...};
-  static_cast<void>(checked);
-  const int mapped[] = {0,
-    (proceed = proceed
-      && process_record_member<Record, Index, Field>(&frame), 0)...};
-  static_cast<void>(mapped);
+  // C++11 braced-list evaluation orders both passes without recursive tuples.
+  // The accumulator already owns the stop state; skip later fields once set.
+  static_cast<void>(std::initializer_list<int>{
+    (!result->stopped()
+      && process_record_presence_event<Index, Field>(&frame), 0)...,
+    (!result->stopped()
+      && process_record_member<Record, Index, Field>(&frame), 0)...});
+
   if (!result->result.value)
     return {compat::nullopt, std::move(result->result.diagnostics)};
 
   // Construct the output after traversal, keeping it unaliased while mapping.
   compat::optional<typename Finalizer::result_type::value_type> value{};
   frame.value = &value;
-  if (proceed)
+  if (!result->stopped())
     finalizer(&frame);
   return {std::move(value), std::move(result->result.diagnostics)};
 }
