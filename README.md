@@ -757,7 +757,7 @@ Additional reflected types are discovered through:
 The traits in `<omnirefl/traits.hpp>` use the standard tuple/variant protocols
 by default and can be specialized for custom types. Extensions register their
 MPark.Variant fallback automatically.
-See `advanced.custom_dependency_protocols` in the
+See `advanced.custom_variant` in the
 [comprehensive guide](extras/examples/comprehensive_guide/main.cpp).
 
 Types declared privately can still be discovered through a public field or a

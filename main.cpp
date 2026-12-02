@@ -5731,7 +5731,9 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   const bool suppressed = diagnostics.getSuppressAllDiagnostics();
   diagnostics.setSuppressAllDiagnostics(true);
   const llvm::scope_exit restore_diagnostics{
-    [&] { diagnostics.setSuppressAllDiagnostics(suppressed); }};
+    [&diagnostics, suppressed] {
+      diagnostics.setSuppressAllDiagnostics(suppressed);
+    }};
 
   const auto lookup = [&sema, location](clang::DeclContext *owner,
                         std::string_view name) -> clang::NamedDecl * {
@@ -6119,6 +6121,19 @@ collected_dependencies recursively_collect_dependency_types(
         && !has_incomplete_argument
         && (!member_aliases_view(*primary_definition).empty()
           || (needs_bases && 0 != primary_definition->getNumBases()))) {
+        // Optional alias discovery can encounter ill-formed storage. Isolate
+        // synthetic diagnostics just as for indexed protocol queries above.
+        auto &diagnostics = sema.getDiagnostics();
+        const bool suppressed = diagnostics.getSuppressAllDiagnostics();
+        diagnostics.setSuppressAllDiagnostics(true);
+        const llvm::scope_exit restore_diagnostics{
+          [&diagnostics, suppressed] {
+            diagnostics.setSuppressAllDiagnostics(suppressed);
+          }};
+        clang::Sema::SFINAETrap substitution(sema,
+          /*WithAccessChecking=*/true);
+        clang::DiagnosticErrorTrap errors(diagnostics);
+
         callers.clear();
         const bool failed = sema.InstantiateClassTemplateSpecialization(
           point_of_instantiation,
@@ -6128,7 +6143,8 @@ collected_dependencies recursively_collect_dependency_types(
           specialization->hasStrictPackMatch());
         cur_definition = cur_decl->getDefinition();
 
-        if (failed
+        if (failed || errors.hasErrorOccurred()
+          || substitution.hasErrorOccurred()
           || specialization->isInvalidDecl()
           || !cur_definition
           || cur_definition->isInvalidDecl()) {

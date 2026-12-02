@@ -30,19 +30,18 @@
 #  include <variant>
 #else
 #  include <mpark/variant.hpp>
+#endif
 
-namespace omni {
-
-// Read alternative types without instantiating the variant's storage.
+#if defined(MPARK_VARIANT_HPP)
+// Register the fallback or MPark explicitly included before this header.
+// Qualified specializations follow the selected std or Omni declarations.
 template <typename... Alternative>
-struct variant_size<mpark::variant<Alternative...>>:
+struct omni::variant_size<mpark::variant<Alternative...>>:
     std::integral_constant<std::size_t, sizeof...(Alternative)> {};
 
 template <std::size_t Index, typename... Alternative>
-struct variant_alternative<Index, mpark::variant<Alternative...>>:
-    tuple_element<Index, std::tuple<Alternative...>> {};
-
-} // namespace omni
+struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
+    std::tuple_element<Index, std::tuple<Alternative...>> {};
 #endif
 
 // The extensions use expected's monadic operations, not just value storage.
