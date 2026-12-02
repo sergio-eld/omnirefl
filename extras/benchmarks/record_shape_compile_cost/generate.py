@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 
 output = Path(sys.argv[1])
-for width in (20, 80, 160):
+for width in map(int, sys.argv[2:] or (20, 80, 160)):
     fields = ''.join('  int m{}{{}};\n'.format(i) for i in range(width))
     record = ('#include <omnirefl/serialization/ryml.hpp>\n\n'
               'struct record {\n' + fields + '};\n\n')

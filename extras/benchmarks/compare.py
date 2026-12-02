@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare backend compilation of one fixed CMake workload against two source refs.
 
-Run inside the chosen Linux compiler container; see docs/performance-tracking.md.
+Run inside the chosen compiler container; see docs/performance-tracking.md.
 The installed instrumentation tool, dependencies, workload, flags and build type
 stay fixed. Only OMNI_PERF_SOURCE_DIR changes. No checkout is changed, and this
 script is never invoked by CI.
@@ -12,6 +12,7 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import statistics
 import subprocess
@@ -61,32 +62,109 @@ def snapshot(repository, ref, destination, excluded):
     return git(repository, 'rev-parse', ref).decode().strip()
 
 
-def launcher(arguments):
-    # A separate process measures each compiler invocation, excluding reflection,
-    # linking and unrelated targets. Linux reports ru_maxrss in KiB.
+def measure_windows(command):
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = [('process_time', ctypes.c_int64), ('job_time', ctypes.c_int64),
+                    ('flags', wintypes.DWORD), ('minimum_working', ctypes.c_size_t),
+                    ('maximum_working', ctypes.c_size_t), ('active_processes', wintypes.DWORD),
+                    ('affinity', ctypes.c_size_t), ('priority', wintypes.DWORD),
+                    ('scheduling', wintypes.DWORD)]
+
+    class JobLimits(ctypes.Structure):
+        _fields_ = [('basic', BasicLimits), ('io', ctypes.c_uint64 * 6),
+                    ('process_limit', ctypes.c_size_t), ('job_limit', ctypes.c_size_t),
+                    ('peak_process', ctypes.c_size_t), ('peak_job', ctypes.c_size_t)]
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    kernel.SetInformationJobObject.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.QueryInformationJobObject.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        limits = JobLimits()
+        limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits),
+                                              ctypes.sizeof(limits)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        # Gate a worker before it starts the compiler. Attaching an already
+        # running GCC driver races its cc1plus child and can miss its memory.
+        started = time.monotonic()
+        with subprocess.Popen([sys.executable, __file__, '--job-worker', *command],
+                              stdin=subprocess.PIPE) as process:
+            if not kernel.AssignProcessToJobObject(job, int(process._handle)):
+                process.kill()
+                raise ctypes.WinError(ctypes.get_last_error())
+            process.stdin.write(b'\n')
+            process.stdin.close()
+            process.wait()
+            elapsed = time.monotonic() - started
+            if not kernel.QueryInformationJobObject(job, 9, ctypes.byref(limits),
+                                                    ctypes.sizeof(limits), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            return process.returncode, elapsed, {
+                'peak_memory_bytes': limits.peak_job,
+                'memory_metric': 'process_tree_commit',
+            }
+    finally:
+        kernel.CloseHandle(job)
+
+
+def measure(command):
+    if os.name == 'nt':
+        return measure_windows(command)
     import resource
-    directory, label = Path(arguments[0]), arguments[1]
-    command = arguments[2:]
     started = time.monotonic()
     process = subprocess.run(command)
-    output = Path(command[command.index('-o') + 1]) if '-o' in command else None
+    rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    # macOS reports bytes; Linux reports KiB. Neither includes simultaneous
+    # process-tree memory, so do not compare this metric with Windows commit.
+    return process.returncode, time.monotonic() - started, {
+        'peak_memory_bytes': rss if sys.platform == 'darwin' else rss * 1024,
+        'memory_metric': 'rss',
+    }
+
+
+def compiler_output(command):
+    for index, argument in enumerate(command):
+        if argument in ('-o', '/Fo'):
+            return Path(command[index + 1])
+        if argument.startswith('/Fo'):
+            return Path(argument[3:])
+    return None
+
+
+def launcher(arguments):
+    # Measure compiler work only; reflection, linking and CMake are excluded.
+    directory, label = Path(arguments[0]), arguments[1]
+    command = arguments[2:]
+    result, elapsed, memory = measure(command)
+    output = compiler_output(command)
     record = {
-        'label': label, 'command': command, 'exit': process.returncode,
+        'label': label, 'command': command, 'exit': result,
         'sample': int(os.environ.get('OMNI_PERF_SAMPLE', '0')),
-        'seconds': time.monotonic() - started,
-        'peak_rss_kib': resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss,
-        'object': str(output) if output else None,
+        'seconds': elapsed, **memory,
+        'object': output.as_posix() if output else None,
         'object_bytes': output.stat().st_size if output and output.exists() else None,
     }
     directory.mkdir(parents=True, exist_ok=True)
     name = hashlib.sha256(json.dumps(command).encode()).hexdigest()[:12]
     (directory / (label + '-' + name + '-' + str(os.getpid()) + '.json')) \
         .write_text(json.dumps(record, indent=2) + '\n')
-    if process.returncode < 0:
-        print('Compiler terminated by signal {}'.format(-process.returncode),
+    if result < 0 and os.name != 'nt':
+        print('Compiler terminated by signal {}'.format(-result),
               file=sys.stderr)
-        return 128 - process.returncode
-    return process.returncode
+        return 128 - result
+    return result
 
 
 def summary(output, targets, repetitions):
@@ -111,7 +189,12 @@ def summary(output, targets, repetitions):
                                  'expected one object per sample 0..{}, got {}. '
                                  'Inspect logs and raw records in {}'.format(
                                      target, label, repetitions - 1, samples, output))
-    lines = ['| Target | Ref | Time, median (s) | Time CV | Peak RSS (MiB) | Object (KiB) | Time / baseline |',
+    metrics = {r['memory_metric'] for r in records if r.get('memory_metric')}
+    if len(metrics) != 1:
+        raise SystemExit('A comparison must use one memory metric')
+    lines = ['Memory metric: {}.\n'.format(next(iter(metrics))),
+             '| Target | Ref | Time, median (s) | Time CV | Peak memory (MiB) | '
+             'Object (KiB) | Time / baseline |',
              '| --- | --- | ---: | ---: | ---: | ---: | ---: |']
     for (target, label), group in sorted(groups.items()):
         seconds = [r['seconds'] for r in group]
@@ -119,7 +202,7 @@ def summary(output, targets, repetitions):
         baseline = statistics.median(r['seconds'] for r in groups[target, 'baseline'])
         lines.append('| {} | {} | {:.3f} | {:.1f}% | {:.1f} | {:.1f} | {:.2f}x |'.format(
             target, label, statistics.median(seconds), cv,
-            statistics.median(r['peak_rss_kib'] for r in group) / 1024,
+            statistics.median(r['peak_memory_bytes'] for r in group) / 2**20,
             statistics.median(r['object_bytes'] for r in group) / 1024,
             statistics.median(seconds) / baseline))
     result = '\n'.join(lines) + '\n'
@@ -153,10 +236,15 @@ def main():
     shutil.copytree(str(args.project), str(project))
     shutil.copy2(__file__, str(output / 'compare.py'))
     metadata = vars(args).copy()
-    import resource
-    metadata.update(platform=os.uname(), compiler_version=subprocess.check_output(
-        [args.compiler, '--version']).decode(),
-        stack_limit_bytes=resource.getrlimit(resource.RLIMIT_STACK), refs={})
+    compiler_probe = subprocess.run(
+        [args.compiler] if Path(args.compiler).stem.lower() == 'cl'
+        else [args.compiler, '--version'], stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, universal_newlines=True)
+    metadata.update(platform=platform.uname(), compiler_version=compiler_probe.stdout,
+                    python=sys.version, refs={})
+    if os.name != 'nt':
+        import resource
+        metadata['stack_limit_bytes'] = resource.getrlimit(resource.RLIMIT_STACK)
     builds = {}
     for label, ref in [('baseline', args.baseline), ('current', args.current)]:
         source = Path(ref)
@@ -193,8 +281,9 @@ def main():
             for label in (['baseline', 'current'] if repetition % 2 == 0
                           else ['current', 'baseline']):
                 build = builds[label]
-                for path in build.glob('**/CMakeFiles/' + target + '.dir/**/*.o'):
-                    path.unlink()
+                for suffix in ('.o', '.obj'):
+                    for path in build.glob('**/CMakeFiles/' + target + '.dir/**/*' + suffix):
+                        path.unlink()
                 print('Compiling {} {} {}/{}'.format(target, label, repetition + 1,
                                                      args.repetitions), flush=True)
                 run(['cmake', '--build', str(build), '--target', target,
@@ -205,5 +294,9 @@ def main():
 
 
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == '--job-worker':
+        if sys.stdin.buffer.read(1) != b'\n':
+            raise SystemExit('Compiler worker was not attached to its memory job')
+        sys.exit(subprocess.call(sys.argv[2:]))
     sys.exit(launcher(sys.argv[2:]) if len(sys.argv) > 1 and sys.argv[1] == '--launcher'
              else main())
