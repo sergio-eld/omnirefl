@@ -10,12 +10,6 @@
 #include <utility>
 #include <vector>
 
-#if 201703L <= OMNI_CPLUSPLUS && defined(__has_include)
-#  if __has_include(<variant>)
-#    include <variant>
-#  endif
-#endif
-
 namespace tuple_protocol {
 
 struct item { int value; };
@@ -59,25 +53,25 @@ struct tuple_size<tuple_protocol::scalar<T>> {
 
 namespace custom_discovery {
 
-struct tuple_item { int value; };
 struct variant_item { int value; };
 struct mpark_item { int value; };
-struct packet {};
-struct choice {};
-struct root { packet tuple; choice variant; };
+// Discovery must not instantiate storage when indexed traits expose the types.
+template <typename T>
+struct storage;
+
+template <typename T>
+struct choice: storage<T> {};
+
+struct root { using type = choice<variant_item>; };
 struct mpark_root { using type = mpark::variant<int, mpark_item>; };
 
 struct inspect {
   template <typename Binding>
-  std::pair<bool, bool> operator()(Binding) const {
-    using tuple_type = decltype(std::declval<typename Binding::type>().tuple);
-    using variant_type =
-      decltype(std::declval<typename Binding::type>().variant);
-    using first = typename omni::tuple_element<0, tuple_type>::type;
-    using second = typename omni::variant_alternative<0, variant_type>::type;
+  bool operator()(Binding) const {
+    using variant_type = typename Binding::type::type;
+    using item = typename omni::variant_alternative<0, variant_type>::type;
 
-    return {omni::is_reflected<first>::value,
-      omni::is_reflected<second>::value};
+    return omni::is_reflected<item>::value;
   }
 };
 
@@ -93,22 +87,13 @@ struct inspect_mpark {
 
 } // namespace custom_discovery
 
-template <>
-struct omni::tuple_size<custom_discovery::packet>:
+template <typename T>
+struct omni::variant_size<custom_discovery::choice<T>>:
     std::integral_constant<std::size_t, 1> {};
 
-template <>
-struct omni::tuple_element<0, custom_discovery::packet> {
-  using type = custom_discovery::tuple_item;
-};
-
-template <>
-struct omni::variant_size<custom_discovery::choice>:
-    std::integral_constant<std::size_t, 1> {};
-
-template <>
-struct omni::variant_alternative<0, custom_discovery::choice> {
-  using type = custom_discovery::variant_item;
+template <typename T>
+struct omni::variant_alternative<0, custom_discovery::choice<T>> {
+  using type = T;
 };
 
 namespace dependency_types {
@@ -554,12 +539,9 @@ TEST(template_dependency, tuple_traits_expose_logical_elements) {
 }
 
 // Discovery traits expose types independently of storage and visitation.
-TEST(template_dependency, custom_discovery_traits) {
-  const auto result = omni::reflected_call(custom_discovery::inspect{},
-    custom_discovery::root{});
-
-  EXPECT_TRUE(result.first);
-  EXPECT_TRUE(result.second);
+TEST(template_dependency, custom_variant_discovery_traits) {
+  EXPECT_TRUE(omni::reflected_call(custom_discovery::inspect{},
+    custom_discovery::root{}));
 }
 
 // Only an alias names the variant, so its storage need not be instantiated.

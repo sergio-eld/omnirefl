@@ -5947,13 +5947,16 @@ collected_dependencies recursively_collect_dependency_types(
 
   std::map<const clang::CXXRecordDecl *, std::optional<compound_protocol>>
     compound_protocols;
-  const auto protocol_for = [&](const clang::CXXRecordDecl *record)
+  const auto protocol_for =
+    [&sema, point_of_instantiation, &callers, &compound_protocols](
+      const clang::CXXRecordDecl *record)
     -> const std::optional<compound_protocol> & {
     const auto key = record->getCanonicalDecl();
     if (const auto found = compound_protocols.find(key);
       found != compound_protocols.end())
       return found->second;
 
+    // Trait instantiation can materialize bodies and invalidate caller lookup.
     callers.clear();
     return compound_protocols
       .emplace(key,
@@ -6105,12 +6108,17 @@ collected_dependencies recursively_collect_dependency_types(
           continue;
       }
 
-      // A dependent wrapper may not have been instantiated by the program,
-      // but its supported aliases still form part of the dependency protocol.
+      // Indexed protocols do not need storage bases. User tuple records still
+      // need their own record metadata; non-protocol wrappers retain discovery
+      // through inherited aliases.
+      const bool needs_bases = !is_compound_dependency
+        || (!is_variant && !cur_decl->isInStdNamespace());
+
+      // Complete otherwise-unused wrappers when supported aliases need them.
       if (primary_definition && !is_partial && !is_explicit
         && !has_incomplete_argument
         && (!member_aliases_view(*primary_definition).empty()
-          || 0 != primary_definition->getNumBases())) {
+          || (needs_bases && 0 != primary_definition->getNumBases()))) {
         callers.clear();
         const bool failed = sema.InstantiateClassTemplateSpecialization(
           point_of_instantiation,
