@@ -1524,18 +1524,15 @@ struct root { using type = choice<message, int>; };
 
 } // namespace dependency_protocols
 
-namespace omni {
-
+// Qualified specializations also work when the names import standard traits.
 template <typename... Alternative>
-struct variant_size<dependency_protocols::choice<Alternative...>>:
+struct omni::variant_size<dependency_protocols::choice<Alternative...>>:
     std::integral_constant<std::size_t, sizeof...(Alternative)> {};
 
 template <std::size_t Index, typename... Alternative>
-struct variant_alternative<Index,
+struct omni::variant_alternative<Index,
   dependency_protocols::choice<Alternative...>>:
     std::tuple_element<Index, std::tuple<Alternative...>> {};
-
-} // namespace omni
 
 /** Specialize `omni::variant_alternative` to expose alternative types;
  * `omni::variant_size` supplies their count. Custom tuples use

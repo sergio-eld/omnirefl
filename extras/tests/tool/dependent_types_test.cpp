@@ -93,27 +93,23 @@ struct inspect_mpark {
 
 } // namespace custom_discovery
 
-namespace omni {
-
 template <>
-struct tuple_size<custom_discovery::packet>:
+struct omni::tuple_size<custom_discovery::packet>:
     std::integral_constant<std::size_t, 1> {};
 
 template <>
-struct tuple_element<0, custom_discovery::packet> {
+struct omni::tuple_element<0, custom_discovery::packet> {
   using type = custom_discovery::tuple_item;
 };
 
 template <>
-struct variant_size<custom_discovery::choice>:
+struct omni::variant_size<custom_discovery::choice>:
     std::integral_constant<std::size_t, 1> {};
 
 template <>
-struct variant_alternative<0, custom_discovery::choice> {
+struct omni::variant_alternative<0, custom_discovery::choice> {
   using type = custom_discovery::variant_item;
 };
-
-} // namespace omni
 
 namespace dependency_types {
 
