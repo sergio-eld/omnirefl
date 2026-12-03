@@ -5,15 +5,17 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(omnirefl_record_shape_measurement LANGUAGES CXX)
     set(CMAKE_CXX_STANDARD_REQUIRED YES)
     set(CMAKE_CXX_EXTENSIONS NO)
+    set(OMNI_PERF_WIDTHS "20;80;160" CACHE STRING "Record widths to measure")
     find_package(omnirefl CONFIG REQUIRED COMPONENTS serialization)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     execute_process(COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/generate.py" "${CMAKE_CURRENT_BINARY_DIR}"
+        ${OMNI_PERF_WIDTHS}
         RESULT_VARIABLE _generated)
     if(NOT _generated EQUAL 0)
         message(FATAL_ERROR "Could not generate the compile-cost workload")
     endif()
-    foreach(_width 20 80 160)
+    foreach(_width IN LISTS OMNI_PERF_WIDTHS)
         foreach(_direction read write)
             set(_target "flat_${_width}_${_direction}")
             add_library(${_target} STATIC
