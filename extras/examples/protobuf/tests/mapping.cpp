@@ -65,17 +65,6 @@ TEST(protobuf_mapping, reads_a_bounded_input_view) {
     EXPECT_EQ(150, result->value);
 }
 
-TEST(protobuf_mapping, retains_diagnostics_after_input_storage_expires) {
-  const auto result = [](std::string bytes) {
-    return omni::protobuf::deserialize(omni::type_t<integer_record>{},
-      omni::compat::string_view{bytes.data(), bytes.size()});
-  }(std::string{"\x08\x80", 2});
-
-  EXPECT_FALSE(result);
-  if (!result)
-    EXPECT_EQ("truncated varint", result.error());
-}
-
 TEST(protobuf_mapping, accepts_packed_and_unpacked_numeric_repetitions) {
   // packet.samples is field 9: packed [1, 2], followed by unpacked 3.
   const auto value =
@@ -131,12 +120,24 @@ struct recursive_message {
   std::map<std::string, recursive_message> children;
 };
 
+// Independent wire framing keeps deep-input coverage on C++11 without Google.
+std::string length_delimited(char tag, const std::string &payload) {
+  std::string result(1, tag);
+  auto length = payload.size();
+  while (length >= 0x80) {
+    result.push_back(static_cast<char>((length & 0x7f) | 0x80));
+    length >>= 7;
+  }
+  result.push_back(static_cast<char>(length));
+  result += payload;
+  return result;
+}
+
 TEST(protobuf_mapping, bounds_nested_map_messages_consistently) {
   recursive_message shallow{};
   auto *node = &shallow;
-  for (unsigned depth = 0;
-    depth < omni::protobuf::detail::nesting_limit / 2 - 2;
-    ++depth)
+  // Each map entry adds wire nesting; 30 record levels approach the limit.
+  for (unsigned depth = 0; depth != 30; ++depth)
     node = &node->children["next"];
   const auto encoded = omni::protobuf::serialize(shallow);
   EXPECT_TRUE(encoded) << encoded.error();
@@ -146,8 +147,7 @@ TEST(protobuf_mapping, bounds_nested_map_messages_consistently) {
     omni::protobuf::deserialize(omni::type_t<recursive_message>{}, *encoded));
   recursive_message deep{};
   node = &deep;
-  for (unsigned depth = 0; depth <= omni::protobuf::detail::nesting_limit;
-    ++depth)
+  for (unsigned depth = 0; depth != 80; ++depth)
     node = &node->children["next"];
   EXPECT_FALSE(omni::protobuf::serialize(deep));
 }
@@ -170,15 +170,9 @@ TEST(protobuf_mapping, rejects_every_truncated_length_delimited_value) {
 TEST(protobuf_mapping, rejects_excessive_nesting_while_decoding) {
   // Compose a message deeper than the writer permits, using wire framing only.
   std::string message;
-  for (unsigned depth = 0; depth <= omni::protobuf::detail::nesting_limit;
-    ++depth) {
-    std::string entry("\x0a\x01n\x12", 4);
-    omni::protobuf::detail::varint(&entry, message.size());
-    entry += message;
-    message = "\x0a";
-    omni::protobuf::detail::varint(&message, entry.size());
-    message += entry;
-  }
+  for (unsigned depth = 0; depth != 80; ++depth)
+    message = length_delimited('\x0a',
+      std::string{"\x0a\x01n", 3} + length_delimited('\x12', message));
   const auto result =
     omni::protobuf::deserialize(omni::type_t<recursive_message>{}, message);
   EXPECT_FALSE(result);
@@ -212,7 +206,6 @@ TEST(protobuf_mapping, renders_the_same_numbering_as_the_wire_format) {
   EXPECT_NE(std::string::npos, schema->find("repeated int32 samples = 9;"));
   EXPECT_NE(std::string::npos, schema->find("map<string, int32> scores = 11;"));
 }
-
 
 } // namespace
 

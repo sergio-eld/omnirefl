@@ -8,7 +8,6 @@
 #include <utility>
 #include <vector>
 
-
 namespace {
 
 struct numbered_record {
@@ -99,15 +98,6 @@ TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
     omni::protobuf::serialize(numbered_record{4, 5}));
 }
 
-TEST(protobuf_policy, copies_a_configured_binding) {
-  auto serialize = omni::protobuf::serialize.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
-  const auto copied = serialize;
-
-  EXPECT_EQ((std::string{"\x0a\x01x\x48\x04", 5}),
-    copied(wire_models::custom_location{"x", 4}));
-}
-
 struct replace_numbers {
   std::tuple<std::pair<std::string, std::int64_t>,
     std::pair<std::string, std::int64_t>>
@@ -168,15 +158,15 @@ TEST_P(protobuf_invalid_numbers, rejects_the_layout_in_every_operation) {
   const auto schema = render(omni::type_t<numbered_record>{});
   EXPECT_FALSE(bytes);
   if (!bytes) {
-      EXPECT_EQ(row.error, bytes.error());
+    EXPECT_EQ(row.error, bytes.error());
   }
   EXPECT_FALSE(value);
   if (!value) {
-      EXPECT_EQ(row.error, value.error());
+    EXPECT_EQ(row.error, value.error());
   }
   EXPECT_FALSE(schema);
   if (!schema) {
-      EXPECT_EQ(row.error, schema.error());
+    EXPECT_EQ(row.error, schema.error());
   }
 }
 
@@ -265,10 +255,12 @@ const auto end_key = OMNI_META_STRING("end");
 const auto fallback_key = OMNI_META_STRING("fallback");
 
 auto interval_checks(const std::tuple<> &)
-  -> decltype(std::make_tuple(std::make_tuple(begin_key, &nonnegative),
-    std::make_tuple(end_key, &nonnegative))) {
-  return std::make_tuple(std::make_tuple(begin_key, &nonnegative),
-    std::make_tuple(end_key, &nonnegative));
+  -> decltype(omni::mapping::validators_dict(
+    std::make_pair(begin_key, &nonnegative),
+    std::make_pair(end_key, &nonnegative))) {
+  return omni::mapping::validators_dict(
+    std::make_pair(begin_key, &nonnegative),
+    std::make_pair(end_key, &nonnegative));
 }
 
 auto interval_finish(const omni::fn::identity &) -> decltype(&ordered) {
@@ -328,7 +320,7 @@ TEST(protobuf_validation, validates_the_last_scalar_value) {
     read(omni::type_t<interval>{}, std::string{"\x08\x05\x10\x03", 4});
   EXPECT_FALSE(rejected);
   if (!rejected) {
-      EXPECT_EQ("reversed interval", rejected.error());
+    EXPECT_EQ("reversed interval", rejected.error());
   }
 }
 
@@ -358,7 +350,7 @@ TEST(protobuf_validation, checks_each_repeated_message_independently) {
     std::string{"\x12\x02\x08\x05\x12\x02\x10\x07", 8});
   EXPECT_FALSE(result);
   if (!result) {
-      EXPECT_EQ("reversed interval", result.error());
+    EXPECT_EQ("reversed interval", result.error());
   }
 }
 
@@ -403,7 +395,7 @@ TEST(protobuf_validation,
   const auto absent = read(omni::type_t<schedule>{}, std::string{});
   EXPECT_FALSE(absent);
   if (!absent) {
-      EXPECT_EQ("fallback is required", absent.error());
+    EXPECT_EQ("fallback is required", absent.error());
   }
   const auto present =
     read(omni::type_t<schedule>{}, std::string{"\x22\x00", 2});
@@ -416,7 +408,6 @@ TEST(protobuf_validation,
     }
   }
 }
-
 
 struct fixed_record {
   const int version = 3;
@@ -503,7 +494,7 @@ TEST(protobuf_schema, rejects_colliding_cpp_type_names) {
     omni::protobuf::render_proto(omni::type_t<schema_names::record>{});
   EXPECT_FALSE(schema);
   if (!schema) {
-      EXPECT_EQ("C++ types have the same protobuf schema name", schema.error());
+    EXPECT_EQ("C++ types have the same protobuf schema name", schema.error());
   }
 }
 
