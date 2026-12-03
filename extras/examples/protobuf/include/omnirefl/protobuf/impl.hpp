@@ -466,6 +466,18 @@ struct codec<std::vector<Value, Allocator>> {
   }
 };
 
+// Wire type is part of field identity. Numeric repetitions also accept packed
+// input; other mismatches follow unknown-field handling instead of decoding.
+template <typename Value>
+bool accepts_wire(omni::type_t<Value>, unsigned wire) {
+  return codec<Value>::wire == wire;
+}
+
+template <typename Value, typename Allocator>
+bool accepts_wire(omni::type_t<std::vector<Value, Allocator>>, unsigned wire) {
+  return 2 == wire || codec<Value>::wire == wire;
+}
+
 template <typename Key, typename Value, typename Compare, typename Allocator>
 struct codec<std::map<Key, Value, Compare, Allocator>> {
   static constexpr unsigned wire = 2;
@@ -514,8 +526,10 @@ struct codec<std::map<Key, Value, Compare, Allocator>> {
       if (!entry.varint(&tag) || !(tag >> 3) || (tag >> 3) > 0x1fffffff)
         return input->fail("invalid map field number");
       const bool valid = 1 == (tag >> 3)
+          && accepts_wire(omni::type_t<Key>{}, tag & 7)
         ? codec<Key>::read(selector, &entry, tag & 7, &key_value)
         : 2 == (tag >> 3)
+            && accepts_wire(omni::type_t<Value>{}, tag & 7)
         ? codec<Value>::read(selector, &entry, tag & 7, &value)
         : entry.skip(tag & 7);
       if (!valid)
@@ -595,7 +609,8 @@ struct read_field {
   template <typename Field>
   auto operator()(bool found, Field field) const
     -> compat::expected<bool, std::string> {
-    if (found || this->layout.number(field.name()) != this->number)
+    if (found || this->layout.number(field.name()) != this->number
+      || !accepts_wire(omni::type_t<typename Field::type>{}, this->wire))
       return found;
     typename Field::type value = std::move(field).value();
     if (!codec<typename Field::type>::read(this->selector,

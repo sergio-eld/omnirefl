@@ -42,13 +42,15 @@ struct public_record {
 };
 
 inline auto packet_numbers(const std::tuple<> &)
-  -> std::tuple<std::tuple<omni::compat::string_view, unsigned>> {
-  return {std::make_tuple(omni::compat::string_view{"id"}, 17u)};
+  -> std::tuple<std::pair<omni::compat::string_view, unsigned>> {
+  return omni::protobuf::field_numbers_dict(
+    std::make_pair(omni::compat::string_view{"id"}, 17u));
 }
 
 inline auto location_numbers(const std::tuple<> &)
-  -> std::tuple<std::tuple<omni::compat::string_view, unsigned>> {
-  return {std::make_tuple(omni::compat::string_view{"count"}, 9u)};
+  -> std::tuple<std::pair<omni::compat::string_view, unsigned>> {
+  return omni::protobuf::field_numbers_dict(
+    std::make_pair(omni::compat::string_view{"count"}, 9u));
 }
 
 struct custom_select_policy {

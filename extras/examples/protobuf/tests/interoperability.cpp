@@ -86,6 +86,30 @@ TEST(protobuf_interoperability, omnirefl_reads_google_output) {
   EXPECT_EQ(expected.level, result->level);
 }
 
+TEST(protobuf_interoperability, skips_incompatible_wire_occurrences) {
+  const std::string bytes{
+    "\x0a\x01x\x08\x07" // id: wrong string occurrence, then integer 7.
+    "\x4d\x01\x02\x03\x04\x4a\x01\x03\x48\x04" // samples: skip fixed32.
+    "\x5a\x0a\x08\x01\x0a\x01k\x12\x01x\x10\x07", // Map key/value likewise.
+    27};
+  wire_models__packet google;
+  EXPECT_TRUE(google.ParseFromString(bytes));
+  EXPECT_EQ(7, google.id());
+  EXPECT_EQ((std::vector<int>{3, 4}),
+    (std::vector<int>{google.samples().begin(), google.samples().end()}));
+  EXPECT_EQ((std::map<std::string, int>{{"k", 7}}),
+    (std::map<std::string, int>{google.scores().begin(), google.scores().end()}));
+
+  const auto result = omni::protobuf::deserialize(
+    omni::type<wire_models::packet>, bytes);
+  EXPECT_TRUE(result);
+  if (result) {
+    EXPECT_EQ(7, result->id);
+    EXPECT_EQ((std::vector<int>{3, 4}), result->samples);
+    EXPECT_EQ((std::map<std::string, int>{{"k", 7}}), result->scores);
+  }
+}
+
 TEST(protobuf_interoperability, google_reads_configured_output) {
   const auto write = omni::protobuf::serialize.tdm_select_policy(
     omni::fn::default_value<wire_models::custom_select_policy>{});

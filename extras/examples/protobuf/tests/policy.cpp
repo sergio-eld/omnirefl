@@ -68,6 +68,7 @@ TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
       EXPECT_EQ(5, result->places.front().count);
     }
     EXPECT_EQ(1u, result->routes.size());
+    EXPECT_EQ(1u, result->routes.count("k"));
     if (result->routes.count("k")) {
       EXPECT_EQ("z", result->routes.at("k").city);
       EXPECT_EQ(6, result->routes.at("k").count);
@@ -334,6 +335,7 @@ TEST(protobuf_validation, validates_only_the_winning_map_entry) {
   EXPECT_TRUE(result);
   if (result) {
     EXPECT_EQ(1u, result->named.size());
+    EXPECT_EQ(1u, result->named.count("k"));
     if (result->named.count("k")) {
       EXPECT_EQ(2, result->named.at("k").begin);
       EXPECT_EQ(7, result->named.at("k").end);
@@ -364,9 +366,11 @@ struct optional_check {
 };
 
 struct require_optional {
-  auto operator()(const std::tuple<> &) const -> decltype(std::make_tuple(
-    std::make_tuple(fallback_key, optional_check{}))) {
-    return std::make_tuple(std::make_tuple(fallback_key, optional_check{}));
+  auto operator()(const std::tuple<> &) const
+    -> decltype(omni::mapping::validators_dict(
+      std::make_pair(fallback_key, optional_check{}))) {
+    return omni::mapping::validators_dict(
+      std::make_pair(fallback_key, optional_check{}));
   }
 };
 

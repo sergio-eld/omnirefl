@@ -66,7 +66,8 @@ struct deserialize_t final:
    * Missing and nonassignable fields retain Record{} defaults. Nonassignable
    * fields are not validated individually. Validation checks the assembled
    * result, including defaults, after all occurrences have been merged.
-   * Validators return expected<T, string-like Error> and preserve values.
+   * Validators preserve values and return expected<T, Error>, with string-like
+   * errors or fn::expect::error.
    * Input is borrowed for this call; results and errors own their storage. */
   OMNI_CONSTRAINED_TEMPLATE((typename Record),
     (std::is_class<Record>::value && !std::is_const<Record>::value
