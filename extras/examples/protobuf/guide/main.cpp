@@ -298,9 +298,13 @@ TEST(advanced, missing_field_defaults) {
       std::pair{"value"sv, [] { return 7; }})};
   const omni::protobuf::deserialize_t read{
     .select_policy = [policy]<typename T>(omni::type_t<T> type) {
-      if constexpr (type == omni::type<models::counter>)
-        return omni::protobuf::message_policy_t{.record = policy};
-      else
+      if constexpr (type == omni::type<models::counter>) {
+        // This update also works with incomplete aggregate deduction support.
+        return omni::protobuf::message_policy.tdm_record(
+          [policy](omni::mapping::record_policy_like auto /*previous*/) {
+            return policy;
+          });
+      } else
         return omni::protobuf::select_policy(type);
     }};
 
