@@ -11,7 +11,7 @@
  *   advanced.registered_field_numbers - one registration for wire and schema
  *   advanced.shared_policy - filtering and explicit IDs shared by all paths
  *   advanced.designated_configuration - bind the same per-type selector
- *   advanced.wire_occurrences - unknown, repeated, and singular wire fields
+ *   advanced.wire_occurrences - unknown fields and last singular occurrence
  *   advanced.field_validation - value checks with expected-returning functions
  *   advanced.record_validation - nested finalization after message merging
  *
@@ -27,8 +27,10 @@
  * optional<vector<int>>. Deleted field numbers cannot yet be reserved.
  * Schema field names must be valid protobuf identifiers without JSON-name
  * collisions; enum-value names must not collide with other declarations.
+ * Nonempty collection initializers currently participate in wire merging.
  */
 
+#include <omnirefl/extensions/expect.hpp>
 #include <omnirefl/protobuf.hpp>
 
 #include <gtest/gtest.h>
@@ -36,7 +38,6 @@
 #include <map>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -188,15 +189,10 @@ constexpr auto public_fields = //
 
 } // namespace reflected_scope
 
-constexpr auto profile_policy =
-  omni::protobuf::message_policy
-    .tdm_record([](omni::mapping::record_policy_like auto s) {
-      return s.tdm_filter_fields(
-        [](auto) { return reflected_scope::public_fields; });
-    })
-    .tdm_field_numbers([](auto) {
-      return omni::protobuf::field_numbers_dict(std::pair{"id"sv, 17u});
-    });
+constexpr omni::protobuf::message_policy_t profile_policy{
+  .record = omni::mapping::record_policy_t{
+    .filter_fields = reflected_scope::public_fields},
+  .field_numbers = omni::protobuf::field_numbers_dict(std::pair{"id"sv, 17u})};
 
 constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, profile>)
@@ -277,11 +273,7 @@ TEST(advanced, designated_configuration) {
   EXPECT_TRUE(render_proto(omni::type<public_view::profile>));
 }
 
-/** Unknown fields are skipped; the last singular scalar occurrence wins.
- * Repeated values append. Multiple occurrences of a singular embedded message
- * merge, while a repeated message field appends independent records. Duplicate
- * map keys replace the previous value. Packed/unpacked numeric repetitions are
- * both accepted. */
+/** Unknown fields are skipped; the last singular scalar occurrence wins. */
 TEST(advanced, wire_occurrences) {
   // Field 1 = 7, unknown field 2 = 42, then field 1 = 9.
   const auto result = omni::protobuf::deserialize(omni::type<models::counter>,
@@ -311,12 +303,6 @@ struct schedule {
   bool operator==(const schedule &) const = default;
 };
 
-auto nonnegative(int v) -> omni::compat::expected<int, std::string_view> {
-  if (v < 0)
-    return omni::compat::unexpected{"negative day"sv};
-  return v;
-}
-
 auto ordered(date_range v)
   -> omni::compat::expected<date_range, std::string_view> {
   if (v.end < v.begin)
@@ -328,15 +314,14 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, date_range>) {
     return omni::protobuf::message_policy.tdm_record(
       [](omni::mapping::record_policy_like auto s) {
-      return s
-        .tdm_validate_fields([](auto) {
-          return std::tuple{
-            std::tuple{"begin"sv, &nonnegative},
-            std::tuple{"end"sv, &nonnegative},
-          };
-        })
-        .tdm_finalize([](auto) { return ordered; });
-    });
+        return s
+          .tdm_validate_fields([](auto /*previous*/) {
+            return omni::mapping::validators_dict(
+              std::pair{"begin"sv, omni::fn::expect::non_negative},
+              std::pair{"end"sv, omni::fn::expect::non_negative});
+          })
+          .tdm_finalize([](auto) { return ordered; });
+      });
   } else {
     return omni::protobuf::select_policy(omni::type<T>);
   }
@@ -345,8 +330,9 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
 } // namespace validation
 
 /** The shared policy's `.validate_fields` associates canonical names with
- * value-preserving checks. Each returns `expected<T, Error>`; string-like
- * errors are copied into the mapping result. Field checks also see omitted
+ * value-preserving checks, such as `fn::expect::non_negative` below. Each
+ * returns `expected<T, Error>`; shared expectation failures and string-like
+ * errors become owned mapping errors. Field checks also see omitted
  * defaults, including absent optionals. Nested optionals are traversed only
  * when present. Serialization does not run deserialization validators. */
 TEST(advanced, field_validation) {
@@ -361,7 +347,7 @@ TEST(advanced, field_validation) {
   const auto result = deserialize(omni::type<validation::date_range>, *bytes);
   EXPECT_FALSE(result);
   if (!result)
-    EXPECT_EQ("negative day", result.error());
+    EXPECT_EQ("value does not satisfy constraints", result.error());
 }
 
 /** `.finalize` checks relationships within a completed record after its child

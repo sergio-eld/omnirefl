@@ -5,9 +5,6 @@
 #include <omnirefl/protobuf.hpp>
 #include <string>
 #include <vector>
-#if defined(OMNI_PROTOBUF_ORACLE)
-#  include "google_oracle.hpp"
-#endif
 
 #if defined(__GNUC__) && !defined(__clang__)
 // GCC warns about GTest conditionals inside unbraced assertion guards.
@@ -216,55 +213,6 @@ TEST(protobuf_mapping, renders_the_same_numbering_as_the_wire_format) {
   EXPECT_NE(std::string::npos, schema->find("map<string, int32> scores = 11;"));
 }
 
-#if defined(OMNI_PROTOBUF_ORACLE)
-TEST(protobuf_interoperability, google_reads_omnirefl_output) {
-  const auto bytes = omni::protobuf::serialize(wire_models::sample());
-  EXPECT_TRUE(bytes) << bytes.error();
-  if (!bytes)
-    return;
-  const auto result = google_decode(*bytes);
-  EXPECT_TRUE(result) << result.error();
-  if (!result)
-    return;
-  const auto expected = wire_models::sample();
-  EXPECT_EQ(expected.id, result->id);
-  EXPECT_EQ(expected.total, result->total);
-  EXPECT_EQ(expected.active, result->active);
-  EXPECT_FLOAT_EQ(expected.ratio, result->ratio);
-  EXPECT_DOUBLE_EQ(expected.measurement, result->measurement);
-  EXPECT_EQ(expected.title, result->title);
-  EXPECT_EQ(expected.state, result->state);
-  EXPECT_EQ(expected.nested.city, result->nested.city);
-  EXPECT_EQ(expected.nested.count, result->nested.count);
-  EXPECT_EQ(expected.samples, result->samples);
-  EXPECT_EQ(expected.labels, result->labels);
-  EXPECT_EQ(expected.scores, result->scores);
-  EXPECT_EQ(expected.level, result->level);
-}
-
-TEST(protobuf_interoperability, omnirefl_reads_google_output) {
-  const auto result =
-    omni::protobuf::deserialize(omni::type_t<wire_models::packet>{},
-      google_encode_sample());
-  EXPECT_TRUE(result) << result.error();
-  if (!result)
-    return;
-  const auto expected = wire_models::sample();
-  EXPECT_EQ(expected.id, result->id);
-  EXPECT_EQ(expected.total, result->total);
-  EXPECT_EQ(expected.active, result->active);
-  EXPECT_FLOAT_EQ(expected.ratio, result->ratio);
-  EXPECT_DOUBLE_EQ(expected.measurement, result->measurement);
-  EXPECT_EQ(expected.title, result->title);
-  EXPECT_EQ(expected.state, result->state);
-  EXPECT_EQ(expected.nested.city, result->nested.city);
-  EXPECT_EQ(expected.nested.count, result->nested.count);
-  EXPECT_EQ(expected.samples, result->samples);
-  EXPECT_EQ(expected.labels, result->labels);
-  EXPECT_EQ(expected.scores, result->scores);
-  EXPECT_EQ(expected.level, result->level);
-}
-#endif
 
 } // namespace
 

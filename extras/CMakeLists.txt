@@ -51,11 +51,9 @@ if(BUILD_EXAMPLES)
 
     if(DEFINED BUILD_EXTENSIONS AND NOT BUILD_EXTENSIONS)
         message(STATUS "omnirefl: skipping protobuf.guide: extensions disabled")
-    elseif(NOT _examples_has_guide_features)
-        message(STATUS "omnirefl: skipping protobuf.guide: C++20 language features are not available")
     else()
-        add_subdirectory(examples/protobuf/guide
-            "${CMAKE_BINARY_DIR}/examples/protobuf/guide")
+        add_subdirectory(examples/protobuf
+            "${CMAKE_BINARY_DIR}/examples/protobuf")
     endif()
 
     if(_examples_has_guide_features)

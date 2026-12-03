@@ -29,8 +29,8 @@ target_link_libraries(app PRIVATE omni::protobuf)
 omni_reflected_target(app)
 ```
 
-Copy this entire example directory. Its own CMake project builds the executable
-guide against an installed Omnirefl package:
+Copy this entire example directory. Its CMake project builds the C++20 guide
+against an installed Omnirefl package; unsupported compilers warn and skip it:
 
 ```sh
 cmake -S /path/to/protobuf -B build -DCMAKE_PREFIX_PATH=/path/to/omnirefl
@@ -69,16 +69,20 @@ Unknown wire fields are skipped. The last singular scalar wins; repeated values
 append; occurrences of a singular embedded message merge. Repeated message
 fields append independent records. Duplicate map keys replace the previous
 value. Numeric repetitions accept packed and unpacked input. Missing fields
-retain `Record{}` defaults; shared `.defaults_by_name` is not yet applied. Nonassignable fields keep those defaults during
-deserialization and are excluded from individual field validation. Embedded
-payload nesting is bounded to 64 levels.
+retain `Record{}` defaults; shared `.defaults_by_name` is not yet applied.
+Nonempty collection initializers currently participate in input merging:
+`values{1, 2}` plus supplied `values{3}` becomes `{1, 2, 3}`. Presence-aware
+default behavior remains undecided. Nonassignable fields keep their defaults
+and are excluded from individual field validation. Embedded payload nesting
+is bounded to 64 levels.
 
 Deserialization runs `.record.validate_fields` and `.record.finalize` after
 all input has been decoded and merged. Checks see only surviving values,
 including omitted defaults. Nested validation stops on the first error;
 optionals are traversed only when engaged, while a field's own validator can
 check absence. Validators preserve values and return `expected<T, Error>` with
-a string-like error. Serialization does not run these validators.
+a string-like error or `fn::expect::error`. Shared expectations produce an
+owned constraint-failure message. Serialization does not run these validators.
 
 Groups, extensions, oneofs, zig-zag `sint` types, and a distinct `bytes` mapping
 are not implemented. Collections inside other collections or optionals require
@@ -87,12 +91,15 @@ mappings need a corresponding schema contract. Runtime validators are not
 translated into proto3 options; diagnostics-bearing validators need a shared
 reporting contract. UTF-8 and narrow C++ integer range checks remain incomplete.
 Schema generation requires valid protobuf field identifiers without JSON-name
-collisions and enum-value identifiers that do not collide with other declarations.
+collisions and enum-value identifiers that do not collide with other
+declarations.
 
 [Tests](tests/policy.cpp) check known bytes, matching declarations, and
-configured layouts. When native `protoc` and a pkg-config-discoverable Google
-protobuf development package are available, the test build compiles both
-default and configured schemas with `protoc` and checks interoperability in
-both directions. Only the oracle links Google protobuf; its C++17 requirement
-does not change the mapper's C++11 baseline. Missing oracle dependencies produce
-a configuration warning.
+configured layouts. With native `protoc` >= 3.15 and a pkg-config-discoverable
+Google protobuf development package, full-suite builds compile the independent
+[model.proto](tests/model.proto) fixture into Google C++ classes. The
+[interoperability tests](tests/interoperability.cpp) use those classes directly
+in both directions, in C++17 and later to meet Google's requirements. Ordinary
+mapping tests retain every supported standard, including C++11. The example's
+emitted schema must match that checked-in expected file. Missing or
+unsupported oracle dependencies produce a configuration warning.

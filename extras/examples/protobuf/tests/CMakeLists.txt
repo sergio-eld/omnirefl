@@ -1,15 +1,26 @@
 if(NOT TARGET omni::protobuf)
-    get_filename_component(_protobuf_example "${CMAKE_CURRENT_LIST_DIR}" DIRECTORY)
+    get_filename_component(_protobuf_example
+        "${CMAKE_CURRENT_LIST_DIR}" DIRECTORY)
     find_package(omnirefl_protobuf CONFIG REQUIRED
         PATHS "${_protobuf_example}" NO_DEFAULT_PATH)
 endif()
 # Google is a test oracle, never a dependency of omni::protobuf.
 find_program(_protoc protoc)
+if(_protoc)
+    # Generated schemas use proto3 optional, enabled by default since 3.15.
+    execute_process(COMMAND "${_protoc}" --version
+        OUTPUT_VARIABLE _protoc_version OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _protoc_status)
+    string(REGEX REPLACE "^libprotoc " "" _protoc_version "${_protoc_version}")
+endif()
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(_google_protobuf QUIET IMPORTED_TARGET protobuf)
 endif()
-if(_protoc AND TARGET PkgConfig::_google_protobuf
+if(_protoc AND _protoc_status EQUAL 0
+        AND _protoc_version VERSION_GREATER_EQUAL 3.15
+        AND TARGET PkgConfig::_google_protobuf
+        AND "cxx_std_17" IN_LIST CMAKE_CXX_COMPILE_FEATURES
         AND NOT CMAKE_CROSSCOMPILING
         AND CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)
     add_executable(protobuf.test.schema schema.cpp)
@@ -17,28 +28,35 @@ if(_protoc AND TARGET PkgConfig::_google_protobuf
         CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
     target_link_libraries(protobuf.test.schema PRIVATE omni::protobuf)
     omni_reflected_target(protobuf.test.schema)
-    add_custom_command(
-        OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/model.proto"
-        COMMAND protobuf.test.schema "${CMAKE_CURRENT_BINARY_DIR}/model.proto"
-        DEPENDS protobuf.test.schema VERBATIM)
+    # Normalize the expected schema for Windows checkouts.
+    configure_file(model.proto model.proto @ONLY NEWLINE_STYLE LF)
     add_custom_command(
         OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/model.pb.cc"
             "${CMAKE_CURRENT_BINARY_DIR}/model.pb.h"
+        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/rendered.proto"
+        COMMAND protobuf.test.schema
+            "${CMAKE_CURRENT_BINARY_DIR}/rendered.proto"
+        COMMAND "${CMAKE_COMMAND}" -E compare_files
+            "${CMAKE_CURRENT_BINARY_DIR}/rendered.proto"
+            "${CMAKE_CURRENT_BINARY_DIR}/model.proto"
         COMMAND "${_protoc}" --cpp_out "${CMAKE_CURRENT_BINARY_DIR}"
             -I "${CMAKE_CURRENT_BINARY_DIR}"
             "${CMAKE_CURRENT_BINARY_DIR}/model.proto"
-        DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/model.proto" VERBATIM)
-    add_library(protobuf.test.google_oracle STATIC google_oracle.cpp
+        DEPENDS protobuf.test.schema
+            "${CMAKE_CURRENT_BINARY_DIR}/model.proto" VERBATIM)
+    # Generated Google code needs C++17 and does not need reflection.
+    add_library(protobuf.test.generated STATIC
         "${CMAKE_CURRENT_BINARY_DIR}/model.pb.cc")
-    # Current Google headers require C++17; the mapping itself remains C++11.
-    set_target_properties(protobuf.test.google_oracle PROPERTIES
+    set_target_properties(protobuf.test.generated PROPERTIES
         CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-    target_include_directories(protobuf.test.google_oracle PRIVATE
+    target_include_directories(protobuf.test.generated PUBLIC
         "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(protobuf.test.google_oracle PRIVATE
-        omni::protobuf PkgConfig::_google_protobuf)
+    target_link_libraries(protobuf.test.generated PUBLIC
+        PkgConfig::_google_protobuf)
 else()
-    message(WARNING "omnirefl: protobuf interoperability tests need a native build, protoc and the Google protobuf development package")
+    message(WARNING "omnirefl: protobuf interoperability tests need a native "
+        "C++17 build, protoc >= 3.15 and the Google protobuf "
+        "development package")
 endif()
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_target "cpp_${_standard}.protobuf.test")
@@ -57,9 +75,12 @@ foreach(_standard IN LISTS _supported_cpp_standards)
             AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 7))
         target_compile_options(${_target} PRIVATE -fno-exceptions)
     endif()
-    if(TARGET protobuf.test.google_oracle)
-        target_link_libraries(${_target} PRIVATE protobuf.test.google_oracle)
-        target_compile_definitions(${_target} PRIVATE OMNI_PROTOBUF_ORACLE)
+    # Use Google's generated API directly where its C++17 baseline is supported.
+    # Ordinary mapping checks still cover C++11 and C++14.
+    if(TARGET protobuf.test.generated AND _standard GREATER_EQUAL 17)
+        target_sources(${_target} PRIVATE interoperability.cpp)
+        target_link_libraries(${_target} PRIVATE protobuf.test.generated)
+        add_dependencies(${_target} protobuf.test.generated)
     endif()
     omni_reflected_target(${_target})
     if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)

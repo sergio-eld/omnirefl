@@ -8,9 +8,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(OMNI_PROTOBUF_ORACLE)
-#  include "google_oracle.hpp"
-#endif
 
 namespace {
 
@@ -420,61 +417,6 @@ TEST(protobuf_validation,
   }
 }
 
-#if defined(OMNI_PROTOBUF_ORACLE)
-TEST(protobuf_interoperability, google_reads_configured_output) {
-  const auto write = omni::protobuf::serialize.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
-  const auto bytes = write(wire_models::custom_sample());
-  EXPECT_TRUE(bytes);
-  if (!bytes)
-    return;
-  const auto result = google_decode_custom(*bytes);
-  EXPECT_TRUE(result);
-  if (result) {
-    EXPECT_EQ(7, result->id);
-    EXPECT_EQ("x", result->nested.city);
-    EXPECT_EQ(4, result->nested.count);
-    EXPECT_EQ(1u, result->places.size());
-    if (result->places.size() == 1) {
-        EXPECT_EQ(5, result->places.front().count);
-    }
-    EXPECT_EQ(1u, result->routes.size());
-    if (result->routes.count("k")) {
-        EXPECT_EQ(6, result->routes.at("k").count);
-    }
-    EXPECT_TRUE(result->fallback);
-    if (result->fallback) {
-        EXPECT_EQ(7, result->fallback->count);
-    }
-  }
-}
-
-TEST(protobuf_interoperability, omnirefl_reads_configured_google_output) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
-  const auto result =
-    read(omni::type_t<wire_models::custom_packet>{}, google_encode_custom());
-  EXPECT_TRUE(result);
-  if (result) {
-    EXPECT_EQ(7, result->id);
-    EXPECT_EQ(0, result->hidden);
-    EXPECT_EQ("x", result->nested.city);
-    EXPECT_EQ(4, result->nested.count);
-    EXPECT_EQ(1u, result->places.size());
-    if (result->places.size() == 1) {
-        EXPECT_EQ(5, result->places.front().count);
-    }
-    EXPECT_EQ(1u, result->routes.size());
-    if (result->routes.count("k")) {
-        EXPECT_EQ(6, result->routes.at("k").count);
-    }
-    EXPECT_TRUE(result->fallback);
-    if (result->fallback) {
-        EXPECT_EQ(7, result->fallback->count);
-    }
-  }
-}
-#endif
 
 struct fixed_record {
   const int version = 3;

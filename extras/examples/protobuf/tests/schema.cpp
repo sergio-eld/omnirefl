@@ -6,7 +6,7 @@
 int main(int argc, char **argv) {
   if (2 != argc)
     return 1;
-  std::ofstream output(argv[1]);
+  std::ofstream output(argv[1], std::ios::binary);
   const auto schema =
     omni::protobuf::render_proto(omni::type_t<wire_models::packet>{});
   if (!schema)
@@ -17,8 +17,7 @@ int main(int argc, char **argv) {
     omni::type_t<wire_models::custom_packet>{});
   if (!custom)
     return 1;
-  // One file has one syntax declaration; the remaining definitions are
-  // distinct types, so the default layout keeps its independent oracle.
+  // The two layouts share one syntax declaration and have distinct type names.
   output << custom->substr(custom->find("\n\n") + 2);
   return output ? 0 : 1;
 }

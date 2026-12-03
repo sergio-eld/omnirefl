@@ -146,6 +146,9 @@ OMNI_SKIP_METADATA(omni::compat::optional<int>,
 // TODO: [medium] Apply record_policy.defaults_by_name after tracking field
 // presence across merged embedded messages. Initializing defaults before
 // decoding would incorrectly append supplied repetitions to default contents.
+// Current member initializers have the same unresolved merge behavior:
+// values{1, 2} plus supplied values{3} decodes as {1, 2, 3}. Empty repeated
+// fields have no presence; resetting each fragment would lose earlier input.
 // TODO: [medium] Support reserved field numbers for deleted schema members.
 // TODO: [medium] Define explicit custom wire representations before adding
 // byte-mapping callbacks; an opaque callback cannot imply a .proto schema.

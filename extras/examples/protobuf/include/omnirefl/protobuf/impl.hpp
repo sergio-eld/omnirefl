@@ -1,5 +1,6 @@
 #pragma once
 
+#include <omnirefl/extensions/expect.hpp>
 #include <omnirefl/extensions/static_string.hpp>
 #include <omnirefl/functional.hpp>
 
@@ -811,6 +812,18 @@ struct is_validator_for<Check,
 template <bool AcceptsValue>
 struct validate_with_case;
 
+// Shared expectations carry an error category; Protobuf results own text.
+inline std::string validation_error(fn::expect::error) {
+  return "value does not satisfy constraints";
+}
+
+template <typename Error>
+std::string validation_error(const Error &value) {
+  const compat::string_view error{value};
+  return error.empty() ? std::string{}
+                       : std::string{error.data(), error.size()};
+}
+
 template <>
 struct validate_with_case<false> {
   template <typename Check, typename Value>
@@ -828,28 +841,11 @@ struct validate_with_case<true> {
     -> compat::expected<compat::monostate, std::string> {
     auto checked = compat::invoke(check, std::move(*value));
     static_assert(traits::is_expected_like<decltype(checked)>::value,
-      "Protobuf validators return expected<T, string-like Error>");
-    if (!checked) {
-      const compat::string_view error{checked.error()};
-      return compat::unexpected<std::string>{error.empty()
-          ? std::string{}
-          : std::string{error.data(), error.size()}};
-    }
+      "Protobuf validators return expected<T, Error>");
+    if (!checked)
+      return compat::unexpected<std::string>{validation_error(checked.error())};
     *value = std::move(*checked);
     return compat::monostate{};
-  }
-};
-
-template <typename Value>
-struct validate_with {
-  Value *value;
-
-  template <typename Check>
-  auto operator()(compat::monostate, const Check &check) const
-    -> compat::expected<compat::monostate, std::string> {
-    return validate_with_case<is_validator_for<const Check &, Value>::value>{}(
-      check,
-      this->value);
   }
 };
 
@@ -857,14 +853,6 @@ template <typename Field, typename Value>
 struct validate_group {
   Field field;
   Value *value;
-
-  template <typename Group, std::size_t... Index>
-  auto apply(const Group &group, compat::index_sequence<Index...>) const
-    -> compat::expected<compat::monostate, std::string> {
-    return omni::fn::try_fold(validate_with<Value>{this->value},
-      compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      std::tie(std::get<Index + 1>(group)...));
-  }
 
   template <typename Group>
   auto selected(const Group &, std::false_type) const
@@ -875,8 +863,9 @@ struct validate_group {
   template <typename Group>
   auto selected(const Group &group, std::true_type) const
     -> compat::expected<compat::monostate, std::string> {
-    return this->apply(group,
-      compat::make_index_sequence<std::tuple_size<Group>::value - 1>{});
+    return validate_with_case<is_validator_for<
+      decltype(std::get<1>(group)), Value>::value>{}(
+      std::get<1>(group), this->value);
   }
 
   template <typename Group>
