@@ -6,8 +6,9 @@ A/B measurements of library changes. It is not run or compiled in CI.
 Run it inside a Linux, macOS, or Windows compiler environment with Python
 3.6+, Git, CMake 3.18.2+ and Ninja. For container runs, mount the repository
 and an installed Omnirefl package into the container. For linked worktrees,
-mount their Git common directory too, at its original absolute path. The package supplies the fixed instrumentation binary;
-the compared sources supply the library headers.
+mount their Git common directory too, at its original absolute path. The package
+supplies the fixed instrumentation binary; the compared sources supply the
+library headers.
 
 ```sh
 python3 extras/benchmarks/compare.py \
@@ -24,9 +25,10 @@ keep them unchanged while measuring.
 The default workload compiles public JSON reads and writes for flat records
 with 20 and 160 integral fields. To include wider records, pass
 `--cmake-arg="-DOMNI_PERF_WIDTHS=20;80;160;320"` and select their targets.
-Use `--targets flat_80_read flat_160_read` to select particular targets. `--flags` applies identical compiler options to both
-sides. Wide tuples with some compiler/library combinations need higher template
-depth or process stack limits; apply those equally and record the chosen flags.
+Use `--targets flat_80_read flat_160_read` to select particular targets.
+`--flags` applies identical compiler options to both sides. Wide tuples with
+some compiler/library combinations need higher template depth or process stack
+limits; apply those equally and record the chosen flags.
 A failed baseline stops the comparison. `--build-type Debug` measures
 assert-enabled code too.
 
@@ -40,7 +42,8 @@ reports peak committed memory for a job containing the compiler and its child
 processes, including GCC's `cc1plus`; a small Python worker is included in that
 job to attach it before the compiler starts. The metric is recorded in every
 sample and summary. Compare memory within the same platform and metric.
-Object-file bytes measure object size, not final executable size or runtime performance.
+Object-file bytes measure object size, not final executable size or runtime
+performance.
 
 The output contains `environment.json`, raw invocation records under `raw/`,
 configuration/build logs and `summary.md`. The summary reports medians and the

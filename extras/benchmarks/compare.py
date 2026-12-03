@@ -74,6 +74,7 @@ def measure_windows(command):
                     ('scheduling', wintypes.DWORD)]
 
     class JobLimits(ctypes.Structure):
+        # IO_COUNTERS occupies six 64-bit counters before the memory fields.
         _fields_ = [('basic', BasicLimits), ('io', ctypes.c_uint64 * 6),
                     ('process_limit', ctypes.c_size_t), ('job_limit', ctypes.c_size_t),
                     ('peak_process', ctypes.c_size_t), ('peak_job', ctypes.c_size_t)]
@@ -91,6 +92,7 @@ def measure_windows(command):
     if not job:
         raise ctypes.WinError(ctypes.get_last_error())
     try:
+        # Information class 9 is JobObjectExtendedLimitInformation.
         limits = JobLimits()
         limits.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits),
