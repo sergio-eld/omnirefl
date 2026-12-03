@@ -6,6 +6,9 @@ find_package(omnirefl_protobuf CONFIG REQUIRED
 
 enable_testing()
 
+option(OMNI_PROTOBUF_BUILD_BENCHMARKS
+    "Build the manual comparison with Google Protobuf" OFF)
+
 # Keep capability checks in the enclosing project; the guide stays C++20.
 if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
     include(CheckCXXSourceCompiles)
@@ -27,7 +30,14 @@ int main() { return 0; }
 endif()
 if(_protobuf_has_guide_features)
     add_subdirectory(guide)
+    if(OMNI_PROTOBUF_BUILD_BENCHMARKS)
+        add_subdirectory(benchmarks)
+    endif()
 else()
+    if(OMNI_PROTOBUF_BUILD_BENCHMARKS)
+        message(FATAL_ERROR "omnirefl: protobuf benchmarks require C++20 "
+            "language features checked by this project")
+    endif()
     message(WARNING "omnirefl: protobuf.guide disabled: "
         "C++20 concepts, templated lambdas and aggregate template argument "
         "deduction are required")

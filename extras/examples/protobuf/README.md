@@ -107,3 +107,37 @@ in both directions, in C++17 and later to meet Google's requirements. Ordinary
 mapping tests retain every supported standard, including C++11. The example's
 emitted schema must match that checked-in expected file. Missing or
 unsupported oracle dependencies produce a configuration warning.
+
+## Manual performance comparison
+
+The opt-in C++20 `protobuf_benchmark` target compares this mapper with real
+`protoc`-generated Google C++ code. It covers small and large mixed records and
+nested-record collections, serialization and deserialization. Install Google
+Benchmark >= 1.9, Google Protobuf development libraries, and a matching native
+`protoc` >= 3.15. Build the core package from the same revision as this example.
+On Windows, use a Visual Studio developer shell with Ninja; include the Google
+libraries' installation prefixes in `CMAKE_PREFIX_PATH`. On Linux/macOS,
+Protobuf must be discoverable through `pkg-config`.
+
+```sh
+cmake -S extras/examples/protobuf -B build/protobuf-bench -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/path/to/omnirefl \
+  -DOMNI_PROTOBUF_BUILD_BENCHMARKS=ON
+cmake --build build/protobuf-bench --target protobuf_benchmark
+python3 extras/examples/protobuf/benchmarks/report.py \
+  build/protobuf-bench/benchmarks/results.json
+```
+
+The target runs nine interleaved repetitions and saves JSON. The report shows
+median CPU time, Omnirefl's time as a percentage of Google's (100% means equal
+time), and variation coefficients. Both readers receive identical deterministic
+wire bytes; each timed operation constructs and destroys a fresh result.
+Sources stay warm between iterations. Benchmarks remain disabled in ordinary
+builds and CI; no timings are registered as tests.
+
+Build `protobuf_compare` to run the executable with your own Google Benchmark
+flags. To compare Omnirefl revisions, configure a separate build directory with
+`-DOMNI_PROTOBUF_BENCHMARK_SOURCE=/path/to/other/extras/examples/protobuf`.
+It selects that implementation's headers while retaining the same fixtures,
+Google oracle, core package and dependencies. Use compatible example interfaces
+and identical build flags for both builds.
