@@ -1,4 +1,8 @@
-# Protobuf mapping
+# Experimental Protobuf example
+
+This example has no stable API commitment. It may be promoted to a supported
+extension once its design matures. Its headers and CMake configuration ship
+with the examples, outside the installed Omnirefl components.
 
 Serialize reflected C++ records, deserialize Protobuf wire bytes, and generate
 matching proto3 declarations without a Google runtime dependency. C++11 and
@@ -19,9 +23,19 @@ The [executable guide](guide/main.cpp) introduces defaults, errors, shared
 configuration, explicit field numbers, filtering, and nested validation.
 
 ```cmake
-find_package(omnirefl CONFIG REQUIRED COMPONENTS protobuf)
+# Add this example directory to CMAKE_PREFIX_PATH.
+find_package(omnirefl_protobuf CONFIG REQUIRED)
 target_link_libraries(app PRIVATE omni::protobuf)
 omni_reflected_target(app)
+```
+
+Copy this entire example directory. Its own CMake project builds the executable
+guide against an installed Omnirefl package:
+
+```sh
+cmake -S /path/to/protobuf -B build -DCMAKE_PREFIX_PATH=/path/to/omnirefl
+cmake --build build
+ctest --test-dir build
 ```
 
 Each operation binds a `.select_policy` selector, configured through

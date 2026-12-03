@@ -1,5 +1,6 @@
-/** Executable Protobuf mapping guide.
- * Examples use C++20; the public interface supports C++11 and later.
+/** Executable guide to the experimental Protobuf mapping example.
+ * Examples use C++20; the implementation supports C++11 and later.
+ * The example interface may change before promotion to an extension.
  * Search for TEST(suite, topic), or use --gtest_filter=suite.topic.
  *
  * Basics

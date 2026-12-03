@@ -54,8 +54,8 @@ if(BUILD_EXAMPLES)
     elseif(NOT _examples_has_guide_features)
         message(STATUS "omnirefl: skipping protobuf.guide: C++20 language features are not available")
     else()
-        add_subdirectory(extensions/protobuf/guide
-            "${CMAKE_BINARY_DIR}/extensions/protobuf/guide")
+        add_subdirectory(examples/protobuf/guide
+            "${CMAKE_BINARY_DIR}/examples/protobuf/guide")
     endif()
 
     if(_examples_has_guide_features)

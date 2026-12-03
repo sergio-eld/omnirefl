@@ -39,8 +39,8 @@ if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
         find_package(omnirefl CONFIG REQUIRED COMPONENTS serialization)
     endif()
     if(OMNI_TEST_SUITE STREQUAL "full")
-        add_subdirectory("${omnirefl_PROJECTS_DIR}/extensions/protobuf/tests"
-            extensions/protobuf)
+        add_subdirectory("${omnirefl_PROJECTS_DIR}/examples/protobuf/tests"
+            examples/protobuf)
     endif()
     add_subdirectory("${omnirefl_PROJECTS_DIR}/extensions/serialization/tests"
         extensions/serialization)

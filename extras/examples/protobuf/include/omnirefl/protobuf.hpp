@@ -2,9 +2,9 @@
 // Copyright (c) 2024 Sergei Kolesnik
 #pragma once
 
-/** Protobuf wire mapping and matching proto3 schema generation.
+/** Experimental Protobuf wire mapping and matching proto3 schema generation.
  * No Google runtime is required. C++11 and later.
- * Guide: extras/extensions/protobuf/guide/main.cpp. */
+ * Guide: extras/examples/protobuf/guide/main.cpp. */
 
 // FIXME: [high] Diagnostics-bearing validators need a shared reporting
 // contract; expected<Record, string> cannot preserve successful warnings.

@@ -25,7 +25,7 @@ endif()
 # `components/<name>.cmake`. The component configuration must find its
 # dependencies and set `@PROJECT_NAME@_<name>_FOUND`; when unavailable, it must
 # also set `@PROJECT_NAME@_<name>_NOT_FOUND_MESSAGE`.
-set(_@PROJECT_NAME@_supported_components serialization protobuf)
+set(_@PROJECT_NAME@_supported_components serialization)
 
 foreach(_component IN LISTS @PROJECT_NAME@_FIND_COMPONENTS)
     if(_component IN_LIST _@PROJECT_NAME@_supported_components)

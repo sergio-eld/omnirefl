@@ -1,5 +1,7 @@
 if(NOT TARGET omni::protobuf)
-    find_package(omnirefl CONFIG REQUIRED COMPONENTS protobuf)
+    get_filename_component(_protobuf_example "${CMAKE_CURRENT_LIST_DIR}" DIRECTORY)
+    find_package(omnirefl_protobuf CONFIG REQUIRED
+        PATHS "${_protobuf_example}" NO_DEFAULT_PATH)
 endif()
 # Google is a test oracle, never a dependency of omni::protobuf.
 find_program(_protoc protoc)

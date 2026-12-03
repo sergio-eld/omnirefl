@@ -3,7 +3,9 @@ cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 project(protobuf.guide LANGUAGES CXX)
 
 if(NOT TARGET omni::protobuf)
-    find_package(omnirefl CONFIG REQUIRED COMPONENTS protobuf)
+    get_filename_component(_protobuf_example "${CMAKE_CURRENT_LIST_DIR}" DIRECTORY)
+    find_package(omnirefl_protobuf CONFIG REQUIRED
+        PATHS "${_protobuf_example}" NO_DEFAULT_PATH)
 endif()
 
 if(NOT TARGET gtest_main)

@@ -516,6 +516,14 @@ own requirements so they do not rely on those parent checks.
 
 ## Extension structure
 
+New integrations should start as self-contained experimental examples under
+`extras/examples/`. Merge them while the design matures, without committing to
+a stable API, and state their experimental status explicitly. Promote them to
+extensions once their behavior and public interfaces are ready to support.
+
+Experimental examples may expose their own CMake packages and targets. Keep
+their tests in full CI; register an `omnirefl` component only on promotion.
+
 Extension headers under `extensions/<module>/include/omnirefl/` ship in the
 Omnirefl packages, installed under `<includedir>/omnirefl/`. Each extension has
 a CMake component at `<libdir>/cmake/omnirefl/components/<module>.cmake`, alongside
