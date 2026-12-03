@@ -91,15 +91,42 @@ struct reader {
 };
 
 inline void varint(std::string *bytes, std::uint64_t value) {
+  if (128 > value) {
+    bytes->push_back(static_cast<char>(value));
+    return;
+  }
+  char encoded[10];
+  std::size_t size = 0;
   do {
-    bytes->push_back(
-      static_cast<char>((value & 0x7f) | (127 < value ? 0x80 : 0)));
+    encoded[size++] =
+      static_cast<char>((value & 0x7f) | (127 < value ? 0x80 : 0));
     value >>= 7;
   } while (value);
+  bytes->append(encoded, size);
 }
 
 inline void key(std::string *bytes, unsigned number, unsigned wire) {
   varint(bytes, (static_cast<std::uint64_t>(number) << 3) | wire);
+}
+
+inline std::size_t begin_message(std::string *bytes, unsigned number) {
+  key(bytes, number, 2);
+  const auto prefix = bytes->size();
+  bytes->push_back('\0');
+  return prefix;
+}
+
+inline void finish_message(std::string *bytes, std::size_t prefix) {
+  // Patch the length after writing directly into the final buffer. Small
+  // messages need one byte; larger prefixes shift only this message's body.
+  const auto size = bytes->size() - prefix - 1;
+  if (128 > size) {
+    (*bytes)[prefix] = static_cast<char>(size);
+  } else {
+    std::string length;
+    varint(&length, size);
+    bytes->replace(prefix, 1, length);
+  }
 }
 
 // Wire framing is metadata-independent; interpretation below requires scope.
@@ -109,12 +136,29 @@ namespace reflected_scope {
 namespace detail {
 
 using omni::protobuf::detail::key;
+using omni::protobuf::detail::begin_message;
+using omni::protobuf::detail::finish_message;
 using omni::protobuf::detail::nesting_limit;
 using omni::protobuf::detail::reader;
 using omni::protobuf::detail::varint;
 
+struct field_names {
+  template <typename... Fields>
+  constexpr auto operator()(Fields... fields) const
+    -> std::array<compat::string_view, sizeof...(Fields)> {
+    return {{compat::string_view{fields.name()}...}};
+  }
+};
+
+template <typename Field>
+struct field_name_text {
+  static constexpr auto str() -> decltype(Field::name()) {
+    return Field::name();
+  }
+};
+
 // A filtered view retains the original positions used for default numbers.
-template <std::size_t Size>
+template <typename Record, std::size_t Size>
 struct message_layout {
   std::array<compat::string_view, Size> names;
   std::array<unsigned, Size> numbers;
@@ -123,13 +167,27 @@ struct message_layout {
     const auto found = std::find(this->names.begin(), this->names.end(), name);
     return this->numbers[static_cast<std::size_t>(found - this->names.begin())];
   }
-};
 
-struct field_names {
-  template <typename... Fields>
-  auto operator()(Fields... fields) const
-    -> std::array<compat::string_view, sizeof...(Fields)> {
-    return {{compat::string_view{fields.name()}...}};
+  template <typename Field>
+  unsigned number() const {
+    // Only the field's position is constant; configured numbers stay per call.
+    constexpr auto fields = omni::meta_for<Record>::accessible_data_members()
+      | omni::fn::filter(
+        omni::fn::is_non_static && omni::fn::is_non_functional);
+    constexpr auto names = compat::apply(field_names{}, fields);
+    constexpr auto index = position<Field>(names, 0);
+    static_assert(index < Size, "field must belong to the message layout");
+    return this->numbers[index];
+  }
+
+  private:
+  // C++11 needs recursion and a typed string provider for constant evaluation.
+  template <typename Field>
+  static constexpr std::size_t position(
+    const std::array<compat::string_view, Size> &names, std::size_t index) {
+    return index == Size
+        || cpp11_static_string<field_name_text<Field>>::equals(names[index])
+      ? index : position<Field>(names, index + 1);
   }
 };
 
@@ -153,7 +211,7 @@ struct number_entries {
 
 template <typename Record, typename Policy>
 auto prepare_layout(const Policy &policy) -> compat::expected<
-  message_layout<
+  message_layout<Record,
     std::tuple_size<decltype(omni::meta_for<Record>::accessible_data_members()
       | omni::fn::filter(
         omni::fn::is_non_static && omni::fn::is_non_functional))>::value>,
@@ -163,7 +221,8 @@ auto prepare_layout(const Policy &policy) -> compat::expected<
   constexpr auto fields = omni::meta_for<Record>::accessible_data_members()
     | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional);
   const auto names = compat::apply(field_names{}, fields);
-  message_layout<std::tuple_size<decltype(fields)>::value> layout{names, {}};
+  message_layout<Record, std::tuple_size<decltype(fields)>::value> layout{
+    names, {}};
   for (std::size_t index = 0; index < names.size(); ++index)
     layout.numbers[index] = static_cast<unsigned>(index + 1);
 
@@ -492,19 +551,16 @@ struct codec<std::map<Key, Value, Compare, Allocator>> {
       return compat::unexpected<std::string>{
         "message nesting exceeds 64 levels"};
     for (const auto &entry : values) {
-      std::string message;
+      const auto prefix = begin_message(bytes, number);
       const auto key_result =
-        codec<Key>::write(selector, &message, 1, entry.first, depth + 1);
+        codec<Key>::write(selector, bytes, 1, entry.first, depth + 1);
       if (!key_result)
         return key_result;
       const auto mapped =
-        codec<Value>::write(selector, &message, 2, entry.second, depth + 1);
+        codec<Value>::write(selector, bytes, 2, entry.second, depth + 1);
       if (!mapped)
         return mapped;
-      const auto framed =
-        codec<std::string>::write(selector, bytes, number, message, depth);
-      if (!framed)
-        return framed;
+      finish_message(bytes, prefix);
     }
     return compat::monostate{};
   }
@@ -580,7 +636,7 @@ struct write_field {
     return codec<compat::remove_cv_t<typename Field::type>>::write(
       this->selector,
       this->bytes,
-      this->layout.number(field.name()),
+      this->layout.template number<Field>(),
       field.value(),
       this->depth);
   }
@@ -609,7 +665,7 @@ struct read_field {
   template <typename Field>
   auto operator()(bool found, Field field) const
     -> compat::expected<bool, std::string> {
-    if (found || this->layout.number(field.name()) != this->number
+    if (found || this->layout.template number<Field>() != this->number
       || !accepts_wire(omni::type_t<typename Field::type>{}, this->wire))
       return found;
     typename Field::type value = std::move(field).value();
@@ -674,11 +730,11 @@ struct record_codec {
     unsigned number,
     const Value &value,
     unsigned depth) -> compat::expected<compat::monostate, std::string> {
-    std::string nested;
-    const auto result = write_message(selector, &nested, value, depth);
-    return result
-      ? codec<std::string>::write(selector, bytes, number, nested, depth)
-      : result;
+    const auto prefix = begin_message(bytes, number);
+    const auto result = write_message(selector, bytes, value, depth);
+    if (result)
+      finish_message(bytes, prefix);
+    return result;
   }
 
   template <typename Selector>
