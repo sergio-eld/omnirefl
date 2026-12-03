@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <initializer_list>
 #include <limits>
 #include <map>
@@ -795,6 +797,296 @@ struct record_codec {
 
 // Decode/merge completes before this pass. An overwritten occurrence must not
 // fail validation of the final value, especially for singular messages/maps.
+struct no_schema_defaults {
+  static bool visit(std::set<const void *> *) { return false; }
+};
+
+template <typename Value, typename Selector>
+struct record_defaults_schema;
+
+template <typename Value, typename Selector>
+struct defaults_schema:
+    compat::conditional_t<omni::is_reflected_record<Value>::value,
+      record_defaults_schema<Value, Selector>, no_schema_defaults> {};
+
+template <typename Selector>
+struct defaults_schema<std::string, Selector>: no_schema_defaults {};
+
+template <typename Value, typename Allocator, typename Selector>
+struct defaults_schema<std::vector<Value, Allocator>, Selector>:
+    defaults_schema<Value, Selector> {};
+
+template <typename Key, typename Value, typename Compare, typename Allocator,
+  typename Selector>
+struct defaults_schema<std::map<Key, Value, Compare, Allocator>, Selector>:
+    defaults_schema<Value, Selector> {};
+
+template <typename Value, typename Selector>
+struct defaults_schema<compat::optional<Value>, Selector>:
+    defaults_schema<Value, Selector> {};
+
+template <typename Selector>
+struct defaults_in_fields {
+  std::set<const void *> *visited;
+
+  template <typename... Field>
+  bool operator()(Field...) const {
+    const bool needed[] = {false, defaults_schema<
+      compat::remove_cv_t<typename Field::type>, Selector>::visit(
+        this->visited)...};
+    return std::find(std::begin(needed), std::end(needed), true)
+      != std::end(needed);
+  }
+};
+
+template <typename Value, typename Selector>
+struct record_defaults_schema {
+  static bool visit(std::set<const void *> *visited) {
+    static const int identity = 0;
+    if (!visited->insert(&identity).second)
+      return false;
+    using policy_type = compat::decay_t<compat::invoke_result_t<
+      const Selector &, omni::type_t<Value>>>;
+    if (std::tuple_size<decltype(
+        std::declval<policy_type>().record.defaults_by_name)>::value != 0)
+      return true;
+    // Inspect types only: selector and filter closures need no default object.
+    using fields = decltype(omni::meta_for<Value>::accessible_data_members()
+      | omni::fn::filter(
+        omni::fn::is_non_static && omni::fn::is_non_functional)
+      | omni::fn::filter(std::declval<policy_type>().record.filter_fields));
+    return compat::apply(defaults_in_fields<Selector>{visited}, fields{});
+  }
+};
+
+template <typename Value, typename Selector>
+bool needs_defaults() {
+  // Cache only a type-derived answer, never policy values. A runtime visited
+  // set avoids multiplying template instantiations along recursive type paths.
+  static const bool needed = [] {
+    std::set<const void *> visited;
+    return defaults_schema<Value, Selector>::visit(&visited);
+  }();
+  return needed;
+}
+
+// Revisit borrowed wire slices only when a policy supplies defaults. Keeping
+// occurrences across fragments distinguishes omission from an explicit zero
+// without attaching presence state to every ordinary decoding operation.
+struct wire_occurrence {
+  unsigned number;
+  unsigned wire;
+  // Value bytes, including a length prefix when present.
+  compat::string_view encoded;
+  // Message body for wire type 2; empty for other wire types.
+  compat::string_view payload;
+};
+
+inline auto scan_occurrences(const std::vector<compat::string_view> &fragments)
+  -> compat::expected<std::vector<wire_occurrence>, std::string> {
+  std::vector<wire_occurrence> occurrences;
+  for (const auto fragment : fragments) {
+    reader input{fragment, 0, 0, {}};
+    while (input.position < input.bytes.size()) {
+      std::uint64_t tag = 0;
+      if (!input.varint(&tag))
+        return compat::unexpected<std::string>{std::move(input.error)};
+      if (!(tag >> 3) || (tag >> 3) > 0x1fffffff)
+        return compat::unexpected<std::string>{"invalid protobuf field number"};
+      const auto start = input.position;
+      const auto wire = static_cast<unsigned>(tag & 7);
+      reader payload{};
+      if (!(wire == 2 ? input.block(&payload) : input.skip(wire)))
+        return compat::unexpected<std::string>{std::move(input.error)};
+      occurrences.push_back({static_cast<unsigned>(tag >> 3), wire,
+        fragment.substr(start, input.position - start), payload.bytes});
+    }
+  }
+  return occurrences;
+}
+
+inline auto message_fragments(const std::vector<wire_occurrence> &occurrences,
+  unsigned number) -> std::vector<compat::string_view> {
+  std::vector<compat::string_view> fragments;
+  for (const auto &occurrence : occurrences)
+    if (occurrence.number == number && occurrence.wire == 2)
+      fragments.push_back(occurrence.payload);
+  return fragments;
+}
+
+template <typename Value, typename Selector>
+struct record_defaults;
+
+struct no_value_defaults {
+  template <typename Selector, typename Value>
+  static auto apply(const Selector &,
+    const std::vector<compat::string_view> &, Value *)
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+};
+
+template <typename Value, typename Selector>
+struct value_defaults:
+    compat::conditional_t<omni::is_reflected_record<Value>::value,
+      record_defaults<Value, Selector>, no_value_defaults> {};
+
+template <typename Selector>
+struct value_defaults<std::string, Selector>: no_value_defaults {};
+
+template <typename Value, typename Allocator, typename Selector>
+struct value_defaults<std::vector<Value, Allocator>, Selector> {
+  static auto apply(const Selector &selector,
+    const std::vector<compat::string_view> &fragments,
+    std::vector<Value, Allocator> *values)
+    -> compat::expected<compat::monostate, std::string> {
+    assert(fragments.size() <= values->size());
+    const auto initialized = values->size() - fragments.size();
+    for (std::size_t index = 0; index != values->size(); ++index) {
+      // Member-initialized elements have no wire occurrence. Every decoded
+      // repeated message contributes one independent element afterward.
+      const std::vector<compat::string_view> input = index < initialized
+        ? std::vector<compat::string_view>{}
+        : std::vector<compat::string_view>{fragments[index - initialized]};
+      const auto applied = value_defaults<Value, Selector>::apply(selector,
+        input, std::addressof((*values)[index]));
+      if (!applied)
+        return applied;
+    }
+    return compat::monostate{};
+  }
+};
+
+template <typename Allocator, typename Selector>
+struct value_defaults<std::vector<bool, Allocator>, Selector>:
+    no_value_defaults {};
+
+template <typename Key, typename Value, typename Compare, typename Allocator,
+  typename Selector>
+struct value_defaults<std::map<Key, Value, Compare, Allocator>, Selector> {
+  static auto apply(const Selector &selector,
+    const std::vector<compat::string_view> &fragments,
+    std::map<Key, Value, Compare, Allocator> *values)
+    -> compat::expected<compat::monostate, std::string> {
+    std::map<Key, std::vector<compat::string_view>, Compare> entries{
+      values->key_comp()};
+    for (const auto fragment : fragments) {
+      const auto fields = scan_occurrences({fragment});
+      if (!fields)
+        return compat::unexpected<std::string>{fields.error()};
+      Key key{};
+      for (const auto &field : *fields) {
+        if (field.number != 1
+          || !accepts_wire(omni::type_t<Key>{}, field.wire))
+          continue;
+        reader input{field.encoded, 0, 0, {}};
+        if (!codec<Key>::read(selector, &input, field.wire, &key))
+          return compat::unexpected<std::string>{std::move(input.error)};
+      }
+      // Keep only the winning map entry's message fragments, using the
+      // destination's comparator to preserve its key-equivalence behavior.
+      entries[std::move(key)] = message_fragments(*fields, 2);
+    }
+    const std::vector<compat::string_view> absent;
+    for (auto &entry : *values) {
+      const auto found = entries.find(entry.first);
+      const auto applied = value_defaults<Value, Selector>::apply(selector,
+        found == entries.end() ? absent : found->second,
+        std::addressof(entry.second));
+      if (!applied)
+        return applied;
+    }
+    return compat::monostate{};
+  }
+};
+
+template <typename Value, typename Selector>
+struct value_defaults<compat::optional<Value>, Selector> {
+  static auto apply(const Selector &selector,
+    const std::vector<compat::string_view> &fragments,
+    compat::optional<Value> *value)
+    -> compat::expected<compat::monostate, std::string> {
+    return *value
+      ? value_defaults<Value, Selector>::apply(selector, fragments,
+        std::addressof(**value))
+      : compat::expected<compat::monostate, std::string>{compat::monostate{}};
+  }
+};
+
+template <typename Selector, typename Groups, typename Layout>
+struct apply_field_defaults {
+  const Selector &selector;
+  const Groups &groups;
+  const Layout &layout;
+  const std::vector<wire_occurrence> &occurrences;
+
+  template <typename Field>
+  auto operator()(compat::monostate, Field field) const
+    -> compat::expected<compat::monostate, std::string> {
+    const auto number = this->layout.template number<Field>();
+    const bool supplied = std::any_of(this->occurrences.begin(),
+      this->occurrences.end(), [number](const wire_occurrence &occurrence) {
+        return occurrence.number == number
+          && accepts_wire(omni::type_t<typename Field::type>{},
+            occurrence.wire);
+      });
+    if (!supplied) {
+      // Share the producer contract with other mappings: nullary or metadata
+      // arguments, with typed-name selection before unrelated callback probes.
+      if (!mapping::reflected_scope::detail::valid_field_defaults<
+          typename Field::meta>(this->groups,
+            compat::make_index_sequence<std::tuple_size<Groups>::value>{}))
+        return compat::unexpected<std::string>{"invalid default producer"};
+      compat::optional<typename Field::type> replacement;
+      mapping::reflected_scope::detail::record_field_default<
+        typename Field::meta> configured{&replacement, false};
+      this->groups | omni::fn::each(std::ref(configured));
+      if (configured.found) {
+        field.set_value(std::move(*replacement));
+        if (!fits_field(field, *replacement,
+              compat::bool_constant<Field::has_reference_access()>{}))
+          return compat::unexpected<std::string>{
+            "value does not fit the field"};
+        return compat::monostate{};
+      }
+    }
+    if (!needs_defaults<typename Field::type, Selector>())
+      return compat::monostate{};
+    typename Field::type value = std::move(field).value();
+    const auto applied = value_defaults<typename Field::type, Selector>::apply(
+      this->selector, message_fragments(this->occurrences, number), &value);
+    if (applied)
+      field.set_value(std::move(value));
+    return applied;
+  }
+};
+
+template <typename Value, typename Selector>
+struct record_defaults {
+  static auto apply(const Selector &selector,
+    const std::vector<compat::string_view> &fragments, Value *value)
+    -> compat::expected<compat::monostate, std::string> {
+    const auto occurrences = scan_occurrences(fragments);
+    if (!occurrences)
+      return compat::unexpected<std::string>{occurrences.error()};
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(policy);
+    if (!layout)
+      return compat::unexpected<std::string>{layout.error()};
+    const auto binding = omni::meta_for<Value>::bind(*value);
+    return omni::fn::try_fold(apply_field_defaults<Selector,
+        decltype(policy.record.defaults_by_name),
+        typename decltype(layout)::value_type>{selector,
+          policy.record.defaults_by_name, *layout, *occurrences},
+      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+      binding.accessible_data_members()
+        | omni::fn::filter(
+          omni::fn::is_non_static && omni::fn::is_non_functional)
+        | omni::fn::filter(policy.record.filter_fields)
+        | omni::fn::filter(omni::fn::is_assignable));
+  }
+};
+
 template <typename Value>
 struct record_validation;
 
@@ -1029,6 +1321,27 @@ struct record_validation {
       is_validator_for<const Finalize &, Value>::value>{}(finalize, value);
   }
 };
+
+// The default selector never supplies defaults. Retain the existing postpass
+// because it also checks field numbering for omitted nested records.
+template <typename Value>
+auto finish_read(const select_policy_t &selector, compat::string_view,
+  Value *value)
+  -> compat::expected<compat::monostate, std::string> {
+  return validate_value<Value>::apply(selector, value);
+}
+
+template <typename Selector, typename Value>
+auto finish_read(const Selector &selector, compat::string_view bytes,
+  Value *value) -> compat::expected<compat::monostate, std::string> {
+  if (needs_defaults<Value, Selector>()) {
+    const auto applied = record_defaults<Value, Selector>::apply(selector,
+      {bytes}, value);
+    if (!applied)
+      return applied;
+  }
+  return validate_value<Value>::apply(selector, value);
+}
 
 inline std::string identifier(std::string text) {
   for (auto &c : text) {
@@ -1320,7 +1633,7 @@ struct deserialize_record {
     reader input{this->bytes, 0, 0, {}};
     if (!codec<Record>::read_message(this->selector, &input, &value))
       return compat::unexpected<std::string>{std::move(input.error)};
-    const auto checked = validate_value<Record>::apply(this->selector, &value);
+    const auto checked = finish_read(this->selector, this->bytes, &value);
     return checked ? compat::expected<Record, std::string>{std::move(value)}
                    : compat::expected<Record, std::string>{
                        compat::unexpected<std::string>{checked.error()}};

@@ -12,6 +12,7 @@
  *   advanced.shared_policy - filtering and explicit IDs shared by all paths
  *   advanced.designated_configuration - bind the same per-type selector
  *   advanced.wire_occurrences - unknown fields and last singular occurrence
+ *   advanced.missing_field_defaults - fallback values before validation
  *   advanced.field_validation - value checks with expected-returning functions
  *   advanced.record_validation - nested finalization after message merging
  *
@@ -282,6 +283,37 @@ TEST(advanced, wire_occurrences) {
   EXPECT_TRUE(result);
   if (result)
     EXPECT_EQ(9, result->value);
+}
+
+/** `.record.defaults_by_name` supplies values only for omitted fields.
+ * Producers take no arguments or receive field metadata. Defaults are applied
+ * after message fragments merge and before validation; an explicit invalid
+ * value still fails. Custom defaults are C++ behavior, not proto3 options. */
+TEST(advanced, missing_field_defaults) {
+  using namespace std::string_view_literals;
+  const omni::mapping::record_policy_t policy{
+    .validate_fields = omni::mapping::validators_dict(
+      std::pair{"value"sv, omni::fn::expect::min(1)}),
+    .defaults_by_name = omni::mapping::defaults_dict(
+      std::pair{"value"sv, [] { return 7; }})};
+  const omni::protobuf::deserialize_t read{
+    .select_policy = [policy]<typename T>(omni::type_t<T> type) {
+      if constexpr (type == omni::type<models::counter>)
+        return omni::protobuf::message_policy_t{.record = policy};
+      else
+        return omni::protobuf::select_policy(type);
+    }};
+
+  const auto omitted = read(omni::type<models::counter>, std::string{});
+  const auto supplied = read(omni::type<models::counter>,
+    std::string{"\x08\x00", 2});
+
+  EXPECT_TRUE(omitted);
+  if (omitted)
+    EXPECT_EQ(7, omitted->value);
+  EXPECT_FALSE(supplied);
+  if (!supplied)
+    EXPECT_EQ("value does not satisfy constraints", supplied.error());
 }
 
 namespace validation {

@@ -69,7 +69,9 @@ Unknown wire fields are skipped. The last singular scalar wins; repeated values
 append; occurrences of a singular embedded message merge. Repeated message
 fields append independent records. Duplicate map keys replace the previous
 value. Numeric repetitions accept packed and unpacked input. Missing fields
-retain `Record{}` defaults; shared `.defaults_by_name` is not yet applied.
+use `.record.defaults_by_name` when configured, otherwise `Record{}` defaults.
+Explicit wire values, including zero, remain supplied. Defaults run after
+merging and before validation; producers may be nullary or metadata-aware.
 Nonempty collection initializers currently participate in input merging:
 `values{1, 2}` plus supplied `values{3}` becomes `{1, 2, 3}`. Presence-aware
 default behavior remains undecided. Nonassignable fields keep their defaults
@@ -87,7 +89,7 @@ owned constraint-failure message. Serialization does not run these validators.
 Groups, extensions, oneofs, zig-zag `sint` types, and a distinct `bytes` mapping
 are not implemented. Collections inside other collections or optionals require
 wrapper records. Deleted field numbers cannot yet be reserved. Custom byte
-mappings need a corresponding schema contract. Runtime validators are not
+mappings need a corresponding schema contract. Custom defaults and runtime validators are not
 translated into proto3 options; diagnostics-bearing validators need a shared
 reporting contract. UTF-8 and narrow C++ integer range checks remain incomplete.
 Schema generation requires valid protobuf field identifiers without JSON-name

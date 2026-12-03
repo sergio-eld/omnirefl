@@ -502,4 +502,129 @@ TEST(protobuf_schema, rejects_colliding_cpp_type_names) {
   }
 }
 
+int seven() { return 7; }
+
+struct nine_from_field {
+  template <typename Meta>
+  auto operator()(omni::data_member_meta_t<Meta>) const
+    -> typename omni::data_member_meta_t<Meta>::type {
+    return {9};
+  }
+};
+
+const auto second_key = OMNI_META_STRING("second");
+const auto count_key = OMNI_META_STRING("count");
+
+struct number_defaults {
+  auto operator()(const std::tuple<> &) const
+    -> decltype(omni::mapping::defaults_dict(
+      std::make_pair("first", &seven),
+      std::make_pair(second_key, nine_from_field{}))) {
+    return omni::mapping::defaults_dict(std::make_pair("first", &seven),
+      std::make_pair(second_key, nine_from_field{}));
+  }
+};
+
+struct count_default {
+  auto operator()(const std::tuple<> &) const
+    -> decltype(omni::mapping::defaults_dict(
+      std::make_pair(count_key, nine_from_field{}))) {
+    return omni::mapping::defaults_dict(
+      std::make_pair(count_key, nine_from_field{}));
+  }
+};
+
+struct record_defaults {
+  template <typename Policy>
+  auto operator()(const Policy &policy) const
+    -> decltype(policy.tdm_defaults_by_name(number_defaults{})) {
+    return policy.tdm_defaults_by_name(number_defaults{});
+  }
+};
+
+struct location_defaults {
+  template <typename Policy>
+  auto operator()(const Policy &policy) const
+    -> decltype(policy.tdm_defaults_by_name(count_default{})) {
+    return policy.tdm_defaults_by_name(count_default{});
+  }
+};
+
+struct default_selector {
+  template <typename T>
+  auto operator()(omni::type_t<T> type) const
+    -> decltype(omni::protobuf::select_policy(type)) {
+    return omni::protobuf::select_policy(type);
+  }
+
+  auto operator()(omni::type_t<numbered_record>) const
+    -> decltype(omni::protobuf::message_policy.tdm_record(record_defaults{})) {
+    return omni::protobuf::message_policy.tdm_record(record_defaults{});
+  }
+
+  auto operator()(omni::type_t<wire_models::custom_location>) const
+    -> decltype(omni::protobuf::message_policy.tdm_record(
+      location_defaults{})) {
+    return omni::protobuf::message_policy.tdm_record(location_defaults{});
+  }
+};
+
+struct missing_fields {
+  std::string name;
+  std::string input;
+  int first;
+  int second;
+};
+
+using protobuf_defaults = testing::TestWithParam<missing_fields>;
+TEST_P(protobuf_defaults, preserves_supplied_values) {
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
+    omni::fn::default_value<default_selector>{});
+  const auto result = read(omni::type_t<numbered_record>{}, GetParam().input);
+
+  EXPECT_TRUE(result);
+  if (result) {
+    EXPECT_EQ(GetParam().first, result->first);
+    EXPECT_EQ(GetParam().second, result->second);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(fields, protobuf_defaults,
+  testing::Values(missing_fields{"BothOmitted", {}, 7, 9},
+    missing_fields{"FirstIsZero", std::string{"\x08\x00", 2}, 0, 9},
+    missing_fields{"SecondIsZero", std::string{"\x10\x00", 2}, 7, 0}),
+  [](const testing::TestParamInfo<missing_fields> &row) {
+    return row.param.name;
+  });
+
+TEST(protobuf_defaults, uses_presence_after_merging_nested_messages) {
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
+    omni::fn::default_value<default_selector>{});
+  const auto result = read(omni::type_t<wire_models::custom_packet>{},
+    std::string{
+      "\x1a\x03\x0a\x01x\x1a\x02\x10\x00" // nested: city, then count=0.
+      "\x22\x03\x0a\x01p" // places: omitted count.
+      "\x32\x03\x0a\x01" "f" // fallback: omitted count.
+      "\x2a\x07\x0a\x01k\x12\x02\x10\x05" // routes[k]: count=5.
+      "\x2a\x08\x0a\x01k\x12\x03\x0a\x01v", // winning entry omits count.
+      38});
+
+  EXPECT_TRUE(result) << result.error();
+  if (!result)
+    return;
+  EXPECT_EQ("x", result->nested.city);
+  EXPECT_EQ(0, result->nested.count);
+  EXPECT_EQ(1u, result->places.size());
+  if (result->places.size() == 1)
+    EXPECT_EQ(9, result->places.front().count);
+  EXPECT_TRUE(result->fallback);
+  if (result->fallback)
+    EXPECT_EQ(9, result->fallback->count);
+  EXPECT_EQ(1u, result->routes.count("k"));
+  if (result->routes.count("k")) {
+    EXPECT_EQ("v", result->routes.at("k").city);
+    EXPECT_EQ(9, result->routes.at("k").count);
+  }
+}
+
 } // namespace

@@ -63,9 +63,9 @@ struct deserialize_t final:
   /** deserialize :: (type<Record>, bytes) -> expected<Record, string>
    * Unknown fields are skipped; last singular/map entries win. Repeated
    * values append, while occurrences of a singular embedded message merge.
-   * Missing and nonassignable fields retain Record{} defaults. Nonassignable
-   * fields are not validated individually. Validation checks the assembled
-   * result, including defaults, after all occurrences have been merged.
+   * Missing fields use record_policy.defaults_by_name or Record{} defaults.
+   * Defaults run after merging and before validation. Nonassignable fields
+   * retain their initialization and are not validated individually.
    * Validators preserve values and return expected<T, Error>, with string-like
    * errors or fn::expect::error.
    * Input is borrowed for this call; results and errors own their storage. */
@@ -144,10 +144,7 @@ OMNI_SKIP_METADATA(omni::compat::optional<int>,
   omni::compat::expected<int, int>);
 #endif
 
-// TODO: [medium] Apply record_policy.defaults_by_name after tracking field
-// presence across merged embedded messages. Initializing defaults before
-// decoding would incorrectly append supplied repetitions to default contents.
-// Current member initializers have the same unresolved merge behavior:
+// TODO: [medium] Decide presence-aware behavior for collection initializers:
 // values{1, 2} plus supplied values{3} decodes as {1, 2, 3}. Empty repeated
 // fields have no presence; resetting each fragment would lose earlier input.
 // TODO: [medium] Support reserved field numbers for deleted schema members.
