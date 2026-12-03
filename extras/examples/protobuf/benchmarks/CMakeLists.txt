@@ -28,8 +28,17 @@ add_custom_command(
         --cpp_out "${CMAKE_CURRENT_BINARY_DIR}"
         -I "${_models}" "${_models}/model.proto"
     DEPENDS "${_models}/model.proto" VERBATIM)
+add_custom_command(
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/packed.pb.cc"
+        "${CMAKE_CURRENT_BINARY_DIR}/packed.pb.h"
+    COMMAND "${Protobuf_PROTOC_EXECUTABLE}"
+        --cpp_out "${CMAKE_CURRENT_BINARY_DIR}"
+        -I "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/packed.proto"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/packed.proto" VERBATIM)
 add_library(protobuf_benchmark_generated STATIC
-    "${CMAKE_CURRENT_BINARY_DIR}/model.pb.cc")
+    "${CMAKE_CURRENT_BINARY_DIR}/model.pb.cc"
+    "${CMAKE_CURRENT_BINARY_DIR}/packed.pb.cc")
 target_include_directories(protobuf_benchmark_generated PUBLIC
     "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(protobuf_benchmark_generated PUBLIC ${_google_protobuf})

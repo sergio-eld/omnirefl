@@ -85,6 +85,11 @@ and are excluded from individual field validation. Embedded payload nesting
 is bounded to 64 levels, counting messages and map entries below the root.
 Scalar payloads and skipped unknown fields do not consume nesting levels.
 
+Serialization sizes its initial buffer from schema minima, scalar/string
+values, and constant-time range sizes, without visiting range elements.
+Deserialization uses static wire widths and decoded packed lengths to reserve
+element storage; it does not scan the input in advance.
+
 Deserialization runs `.record.validate_fields` and `.record.finalize` after
 all input has been decoded and merged. Checks see only surviving values,
 including omitted defaults. Nested validation stops on the first error;
@@ -120,8 +125,9 @@ unsupported oracle dependencies produce a configuration warning.
 ## Manual performance comparison
 
 The opt-in C++20 `protobuf_benchmark` target compares this mapper with real
-`protoc`-generated Google C++ code. It covers small and large mixed records and
-nested-record collections, serialization and deserialization. Install Google
+`protoc`-generated Google C++ code. It covers small and large mixed records,
+nested-record collections, and a packed-double range, in both directions.
+Setup also prints each writer's output-buffer capacity. Install Google
 Benchmark >= 1.9, Google Protobuf development libraries, and a matching native
 `protoc` >= 3.15. Build the core package from the same revision as this example.
 On Windows, use a Visual Studio developer shell with Ninja; include the Google

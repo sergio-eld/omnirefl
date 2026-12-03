@@ -27,6 +27,25 @@ namespace detail {
 
 constexpr unsigned nesting_limit = 64;
 
+// C++11 constant evaluation needs expression-only recursion (at most 10 bytes).
+constexpr std::size_t varint_size(std::uint64_t value) {
+  return value < 128 ? 1 : 1 + varint_size(value >> 7);
+}
+
+constexpr std::size_t delimited_size(unsigned number, std::size_t payload) {
+  return varint_size((static_cast<std::uint64_t>(number) << 3) | 2)
+    + varint_size(payload) + payload;
+}
+
+inline std::size_t growing_capacity(std::size_t current,
+  std::size_t needed,
+  std::size_t maximum) {
+  auto capacity = std::max(current, std::size_t{1});
+  while (capacity < needed && capacity <= maximum / 2)
+    capacity *= 2;
+  return std::max(needed, capacity);
+}
+
 // Primitive parsing shares cursor/error state; public operations return
 // expected. Bounded views avoid owning unknown fields or nested payloads.
 struct reader {
@@ -148,6 +167,9 @@ using omni::protobuf::detail::finish_message;
 using omni::protobuf::detail::nesting_limit;
 using omni::protobuf::detail::reader;
 using omni::protobuf::detail::varint;
+using omni::protobuf::detail::varint_size;
+using omni::protobuf::detail::delimited_size;
+using omni::protobuf::detail::growing_capacity;
 
 struct field_names {
   template <typename... Meta>
@@ -371,11 +393,29 @@ struct check_field_type {
   }
 };
 
+// Exact sizes reserve directly; lower bounds retain geometric buffer growth.
+struct size_estimate {
+  std::size_t bytes;
+  bool exact;
+};
+
 template <typename Value>
 struct record_codec;
 
 template <typename Value>
 struct unsupported_codec {
+  // Unsupported representations are rejected by the encoder, not size hints.
+  template <typename Selector>
+  static constexpr std::size_t minimum_size(unsigned) {
+    return 0;
+  }
+
+  template <typename Selector>
+  static size_estimate
+    estimate_size(const Selector &, unsigned, const Value &, unsigned) {
+    return {0, false};
+  }
+
   static constexpr unsigned wire = 2;
 
   template <typename Selector>
@@ -404,6 +444,21 @@ struct codec<Value,
   compat::enable_if_t<
     compat::disjunction<std::is_integral<Value>, std::is_enum<Value>>::value>> {
   static constexpr unsigned wire = 0;
+
+  template <typename Selector>
+  static constexpr std::size_t minimum_size(unsigned number) {
+    return varint_size(static_cast<std::uint64_t>(number) << 3) + 1;
+  }
+
+  template <typename Selector>
+  static size_estimate estimate_size(const Selector &,
+    unsigned number,
+    const Value &value,
+    unsigned) {
+    return {varint_size(static_cast<std::uint64_t>(number) << 3)
+        + varint_size(static_cast<std::uint64_t>(value)),
+      true};
+  }
 
   static void write_value(std::string *bytes, Value value) {
     varint(bytes, static_cast<std::uint64_t>(value));
@@ -440,6 +495,17 @@ struct codec<Value,
   compat::enable_if_t<std::is_floating_point<Value>::value
     && (sizeof(Value) == 4 || sizeof(Value) == 8)>> {
   static constexpr unsigned wire = 4 == sizeof(Value) ? 5 : 1;
+
+  template <typename Selector>
+  static constexpr std::size_t minimum_size(unsigned number) {
+    return varint_size(static_cast<std::uint64_t>(number) << 3) + sizeof(Value);
+  }
+
+  template <typename Selector>
+  static size_estimate
+    estimate_size(const Selector &, unsigned number, const Value &, unsigned) {
+    return {minimum_size<Selector>(number), true};
+  }
 
   static void write_value(std::string *bytes, Value value) {
     static_assert(4 == sizeof(Value) || 8 == sizeof(Value),
@@ -488,6 +554,19 @@ struct codec<std::string> {
   static constexpr unsigned wire = 2;
 
   template <typename Selector>
+  static constexpr std::size_t minimum_size(unsigned number) {
+    return delimited_size(number, 0);
+  }
+
+  template <typename Selector>
+  static size_estimate estimate_size(const Selector &,
+    unsigned number,
+    const std::string &value,
+    unsigned) {
+    return {delimited_size(number, value.size()), true};
+  }
+
+  template <typename Selector>
   static auto write(const Selector &,
     std::string *bytes,
     unsigned number,
@@ -519,6 +598,30 @@ struct codec<std::vector<Value, Allocator>> {
   static constexpr unsigned wire = 2;
 
   template <typename Selector>
+  static constexpr std::size_t minimum_size(unsigned) {
+    return 0;
+  }
+
+  template <typename Selector>
+  static size_estimate estimate_size(const Selector &,
+    unsigned number,
+    const std::vector<Value, Allocator> &value,
+    unsigned) {
+    if (value.empty())
+      return {0, true};
+    if (std::is_arithmetic<Value>::value || std::is_enum<Value>::value)
+      return {
+        delimited_size(number,
+          value.size()
+            * (std::is_floating_point<Value>::value ? sizeof(Value) : 1)),
+        std::is_floating_point<Value>::value
+          || std::is_same<Value, bool>::value};
+    return {
+      value.size() * codec<Value>::template minimum_size<Selector>(number),
+      false};
+  }
+
+  template <typename Selector>
   static auto write(const Selector &selector,
     std::string *bytes,
     unsigned number,
@@ -536,6 +639,15 @@ struct codec<std::vector<Value, Allocator>> {
       reader packed{};
       if (!input->block(&packed))
         return false;
+      // Prefix length and static wire width give an allocation lower bound.
+      // Varints occupy at most ten bytes; fixed-width counts are exact.
+      const auto count = codec<Value>::wire == 0
+        ? packed.bytes.size() / 10 + (packed.bytes.size() % 10 != 0)
+        : packed.bytes.size() / (codec<Value>::wire == 1 ? 8 : 4);
+      const auto needed = values->size() + count;
+      if (values->capacity() < needed)
+        values->reserve(
+          growing_capacity(values->capacity(), needed, values->max_size()));
       while (packed.position < packed.bytes.size()) {
         Value value{};
         if (!codec<Value>::read(selector, &packed, codec<Value>::wire, &value))
@@ -604,6 +716,25 @@ struct codec<std::map<Key, Value, Compare, Allocator>> {
   static constexpr unsigned wire = 2;
 
   template <typename Selector>
+  static constexpr std::size_t minimum_size(unsigned) {
+    return 0;
+  }
+
+  template <typename Selector>
+  static size_estimate estimate_size(const Selector &,
+    unsigned number,
+    const std::map<Key, Value, Compare, Allocator> &value,
+    unsigned) {
+    return value.empty()
+      ? size_estimate{0, true}
+      : size_estimate{value.size()
+            * delimited_size(number,
+              codec<Key>::template minimum_size<Selector>(1)
+                + codec<Value>::template minimum_size<Selector>(2)),
+          false};
+  }
+
+  template <typename Selector>
   static auto write(const Selector &selector,
     std::string *bytes,
     unsigned number,
@@ -666,6 +797,21 @@ struct codec<compat::optional<Value>> {
   static constexpr unsigned wire = codec<Value>::wire;
 
   template <typename Selector>
+  static constexpr std::size_t minimum_size(unsigned) {
+    return 0;
+  }
+
+  template <typename Selector>
+  static size_estimate estimate_size(const Selector &selector,
+    unsigned number,
+    const compat::optional<Value> &value,
+    unsigned depth) {
+    return value
+      ? codec<Value>::estimate_size(selector, number, *value, depth)
+      : size_estimate{0, true};
+  }
+
+  template <typename Selector>
   static auto write(const Selector &selector,
     std::string *bytes,
     unsigned number,
@@ -684,6 +830,51 @@ struct codec<compat::optional<Value>> {
     if (!*value)
       value->emplace();
     return codec<Value>::read(selector, input, actual_wire, &**value);
+  }
+};
+
+// Raw arrays support C++11 constant evaluation; balanced summation keeps
+// constexpr evaluation depth logarithmic for wide records.
+template <std::size_t Size>
+constexpr std::size_t sum_minimum_sizes(const std::size_t (&sizes)[Size],
+  std::size_t first = 0,
+  std::size_t last = Size) {
+  return first == last ? 0
+    : last - first == 1
+    ? sizes[first]
+    : sum_minimum_sizes(sizes, first, first + (last - first) / 2)
+      + sum_minimum_sizes(sizes, first + (last - first) / 2, last);
+}
+
+template <typename Selector>
+struct minimum_field_sizes {
+  template <typename... Meta>
+  constexpr std::size_t operator()(
+    omni::type_t<std::tuple<omni::data_member_meta_t<Meta>...>>) const {
+    return sum_minimum_sizes(
+      {codec<compat::remove_cv_t<typename omni::data_member_meta_t<
+         Meta>::type>>::template minimum_size<Selector>(1)...,
+        0});
+  }
+};
+
+// Size hints visit schema fields, never range elements. Lengths and range
+// sizes are O(1); range elements contribute their schema minimum.
+template <typename Selector, typename Layout>
+struct sum_field_sizes {
+  const Selector &selector;
+  const Layout &layout;
+  unsigned depth;
+
+  template <typename Record, typename Meta>
+  size_estimate operator()(size_estimate size,
+    omni::data_member_binding_t<Record, Meta> field) const {
+    using value_type = compat::remove_cv_t<typename decltype(field)::type>;
+    const auto member = codec<value_type>::estimate_size(this->selector,
+      this->layout.template number<decltype(field)>(),
+      field.value(),
+      this->depth);
+    return {size.bytes + member.bytes, size.exact && member.exact};
   }
 };
 
@@ -770,6 +961,51 @@ struct record_codec {
   static constexpr unsigned wire = 2;
 
   template <typename Selector>
+  static constexpr std::size_t minimum_size(unsigned number) {
+    return delimited_size(number, minimum_message<Selector>());
+  }
+
+  template <typename Selector>
+  static size_estimate estimate_size(const Selector &selector,
+    unsigned number,
+    const Value &value,
+    unsigned depth) {
+    const auto body = estimate_message(selector, value, depth);
+    return {delimited_size(number, body.bytes), body.exact};
+  }
+
+  // Policy filters are stateless type predicates. Nested field tags contribute
+  // their one-byte minimum; configured larger IDs can only increase the hint.
+  template <typename Selector>
+  static constexpr std::size_t minimum_message() {
+    using policy_t = decltype(compat::invoke(std::declval<const Selector &>(),
+      omni::type_t<Value>{}));
+    using fields_t = decltype(omni::meta_for<Value>::accessible_data_members()
+      | omni::fn::filter(std::declval<policy_t>().record.filter_fields));
+    return minimum_field_sizes<Selector>{}(omni::type_t<fields_t>{});
+  }
+
+  template <typename Selector>
+  static size_estimate estimate_message(const Selector &selector,
+    const Value &value,
+    unsigned depth) {
+    if (nesting_limit < depth || omni::meta_for<Value>::is_union())
+      return {0, false};
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    const auto layout = prepare_layout<Value>(policy);
+    if (!layout)
+      return {0, false};
+    const auto binding = omni::meta_for<Value>::bind(value);
+    return omni::fn::foldl(
+      sum_field_sizes<Selector, typename decltype(layout)::value_type>{selector,
+        *layout,
+        depth + 1},
+      size_estimate{0, true},
+      binding.accessible_data_members()
+        | omni::fn::filter(policy.record.filter_fields));
+  }
+
+  template <typename Selector>
   static auto write_message(const Selector &selector,
     std::string *bytes,
     const Value &value,
@@ -783,27 +1019,35 @@ struct record_codec {
     const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
-    const auto members = omni::meta_for<Value>::accessible_data_members()
-      | omni::fn::filter(
-        omni::fn::is_non_static && omni::fn::is_non_functional);
-    const auto selected =
-      members | omni::fn::filter(policy.record.filter_fields);
+    const auto binding = omni::meta_for<Value>::bind(value);
+    const auto fields = binding.accessible_data_members()
+      | omni::fn::filter(policy.record.filter_fields);
     const auto checked = omni::fn::try_fold(check_field_type{},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      selected);
+      fields);
     if (!checked)
       return checked;
-    const auto binding = omni::meta_for<Value>::bind(value);
+    // Reuse the selected root layout for sizing before the encoding pass.
+    if (!depth) {
+      const auto size = omni::fn::foldl(
+        sum_field_sizes<Selector,
+          typename decltype(layout)::value_type>{selector, *layout, depth + 1},
+        size_estimate{0, true},
+        fields);
+      if (bytes->capacity() < size.bytes)
+        bytes->reserve(size.exact
+            ? size.bytes
+            : growing_capacity(bytes->capacity(),
+                size.bytes,
+                bytes->max_size()));
+    }
     return omni::fn::try_fold(
       write_field<Selector, typename decltype(layout)::value_type>{selector,
         bytes,
         *layout,
         depth + 1},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      binding.accessible_data_members()
-        | omni::fn::filter(
-          omni::fn::is_non_static && omni::fn::is_non_functional)
-        | omni::fn::filter(policy.record.filter_fields));
+      fields);
   }
 
   template <typename Selector>
@@ -833,7 +1077,6 @@ struct record_codec {
       return input->fail(layout.error());
     const auto binding = omni::meta_for<Value>::bind(*value);
     const auto selected = binding.accessible_data_members()
-      | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
       | omni::fn::filter(policy.record.filter_fields);
     const auto checked = omni::fn::try_fold(check_field_type{},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
@@ -937,8 +1180,6 @@ struct record_defaults_schema {
       return true;
     // Inspect types only: selector and filter closures need no default object.
     using fields = decltype(omni::meta_for<Value>::accessible_data_members()
-      | omni::fn::filter(
-        omni::fn::is_non_static && omni::fn::is_non_functional)
       | omni::fn::filter(std::declval<policy_type>().record.filter_fields));
     return compat::apply(defaults_in_fields<Selector>{visited}, fields{});
   }
@@ -1162,8 +1403,6 @@ struct record_defaults {
           policy.record.defaults_by_name, *layout, *occurrences},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       binding.accessible_data_members()
-        | omni::fn::filter(
-          omni::fn::is_non_static && omni::fn::is_non_functional)
         | omni::fn::filter(policy.record.filter_fields)
         | omni::fn::filter(omni::fn::is_assignable));
   }
@@ -1392,8 +1631,6 @@ struct record_validation {
         policy.record.validate_fields},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       binding.accessible_data_members()
-        | omni::fn::filter(
-          omni::fn::is_non_static && omni::fn::is_non_functional)
         | omni::fn::filter(policy.record.filter_fields)
         | omni::fn::filter(omni::fn::is_assignable));
     if (!checked)
@@ -1689,11 +1926,8 @@ struct record_schema {
     const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
-    const auto members = omni::meta_for<Value>::accessible_data_members()
-      | omni::fn::filter(
-        omni::fn::is_non_static && omni::fn::is_non_functional);
-    const auto selected =
-      members | omni::fn::filter(policy.record.filter_fields);
+    const auto selected = omni::meta_for<Value>::accessible_data_members()
+      | omni::fn::filter(policy.record.filter_fields);
     std::string fields;
     const auto defined = omni::fn::try_fold(
       schema_field<Selector,

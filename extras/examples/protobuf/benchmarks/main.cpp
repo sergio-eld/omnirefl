@@ -1,11 +1,12 @@
 /** Manual comparison with protoc-generated Google Protobuf C++ mappings.
- * Four workloads: small/large records and small/large nested collections.
+ * Small/large records, nested collections, and packed fixed-width values.
  * Fixtures reuse the independent interoperability models and expected schema.
  * Build and run the protobuf_benchmark target; see the example README.
  */
 
-#include "policy_model.hpp"
 #include "model.pb.h"
+#include "packed.pb.h"
+#include "policy_model.hpp"
 
 #include <benchmark/benchmark.h>
 #include <google/protobuf/io/coded_stream.h>
@@ -15,6 +16,10 @@
 #include <string>
 
 namespace {
+
+struct packed_values {
+  std::vector<double> values;
+};
 
 wire_models::packet packet(bool large) {
   auto result = wire_models::sample();
@@ -70,8 +75,11 @@ bool add_case(const std::string &name, const Record &value, Selector selector) {
     std::cerr << "Omnirefl rejected fixture " << name << '\n';
     return false;
   }
-  std::cout << name << ": google_bytes=" << input.size()
-            << " omnirefl_bytes=" << encoded->size() << '\n';
+  std::cout
+    << name << ": google_bytes=" << input.size()
+    << " omnirefl_bytes=" << encoded->size()
+    << " google_capacity=" << google.SerializeAsString().capacity()
+    << " omnirefl_capacity=" << encoded->capacity() << '\n';
 
   benchmark::RegisterBenchmark((name + "/serialize/google").c_str(),
     [google, size = input.size()](benchmark::State &state) {
@@ -126,14 +134,23 @@ int main(int argc, char **argv) {
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv))
     return 1;
-  if (!add_case<wire_models__packet>("packet/small", packet(false),
+  packed_values packed{std::vector<double>(8192)};
+  std::iota(packed.values.begin(), packed.values.end(), 0.0);
+  if (!add_case<wire_models__packet>("packet/small",
+        packet(false),
         omni::protobuf::select_policy)
-    || !add_case<wire_models__packet>("packet/large", packet(true),
+    || !add_case<wire_models__packet>("packet/large",
+      packet(true),
       omni::protobuf::select_policy)
-    || !add_case<wire_models__custom_packet>("nested/small", nested(false),
+    || !add_case<wire_models__custom_packet>("nested/small",
+      nested(false),
       wire_models::custom_select_policy{})
-    || !add_case<wire_models__custom_packet>("nested/large", nested(true),
-      wire_models::custom_select_policy{}))
+    || !add_case<wire_models__custom_packet>("nested/large",
+      nested(true),
+      wire_models::custom_select_policy{})
+    || !add_case<PackedValues>("packed/large",
+      packed,
+      omni::protobuf::select_policy))
     return 1;
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
