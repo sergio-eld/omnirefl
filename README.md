@@ -904,6 +904,8 @@ See [Limitations](#limitations) for the declaration restrictions.
 - Call `omni_reflected_target` for each target compiling reflection-using
   sources; instrumentation does not propagate to linked targets. INTERFACE
   libraries are unsupported.
+- Declare generated-input targets with `add_dependencies` before calling the
+  wrapper, so reflection waits for those inputs too.
 - The wrapper instruments concrete, non-generated C++ translation units.
   Generated sources are skipped, compiled object inputs are accepted, and
   other source generator expressions are rejected. C translation units are
