@@ -92,19 +92,25 @@ struct reader {
   }
 };
 
+inline std::size_t encode_varint(std::uint64_t value,
+  std::array<char, 10> *encoded) {
+  std::size_t size = 0;
+  do {
+    (*encoded)[size++] =
+      static_cast<char>((value & 0x7f) | (127 < value ? 0x80 : 0));
+    value >>= 7;
+  } while (value);
+  return size;
+}
+
 inline void varint(std::string *bytes, std::uint64_t value) {
   if (128 > value) {
     bytes->push_back(static_cast<char>(value));
     return;
   }
-  char encoded[10];
-  std::size_t size = 0;
-  do {
-    encoded[size++] =
-      static_cast<char>((value & 0x7f) | (127 < value ? 0x80 : 0));
-    value >>= 7;
-  } while (value);
-  bytes->append(encoded, size);
+  std::array<char, 10> encoded;
+  const auto size = encode_varint(value, &encoded);
+  bytes->append(encoded.data(), size);
 }
 
 inline void key(std::string *bytes, unsigned number, unsigned wire) {
@@ -125,9 +131,9 @@ inline void finish_message(std::string *bytes, std::size_t prefix) {
   if (128 > size) {
     (*bytes)[prefix] = static_cast<char>(size);
   } else {
-    std::string length;
-    varint(&length, size);
-    bytes->replace(prefix, 1, length);
+    std::array<char, 10> encoded;
+    const auto length = encode_varint(size, &encoded);
+    bytes->replace(prefix, 1, encoded.data(), length);
   }
 }
 
@@ -162,13 +168,7 @@ struct field_name_text {
 // A filtered view retains the original positions used for default numbers.
 template <typename Record, std::size_t Size>
 struct message_layout {
-  std::array<compat::string_view, Size> names;
   std::array<unsigned, Size> numbers;
-
-  unsigned number(compat::string_view name) const {
-    const auto found = std::find(this->names.begin(), this->names.end(), name);
-    return this->numbers[static_cast<std::size_t>(found - this->names.begin())];
-  }
 
   template <typename Field>
   unsigned number() const {
@@ -223,8 +223,7 @@ auto prepare_layout(const Policy &policy) -> compat::expected<
   constexpr auto fields = omni::meta_for<Record>::accessible_data_members()
     | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional);
   const auto names = compat::apply(field_names{}, fields);
-  message_layout<Record, std::tuple_size<decltype(fields)>::value> layout{
-    names, {}};
+  message_layout<Record, std::tuple_size<decltype(fields)>::value> layout{{}};
   for (std::size_t index = 0; index < names.size(); ++index)
     layout.numbers[index] = static_cast<unsigned>(index + 1);
 
@@ -383,6 +382,10 @@ struct codec<Value,
     compat::disjunction<std::is_integral<Value>, std::is_enum<Value>>::value>> {
   static constexpr unsigned wire = 0;
 
+  static void write_value(std::string *bytes, Value value) {
+    varint(bytes, static_cast<std::uint64_t>(value));
+  }
+
   template <typename Selector>
   static auto write(const Selector &,
     std::string *bytes,
@@ -390,7 +393,7 @@ struct codec<Value,
     Value value,
     unsigned) -> compat::expected<compat::monostate, std::string> {
     key(bytes, number, wire);
-    varint(bytes, static_cast<std::uint64_t>(value));
+    write_value(bytes, value);
     return compat::monostate{};
   }
 
@@ -415,23 +418,27 @@ struct codec<Value,
     && (sizeof(Value) == 4 || sizeof(Value) == 8)>> {
   static constexpr unsigned wire = 4 == sizeof(Value) ? 5 : 1;
 
-  template <typename Selector>
-  static auto write(const Selector &,
-    std::string *bytes,
-    unsigned number,
-    Value value,
-    unsigned) -> compat::expected<compat::monostate, std::string> {
+  static void write_value(std::string *bytes, Value value) {
     static_assert(4 == sizeof(Value) || 8 == sizeof(Value),
       "Protobuf supports float and double");
     static_assert(std::numeric_limits<Value>::is_iec559,
       "Protobuf floating-point fields require IEEE 754");
-    key(bytes, number, wire);
     using bits =
       compat::conditional_t<4 == sizeof(Value), std::uint32_t, std::uint64_t>;
     bits raw = 0;
     std::memcpy(&raw, &value, sizeof(Value));
     for (unsigned shift = 0; shift < 8 * sizeof(Value); shift += 8)
       bytes->push_back(static_cast<char>(raw >> shift));
+  }
+
+  template <typename Selector>
+  static auto write(const Selector &,
+    std::string *bytes,
+    unsigned number,
+    Value value,
+    unsigned) -> compat::expected<compat::monostate, std::string> {
+    key(bytes, number, wire);
+    write_value(bytes, value);
     return compat::monostate{};
   }
 
@@ -494,12 +501,9 @@ struct codec<std::vector<Value, Allocator>> {
     unsigned number,
     const std::vector<Value, Allocator> &values,
     unsigned depth) -> compat::expected<compat::monostate, std::string> {
-    for (const auto &value : values) {
-      auto result = codec<Value>::write(selector, bytes, number, value, depth);
-      if (!result)
-        return result;
-    }
-    return compat::monostate{};
+    return write_values(selector, bytes, number, values, depth,
+      compat::bool_constant<(std::is_arithmetic<Value>::value
+        || std::is_enum<Value>::value) && codec<Value>::wire != 2>{});
   }
 
   template <typename Selector>
@@ -524,6 +528,34 @@ struct codec<std::vector<Value, Allocator>> {
       return false;
     values->emplace_back(std::move(value));
     return true;
+  }
+
+  // C++11 dispatch instantiates payload-only writes only for packable scalars.
+  template <typename Selector>
+  static auto write_values(const Selector &, std::string *bytes,
+    unsigned number, const std::vector<Value, Allocator> &values,
+    unsigned, std::true_type)
+    -> compat::expected<compat::monostate, std::string> {
+    if (!values.empty()) {
+      const auto prefix = begin_message(bytes, number);
+      for (const auto &value : values)
+        codec<Value>::write_value(bytes, value);
+      finish_message(bytes, prefix);
+    }
+    return compat::monostate{};
+  }
+
+  template <typename Selector>
+  static auto write_values(const Selector &selector, std::string *bytes,
+    unsigned number, const std::vector<Value, Allocator> &values,
+    unsigned depth, std::false_type)
+    -> compat::expected<compat::monostate, std::string> {
+    for (const auto &value : values) {
+      auto result = codec<Value>::write(selector, bytes, number, value, depth);
+      if (!result)
+        return result;
+    }
+    return compat::monostate{};
   }
 };
 
@@ -1112,6 +1144,10 @@ struct validate_value<std::vector<Value, Allocator>> {
   static auto apply(const Selector &selector,
     std::vector<Value, Allocator> *values)
     -> compat::expected<compat::monostate, std::string> {
+    // Scalar elements have no nested record policy to validate.
+    if (std::is_arithmetic<Value>::value || std::is_enum<Value>::value
+      || std::is_same<std::string, Value>::value)
+      return compat::monostate{};
     for (auto &value : *values) {
       const auto checked =
         validate_value<Value>::apply(selector, std::addressof(value));
@@ -1139,6 +1175,10 @@ struct validate_value<std::map<Key, Value, Compare, Allocator>> {
   static auto apply(const Selector &selector,
     std::map<Key, Value, Compare, Allocator> *values)
     -> compat::expected<compat::monostate, std::string> {
+    // Container-level validators still run on the enclosing field.
+    if (std::is_arithmetic<Value>::value || std::is_enum<Value>::value
+      || std::is_same<std::string, Value>::value)
+      return compat::monostate{};
     for (auto &entry : *values) {
       const auto checked =
         validate_value<Value>::apply(selector, std::addressof(entry.second));
@@ -1557,7 +1597,7 @@ struct schema_field {
     if (!defined)
       return defined;
     *this->fields += "  " + schema<value_type>::name() + " " + field.name()
-      + " = " + std::to_string(this->layout.number(field.name())) + ";\n";
+      + " = " + std::to_string(this->layout.template number<Field>()) + ";\n";
     return compat::monostate{};
   }
 };
