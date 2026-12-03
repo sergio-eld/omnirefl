@@ -849,8 +849,7 @@ struct lookup_table_data {
     buckets result{};
     for (std::size_t bucket = 0; bucket != bucket_count; ++bucket)
       result.heads.values[bucket] = count;
-    for (std::size_t index = count; index != 0;) {
-      --index;
+    for (std::size_t index = count; index-- != 0;) {
       const auto bucket = hashes[index] & (bucket_count - 1);
       result.links.values[index] = result.heads[bucket];
       result.heads.values[bucket] = index;
