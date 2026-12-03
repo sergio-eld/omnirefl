@@ -53,6 +53,18 @@ inline auto location_numbers(const std::tuple<> &)
     std::make_pair(omni::compat::string_view{"count"}, 9u));
 }
 
+const auto count_defaults = omni::fn::constant(omni::mapping::defaults_dict(
+  std::make_pair(omni::compat::string_view{"count"}, omni::fn::constant(5))));
+
+// Named functional update keeps this shared oracle fixture usable in C++11.
+struct default_record_policy {
+  template <typename Policy>
+  auto operator()(const Policy &policy) const
+    -> decltype(policy.tdm_defaults_by_name(count_defaults)) {
+    return policy.tdm_defaults_by_name(count_defaults);
+  }
+};
+
 struct custom_select_policy {
   template <typename T>
   constexpr auto operator()(omni::type_t<T> type) const
@@ -71,6 +83,12 @@ struct custom_select_policy {
     -> decltype(omni::protobuf::message_policy.tdm_field_numbers(
       location_numbers)) {
     return omni::protobuf::message_policy.tdm_field_numbers(location_numbers);
+  }
+
+  auto operator()(omni::type_t<defaulted_record>) const
+    -> decltype(omni::protobuf::message_policy.tdm_record(
+      default_record_policy{})) {
+    return omni::protobuf::message_policy.tdm_record(default_record_policy{});
   }
 };
 

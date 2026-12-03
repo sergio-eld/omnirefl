@@ -17,8 +17,19 @@ find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(_google_protobuf QUIET IMPORTED_TARGET protobuf)
 endif()
+# Some C++ packages prefix the language major: 4.22.0 corresponds to protoc
+# 22.0. protoc used 3.x numbering before release 22.
+set(_protobuf_runtime_release "${_google_protobuf_VERSION}")
+if(_protobuf_runtime_release MATCHES
+        "^([0-9]+)\\.([0-9]+)\\.([0-9]+)(\\.0)?$")
+    if(CMAKE_MATCH_1 GREATER_EQUAL 4 AND CMAKE_MATCH_1 LESS 22
+            AND CMAKE_MATCH_2 GREATER_EQUAL 22)
+        set(_protobuf_runtime_release "${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
+    endif()
+endif()
 if(_protoc AND _protoc_status EQUAL 0
         AND _protoc_version VERSION_GREATER_EQUAL 3.15
+        AND _protoc_version VERSION_EQUAL _protobuf_runtime_release
         AND TARGET PkgConfig::_google_protobuf
         AND "cxx_std_17" IN_LIST CMAKE_CXX_COMPILE_FEATURES
         AND NOT CMAKE_CROSSCOMPILING
@@ -55,8 +66,9 @@ if(_protoc AND _protoc_status EQUAL 0
         PkgConfig::_google_protobuf)
 else()
     message(WARNING "omnirefl: protobuf interoperability tests need a native "
-        "C++17 build, protoc >= 3.15 and the Google protobuf "
-        "development package")
+        "C++17 build, protoc >= 3.15 and matching Google protobuf "
+        "development libraries (protoc '${_protoc_version}', "
+        "libprotobuf '${_google_protobuf_VERSION}')")
 endif()
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_target "cpp_${_standard}.protobuf.test")

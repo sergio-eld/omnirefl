@@ -73,11 +73,17 @@ input. Missing fields use `.record.defaults_by_name` when configured, otherwise
 `Record{}` defaults.
 Explicit wire values, including zero, remain supplied. Defaults run after
 merging and before validation; producers may be nullary or metadata-aware.
+Scalar fields with configured defaults render as `optional` so Google writers
+retain explicit zero, false, and empty-string values. Producers using older
+implicit-presence schemas omit those values; they are indistinguishable from
+missing fields and receive the configured default. Repeated/map fields have
+no explicit presence: an empty collection from Google is likewise omitted.
 Nonempty collection initializers currently participate in input merging:
 `values{1, 2}` plus supplied `values{3}` becomes `{1, 2, 3}`. Presence-aware
 default behavior remains undecided. Nonassignable fields keep their defaults
 and are excluded from individual field validation. Embedded payload nesting
-is bounded to 64 levels.
+is bounded to 64 levels, counting messages and map entries below the root.
+Scalar payloads and skipped unknown fields do not consume nesting levels.
 
 Deserialization runs `.record.validate_fields` and `.record.finalize` after
 all input has been decoded and merged. Checks see only surviving values,
@@ -86,6 +92,9 @@ optionals are traversed only when engaged, while a field's own validator can
 check absence. Validators preserve values and return `expected<T, Error>` with
 a string-like error or `fn::expect::error`. Shared expectations produce an
 owned constraint-failure message. Serialization does not run these validators.
+
+Enums require a fixed underlying type (`enum class` or an explicit `: type`);
+unknown wire values are preserved within that underlying type's range.
 
 Groups, extensions, oneofs, zig-zag `sint` types, and a distinct `bytes` mapping
 are not implemented. Collections inside other collections or optionals require
@@ -100,8 +109,8 @@ declarations.
 
 [Tests](tests/policy.cpp) check known bytes, matching declarations, and
 configured layouts. With native `protoc` >= 3.15 and a pkg-config-discoverable
-Google protobuf development package, full-suite builds compile the independent
-[model.proto](tests/model.proto) fixture into Google C++ classes. The
+matching Google protobuf development package, full-suite builds compile the
+independent [model.proto](tests/model.proto) fixture into Google C++ classes. The
 [interoperability tests](tests/interoperability.cpp) use those classes directly
 in both directions, in C++17 and later to meet Google's requirements. Ordinary
 mapping tests retain every supported standard, including C++11. The example's

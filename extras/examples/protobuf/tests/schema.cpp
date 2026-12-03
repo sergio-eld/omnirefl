@@ -19,5 +19,12 @@ int main(int argc, char **argv) {
     return 1;
   // The two layouts share one syntax declaration and have distinct type names.
   output << custom->substr(custom->find("\n\n") + 2);
+
+  const auto defaults = omni::protobuf::render_proto.tdm_select_policy(
+    omni::fn::default_value<wire_models::custom_select_policy>{})(
+    omni::type_t<wire_models::defaulted_record>{});
+  if (!defaults)
+    return 1;
+  output << defaults->substr(defaults->find("\n\n") + 2);
   return output ? 0 : 1;
 }

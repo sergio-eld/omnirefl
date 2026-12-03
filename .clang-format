@@ -22,6 +22,7 @@ AlwaysBreakBeforeMultilineStrings: 'true'
 AlwaysBreakTemplateDeclarations: 'Yes'
 BinPackArguments: 'false'
 BinPackParameters: 'false'
+BreakAdjacentStringLiterals: 'false'
 BreakBeforeBinaryOperators: NonAssignment
 BreakBeforeBraces: Attach
 BreakBeforeTernaryOperators: 'true'
@@ -47,6 +48,7 @@ Language: Cpp
 MaxEmptyLinesToKeep: '1'
 NamespaceIndentation: None
 PenaltyBreakScopeResolution: '1000000'
+PenaltyIndentedWhitespace: '20'
 PointerAlignment: Right
 ReflowComments: 'true'
 SortIncludes: 'true'

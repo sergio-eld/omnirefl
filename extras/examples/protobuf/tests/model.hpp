@@ -46,6 +46,10 @@ struct registered_record {
   int second;
 };
 
+struct defaulted_record {
+  int count;
+};
+
 inline packet sample() {
   return {
     -7,

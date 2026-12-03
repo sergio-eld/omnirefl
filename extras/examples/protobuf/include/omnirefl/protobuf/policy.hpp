@@ -91,9 +91,16 @@ struct field_numbers_t {
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
 /** Per-record number table. Specialize this variable or field_numbers_t;
  * the default evaluates field_numbers_t<Record>. Omitted fields retain
- * their accessible non-static data-member positions, starting at one. */
+ * their accessible non-static data-member positions, starting at one.
+ * Header specializations use inline in C++17+; C++11/14 headers specialize
+ * field_numbers_t to avoid multiple external definitions. */
+#  if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
+template <typename Record>
+inline const auto field_numbers = field_numbers_t<Record>{}();
+#  else
 template <typename Record>
 const auto field_numbers = field_numbers_t<Record>{}();
+#  endif
 #endif
 
 } // namespace cp

@@ -20,6 +20,7 @@
  * Groups, extensions, oneofs, zig-zag sint types, and distinct bytes fields
  * are not implemented. Custom byte representations need an explicit schema
  * contract. UTF-8 and narrow C++ integer range checks remain incomplete.
+ * Enums require a fixed underlying type: `enum class` or an explicit `: type`.
  * Diagnostics-bearing validators need a shared reporting contract; only
  * expected-returning validators are currently accepted. Standard proto3 does
  * not encode these runtime predicates as field options.
@@ -147,13 +148,15 @@ struct counter {
 
 // One canonical-name table configures the default wire and schema operations.
 template <>
-const auto omni::protobuf::cp::field_numbers<registered_numbers::counter> =
-  omni::protobuf::field_numbers_dict(std::pair{"value", 17u});
+inline constexpr auto
+  omni::protobuf::cp::field_numbers<registered_numbers::counter> =
+    omni::protobuf::field_numbers_dict(std::pair{"value", 17u});
 
 /** Register field numbers once with `cp::field_numbers<Record>`.
  * Without a registration, numbering follows accessible non-static member
- * order. The C++11 alternative is a `cp::field_numbers_t<Record>` nullary
- * callable returning the same dictionary. Use canonical C++ names as keys. */
+ * order. Use an inline specialization in C++17+ headers. C++11/14 headers
+ * specialize the `cp::field_numbers_t<Record>` nullary callable instead.
+ * Use canonical C++ names as keys. */
 TEST(advanced, registered_field_numbers) {
   const std::string bytes{"\x88\x01\x07", 3};
   EXPECT_EQ(bytes, omni::protobuf::serialize(registered_numbers::counter{7}));
@@ -226,10 +229,7 @@ TEST(advanced, shared_policy) {
     .token = "not-public"};
 
   const auto bytes = serialize(source);
-  EXPECT_EQ((std::string{"\x88\x01\x07\x12\x03"
-                         "Ada",
-              8}),
-    bytes);
+  EXPECT_EQ((std::string{"\x88\x01\x07\x12\x03" "Ada", 8}), bytes);
   if (!bytes)
     return;
   const auto result = deserialize(omni::type<public_view::profile>, *bytes);

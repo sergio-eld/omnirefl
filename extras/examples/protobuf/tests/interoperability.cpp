@@ -10,6 +10,25 @@
 namespace {
 
 // model.proto is an independent fixture; these are protoc-generated classes.
+TEST(protobuf_interoperability,
+  distinguishes_google_zero_from_missing_default) {
+  const auto read = omni::protobuf::deserialize.tdm_select_policy(
+    omni::fn::default_value<wire_models::custom_select_policy>{});
+  wire_models__defaulted_record message;
+  const auto missing = read(omni::type<wire_models::defaulted_record>,
+    message.SerializeAsString());
+  EXPECT_TRUE(missing);
+  if (missing)
+    EXPECT_EQ(5, missing->count);
+
+  message.set_count(0);
+  const auto zero = read(omni::type<wire_models::defaulted_record>,
+    message.SerializeAsString());
+  EXPECT_TRUE(zero);
+  if (zero)
+    EXPECT_EQ(0, zero->count);
+}
+
 TEST(protobuf_interoperability, google_reads_omnirefl_output) {
   const auto expected = wire_models::sample();
   const auto bytes = omni::protobuf::serialize(expected);

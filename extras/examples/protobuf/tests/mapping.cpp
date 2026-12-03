@@ -46,6 +46,142 @@ struct integer_record {
 struct text_record {
   std::string value;
 };
+
+// The leading byte prevents aligned reference access to the string.
+#pragma pack(push, 1)
+struct packed_text {
+  char prefix;
+  std::string text;
+};
+struct packed_nested {
+  char prefix;
+  wire_models::location value;
+};
+#pragma pack(pop)
+
+TEST(protobuf_mapping, reads_and_defaults_packed_text) {
+  const auto policy = omni::mapping::record_policy.tdm_defaults_by_name(
+    omni::fn::constant(omni::mapping::defaults_dict(
+      std::make_pair("text", omni::fn::constant(std::string{"default"})))));
+  // This selector supplies one policy for this single-record schema.
+  const auto selector = omni::fn::constant(
+    omni::protobuf::message_policy.tdm_record(omni::fn::constant(policy)));
+  const auto read =
+    omni::protobuf::deserialize.tdm_select_policy(omni::fn::constant(selector));
+
+  const auto supplied =
+    read(omni::type_t<packed_text>{}, std::string{"\x12\x03" "abc", 5});
+  EXPECT_TRUE(supplied) << supplied.error();
+  if (supplied)
+    EXPECT_EQ("abc", supplied->text);
+
+  const auto omitted = read(omni::type_t<packed_text>{}, std::string{});
+  EXPECT_TRUE(omitted) << omitted.error();
+  if (omitted)
+    EXPECT_EQ("default", omitted->text);
+}
+
+TEST(protobuf_mapping, reads_packed_nested_records_without_equality) {
+  const auto result = omni::protobuf::deserialize(omni::type_t<packed_nested>{},
+    std::string{"\x12\x07\x0a\x03" "abc" "\x10\x07", 9});
+  EXPECT_TRUE(result) << result.error();
+  if (result) {
+    EXPECT_EQ("abc", result->value.city);
+    EXPECT_EQ(7, result->value.count);
+  }
+}
+
+struct bitfield_record {
+  unsigned value : 3;
+};
+
+struct inferred_enum_record {
+  enum status { off = 0, on = 1 };
+  status value;
+};
+
+struct fixed_enum_record {
+  enum status : int { off = 0, on = 1 };
+  status value;
+};
+
+TEST(protobuf_mapping, rejects_enum_types_with_an_inferred_underlying_type) {
+  EXPECT_FALSE(
+    omni::protobuf::serialize(inferred_enum_record{inferred_enum_record::off}));
+  const auto result = omni::protobuf::deserialize(
+    omni::type_t<inferred_enum_record>{},
+    std::string{"\x08\x02", 2});
+  EXPECT_FALSE(result);
+  if (!result)
+    EXPECT_NE(std::string::npos,
+      result.error().find("fixed enum underlying type"));
+  EXPECT_FALSE(
+    omni::protobuf::render_proto(omni::type_t<inferred_enum_record>{}));
+}
+
+TEST(protobuf_mapping, preserves_unknown_values_of_fixed_enums) {
+  const auto positive = omni::protobuf::deserialize(
+    omni::type_t<fixed_enum_record>{},
+    std::string{"\x08\x02", 2});
+  EXPECT_TRUE(positive);
+  if (positive)
+    EXPECT_EQ(2, static_cast<int>(positive->value));
+
+  const auto negative = omni::protobuf::deserialize(
+    omni::type_t<fixed_enum_record>{},
+    std::string{"\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01", 11});
+  EXPECT_TRUE(negative);
+  if (negative)
+    EXPECT_EQ(-1, static_cast<int>(negative->value));
+}
+
+struct boolean_sequence {
+  std::vector<bool> values;
+};
+
+TEST(protobuf_mapping, round_trips_boolean_sequences) {
+  const boolean_sequence source{{true, false, true}};
+  const auto bytes = omni::protobuf::serialize(source);
+  EXPECT_TRUE(bytes);
+  if (!bytes)
+    return;
+  const auto result =
+    omni::protobuf::deserialize(omni::type_t<boolean_sequence>{}, *bytes);
+  EXPECT_TRUE(result);
+  if (result)
+    EXPECT_EQ(source.values, result->values);
+}
+
+struct unsupported_readonly_field {
+  const int *const value = nullptr;
+};
+
+TEST(protobuf_mapping, rejects_unsupported_readonly_fields_in_every_direction) {
+  EXPECT_FALSE(omni::protobuf::serialize(unsupported_readonly_field{}));
+  EXPECT_FALSE(omni::protobuf::deserialize(
+    omni::type_t<unsupported_readonly_field>{},
+    std::string{}));
+  EXPECT_FALSE(
+    omni::protobuf::render_proto(omni::type_t<unsupported_readonly_field>{}));
+}
+
+TEST(protobuf_mapping, rejects_values_outside_the_bitfield_width) {
+  const auto valid = omni::protobuf::deserialize(
+    omni::type_t<bitfield_record>{},
+    std::string{"\x08\x07", 2});
+  EXPECT_TRUE(valid);
+  if (valid)
+    EXPECT_EQ(7u, valid->value);
+
+  const auto invalid = omni::protobuf::deserialize(
+    omni::type_t<bitfield_record>{},
+    std::string{"\x08\x08", 2});
+  EXPECT_FALSE(invalid);
+  if (!invalid)
+    EXPECT_NE(std::string::npos,
+      invalid.error().find("bitfield_record.value: value 8 is truncated to 0"));
+}
+
 TEST(protobuf_mapping, matches_the_published_varint_example) {
   const auto bytes = omni::protobuf::serialize(integer_record{150});
   EXPECT_TRUE(bytes);
@@ -131,6 +267,24 @@ std::string length_delimited(char tag, const std::string &payload) {
   result.push_back(static_cast<char>(length));
   result += payload;
   return result;
+}
+
+TEST(protobuf_mapping, accepts_scalar_payloads_at_the_message_depth_limit) {
+  // 32 map entries and their values consume 64 nested-message levels.
+  // The leaf's unknown string is skipped, without consuming another level.
+  std::string input{"\x12\x01x", 3};
+  std::string canonical;
+  for (unsigned level = 0; level != 32; ++level) {
+    input = length_delimited('\x0a',
+      std::string{"\x0a\x01n", 3} + length_delimited('\x12', input));
+    canonical = length_delimited('\x0a',
+      std::string{"\x0a\x01n", 3} + length_delimited('\x12', canonical));
+  }
+  const auto result =
+    omni::protobuf::deserialize(omni::type_t<recursive_message>{}, input);
+  EXPECT_TRUE(result) << result.error();
+  if (result)
+    EXPECT_EQ(canonical, omni::protobuf::serialize(*result));
 }
 
 TEST(protobuf_mapping, bounds_nested_map_messages_consistently) {
