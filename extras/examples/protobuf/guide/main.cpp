@@ -509,5 +509,5 @@ TEST(advanced, record_validation) {
 #  pragma GCC diagnostic pop
 #endif
 
-// TODO: [high] Demonstrate shared field/enumerator name overrides before
-// custom field numbers once the shared policies support them.
+// TODO: [high] Demonstrate shared name overrides for fields, enumerators,
+// and schema types/components before custom field numbers.

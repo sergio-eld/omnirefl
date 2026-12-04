@@ -1866,9 +1866,9 @@ auto finish_read(const Selector &selector, compat::string_view bytes,
   return validate_value<Value>::apply(selector, value);
 }
 
-// TODO: [high] Make schema type-name rendering a policy with this default,
-// shared with future JSON/YAML OpenAPI rendering. Apply shared field/enumerator
-// name overrides when available, preserving field numbers and enum values.
+// TODO: [high] Use shared type/component-name overrides, with this sanitized
+// name as the default. Apply shared field/enumerator overrides in schemas
+// without changing field numbers or enum values.
 inline std::string identifier(std::string text) {
   for (auto &c : text) {
     if (!(('a' <= c && 'z' >= c) || ('A' <= c && 'Z' >= c)
