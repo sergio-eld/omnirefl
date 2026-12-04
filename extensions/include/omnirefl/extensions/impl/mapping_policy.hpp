@@ -3,6 +3,8 @@
 /** Policy alias resolution and table checks. */
 
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/extensions/static_string.hpp>
+#include <omnirefl/functional.hpp>
 
 #include <array>
 #include <cstddef>
@@ -17,30 +19,45 @@ namespace detail {
 template <typename Names>
 struct valid_name_table: std::false_type {};
 
-template <std::size_t Size>
-struct valid_name_table<std::array<
-  std::pair<compat::string_view, compat::string_view>, Size>>: std::true_type {};
+template <typename... Keys, typename... Values>
+struct valid_name_table<std::tuple<std::pair<Keys, Values>...>>:
+    compat::conjunction<compat::bool_constant<
+      traits::is_specialization_of<cpp11_static_string, Keys>()
+        && traits::is_specialization_of<cpp11_static_string, Values>()>...> {};
 
-template <std::size_t Size>
-OMNI_CPP14_CONSTEXPR compat::string_view resolve_name(
-  const std::array<std::pair<compat::string_view, compat::string_view>, Size>
-    &overrides,
+struct override_name {
+  compat::string_view cpp_name;
+
+  template <typename Key, typename Value>
+  constexpr compat::string_view operator()(compat::string_view result,
+    const std::pair<Key, Value> &) const {
+    return Key::equals(this->cpp_name) ? Value::view() : result;
+  }
+};
+
+template <typename Names>
+OMNI_CPP14_CONSTEXPR compat::string_view resolve_name(const Names &overrides,
   compat::string_view name) {
-  for (const auto &entry : overrides)
-    if (entry.first == name)
-      return entry.second;
-  return name;
+  return omni::fn::foldl(override_name{name}, name, overrides);
 }
 
-template <std::size_t Size>
-compat::optional<compat::string_view> original_name(
-  const std::array<std::pair<compat::string_view, compat::string_view>, Size>
-    &overrides,
+struct original_name_from_override {
+  compat::string_view external_name;
+
+  template <typename Key, typename Value>
+  auto operator()(compat::optional<compat::string_view> result,
+    const std::pair<Key, Value> &) const
+    -> compat::optional<compat::string_view> {
+    return Value::equals(this->external_name)
+      ? compat::optional<compat::string_view>{Key::view()} : result;
+  }
+};
+
+template <typename Names>
+compat::optional<compat::string_view> original_name(const Names &overrides,
   compat::string_view external) {
-  for (const auto &entry : overrides)
-    if (entry.second == external)
-      return entry.first;
-  return compat::nullopt;
+  return omni::fn::foldl(original_name_from_override{external},
+    compat::optional<compat::string_view>{}, overrides);
 }
 
 template <typename Group>
@@ -228,20 +245,22 @@ OMNI_CPP14_CONSTEXPR bool check_aliases(const Names &names,
     overrides);
 }
 
-template <typename Names, std::size_t Size>
+template <typename Names, typename... Keys, typename... Values>
 OMNI_CPP14_CONSTEXPR bool valid_name_overrides(const Names &names,
-  const std::array<std::pair<compat::string_view, compat::string_view>, Size>
-    &overrides) {
-  for (std::size_t index = 0; index < Size; ++index) {
-    if (!contains_name(names, overrides[index].first))
+  const std::tuple<std::pair<Keys, Values>...> &overrides) {
+  // Token types provide the complete table, independently of policy objects.
+  constexpr std::array<std::pair<compat::string_view, compat::string_view>,
+    sizeof...(Keys)> entries{{{Keys::view(), Values::view()}...}};
+  for (std::size_t index = 0; index < entries.size(); ++index) {
+    if (!contains_name(names, entries[index].first))
       return false;
     for (std::size_t previous = 0; previous < index; ++previous)
-      if (overrides[index].first == overrides[previous].first
-        || overrides[index].second == overrides[previous].second)
+      if (entries[index].first == entries[previous].first
+        || entries[index].second == entries[previous].second)
         return false;
     for (const auto &name : names)
-      if (overrides[index].first != compat::string_view{name}
-        && overrides[index].second == compat::string_view{name}
+      if (entries[index].first != compat::string_view{name}
+        && entries[index].second == compat::string_view{name}
         && resolve_name(overrides, compat::string_view{name})
           == compat::string_view{name})
         return false;

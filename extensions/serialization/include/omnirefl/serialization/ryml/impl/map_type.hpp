@@ -137,12 +137,11 @@ bool is_empty_optional(const T &value) {
     || is_empty_optional(adapt::get_value(value));
 }
 
-template <typename State, typename Policy>
+template <typename State, typename Names>
 struct cpp11_write_member {
   ::ryml::NodeRef &node;
   State context;
   bool keep_null_fields;
-  const Policy &policy;
 
   template <typename Record, typename _F>
   void operator()(omni::data_member_binding_t<Record, _F> field) const {
@@ -151,7 +150,7 @@ struct cpp11_write_member {
       return;
 
     auto child = this->node.append_child();
-    const auto name = mapping::resolve_name(this->policy.name_overrides,
+    const auto name = mapping::resolve_name(Names{},
       compat::string_view{field.name()});
     child.set_key_serialized(c4::csubstr{name.data(), name.size()});
     const auto state = this->context.at(child)
@@ -204,13 +203,13 @@ auto map_record_t<Policy>::operator()(State context,
     | omni::fn::filter(this->policy.filter_fields));
   const auto state = omni::ryml::detail::state_schema<T>::bind(context);
   detail::write_record_members(
-    omni::ryml::detail::cpp11_write_member<decltype(state), Policy>{
+    omni::ryml::detail::cpp11_write_member<decltype(state),
+      decltype(this->policy.name_overrides)>{
       /*node=*/node,
       /*context=*/state,
       /*keep_null_fields=*/
       omni::ryml::detail::resolve_keep_nulls(this->policy.keep_nulls,
         context.config.keep_null_fields),
-      /*policy=*/this->policy,
     },
     value,
     // REFACTORME: [high] Slop ad hoc: reconstruct and filter binding types

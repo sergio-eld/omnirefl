@@ -20,8 +20,9 @@ struct settings {
 
 const auto record_policy = omni::mapping::record_policy
   .tdm_name_overrides(omni::fn::constant(omni::mapping::names_dict(
-    std::make_pair("retry_count", "retry-count"),
-    std::make_pair("current_state", "state"))))
+    std::make_pair(OMNI_META_STRING("retry_count"),
+      OMNI_META_STRING("retry-count")),
+    std::make_pair(OMNI_META_STRING("current_state"), OMNI_META_STRING("state")))))
   .tdm_aliases_by_name(omni::fn::constant(omni::mapping::aliases_dict(
     std::make_tuple("retry_count", "retries"))))
   .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
@@ -205,10 +206,12 @@ TEST(name_overrides, rejects_colliding_and_unknown_policy_names) {
   const std::array<omni::compat::string_view, 2> names{{"first", "second"}};
   const auto collision =
     omni::mapping::record_policy.tdm_name_overrides(omni::fn::constant(
-      omni::mapping::names_dict(std::make_pair("first", "second"))));
+      omni::mapping::names_dict(std::make_pair(OMNI_META_STRING("first"),
+        OMNI_META_STRING("second")))));
   const auto unknown =
     omni::mapping::record_policy.tdm_name_overrides(omni::fn::constant(
-      omni::mapping::names_dict(std::make_pair("missing", "name"))));
+      omni::mapping::names_dict(std::make_pair(OMNI_META_STRING("missing"),
+        OMNI_META_STRING("name")))));
 
   EXPECT_FALSE(omni::mapping::valid_record_policy(names, collision));
   EXPECT_FALSE(omni::mapping::valid_record_policy(names, unknown));
