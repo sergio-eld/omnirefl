@@ -375,7 +375,6 @@ bool valid_enum_policy(const Policy &policy) {
   return mapping::valid_enum_policy(names, policy);
 }
 
-
 // Select field types from the pack; elements are never accessed by index.
 template <typename Predicate, typename Selected, typename... Field>
 struct filter_field_types;
