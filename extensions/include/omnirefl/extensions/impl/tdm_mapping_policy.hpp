@@ -11,12 +11,16 @@
 namespace omni {
 namespace mapping {
 
-template <typename AliasesByName>
+template <typename AliasesByName, typename NameOverrides>
 struct enum_policy_t;
 
-template <typename FilterFields, typename AliasesByName,
-  typename ValidateFields, typename Finalize, typename KeepNulls,
-  typename DefaultsByName>
+template <typename FilterFields,
+  typename AliasesByName,
+  typename ValidateFields,
+  typename Finalize,
+  typename KeepNulls,
+  typename DefaultsByName,
+  typename NameOverrides>
 struct record_policy_t;
 
 template <typename KeepNulls>
@@ -24,237 +28,264 @@ struct range_policy_t;
 
 namespace detail {
 
-template <typename AliasesByName>
+template <typename AliasesByName, typename NameOverrides>
 struct tdm_for_enum_policy {
-  /** (QoL) Functional update of .aliases_by_name. */
+  /** (QoL) Functional update of .aliases_by_name; other members are copied. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, const AliasesByName &>),
-    (std::is_constructible<compat::decay_t<Result>, Result>::value))
+    (std::is_constructible<compat::decay_t<Result>, Result>::value
+      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
   constexpr auto tdm_aliases_by_name(F &&f) const &
-    -> enum_policy_t<compat::decay_t<Result>> {
+    -> enum_policy_t<compat::decay_t<Result>, NameOverrides> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       compat::invoke(std::forward<F>(f), this->derived().aliases_by_name),
+      this->derived().name_overrides,
     };
   }
 
-  /** (QoL) Functional update consuming .aliases_by_name. */
+  /** (QoL) Functional update of .aliases_by_name; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, AliasesByName &&>),
-    (std::is_constructible<compat::decay_t<Result>, Result>::value))
+    (std::is_constructible<compat::decay_t<Result>, Result>::value
+      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_aliases_by_name(F &&f) &&
-    -> enum_policy_t<compat::decay_t<Result>> {
+    -> enum_policy_t<compat::decay_t<Result>, NameOverrides> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       compat::invoke(std::forward<F>(f),
         std::move(this->derived().aliases_by_name)),
+      std::move(this->derived().name_overrides),
+    };
+  }
+
+  /** (QoL) Functional update of .name_overrides; other members are copied. */
+  OMNI_CONSTRAINED_TEMPLATE((typename F,
+    typename Result = compat::invoke_result_t<F &&, const NameOverrides &>),
+    (std::is_constructible<compat::decay_t<Result>, Result>::value
+      && std::is_constructible<AliasesByName, const AliasesByName &>::value))
+  constexpr auto tdm_name_overrides(F &&f) const &
+    -> enum_policy_t<AliasesByName, compat::decay_t<Result>> {
+    return {
+#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
+      /*base=*/{},
+#endif
+      this->derived().aliases_by_name,
+      compat::invoke(std::forward<F>(f), this->derived().name_overrides),
+    };
+  }
+
+  /** (QoL) Functional update of .name_overrides; other members are moved. */
+  OMNI_CONSTRAINED_TEMPLATE((typename F,
+    typename Result = compat::invoke_result_t<F &&, NameOverrides &&>),
+    (std::is_constructible<compat::decay_t<Result>, Result>::value
+      && std::is_constructible<AliasesByName, AliasesByName &&>::value))
+  OMNI_CPP14_CONSTEXPR auto tdm_name_overrides(F &&f) &&
+    -> enum_policy_t<AliasesByName, compat::decay_t<Result>> {
+    return {
+#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
+      /*base=*/{},
+#endif
+      std::move(this->derived().aliases_by_name),
+      compat::invoke(std::forward<F>(f),
+        std::move(this->derived().name_overrides)),
     };
   }
 
 private:
-  // Direct returns keep the updater bodies constexpr-compatible with C++11.
-  constexpr const enum_policy_t<AliasesByName> &derived() const & {
-    return static_cast<const enum_policy_t<AliasesByName> &>(*this);
+  // Direct returns preserve constexpr updates in C++11.
+  constexpr const enum_policy_t<AliasesByName, NameOverrides> &derived() const & {
+    return static_cast<const enum_policy_t<AliasesByName, NameOverrides> &>(
+      *this);
   }
 
-  OMNI_CPP14_CONSTEXPR enum_policy_t<AliasesByName> &derived() & {
-    return static_cast<enum_policy_t<AliasesByName> &>(*this);
+  OMNI_CPP14_CONSTEXPR enum_policy_t<AliasesByName, NameOverrides> &derived() & {
+    return static_cast<enum_policy_t<AliasesByName, NameOverrides> &>(*this);
   }
 };
 
-template <typename FilterFields, typename AliasesByName,
-  typename ValidateFields, typename Finalize, typename KeepNulls,
-  typename DefaultsByName>
+template <typename FilterFields,
+  typename AliasesByName,
+  typename ValidateFields,
+  typename Finalize,
+  typename KeepNulls,
+  typename DefaultsByName,
+  typename NameOverrides>
 struct record_policy_updates {
-  /** (QoL) Functional update of .filter_fields; other members are
-   * copied from the const policy. */
+  /** (QoL) Functional update of .filter_fields; other members are copied. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, const FilterFields &>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<AliasesByName, const AliasesByName &>::value
       && std::is_constructible<ValidateFields, const ValidateFields &>::value
       && std::is_constructible<Finalize, const Finalize &>::value
-      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value))
+      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value
+      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
   constexpr auto tdm_filter_fields(F &&f) const &
-    -> record_policy_t<compat::decay_t<Result>,
-      AliasesByName,
-      ValidateFields,
-      Finalize, KeepNulls, DefaultsByName> {
+    -> record_policy_t<compat::decay_t<Result>, AliasesByName, ValidateFields,
+      Finalize, KeepNulls, DefaultsByName, NameOverrides> {
     return make_policy(
       compat::invoke(std::forward<F>(f), this->derived().filter_fields),
       this->derived().aliases_by_name,
       this->derived().validate_fields,
       this->derived().finalize,
       this->derived().keep_nulls,
-      this->derived().defaults_by_name);
+      this->derived().defaults_by_name,
+      this->derived().name_overrides);
   }
 
-  /** (QoL) Functional update of .filter_fields; other members are
-   * moved from the consumed policy. */
+  /** (QoL) Functional update of .filter_fields; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, FilterFields &&>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
-      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value))
+      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
+      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_filter_fields(F &&f) &&
-    -> record_policy_t<compat::decay_t<Result>,
-      AliasesByName,
-      ValidateFields,
-      Finalize, KeepNulls, DefaultsByName> {
-    return make_policy(
-      compat::invoke(std::forward<F>(f),
-        std::move(this->derived().filter_fields)),
+    -> record_policy_t<compat::decay_t<Result>, AliasesByName, ValidateFields,
+      Finalize, KeepNulls, DefaultsByName, NameOverrides> {
+    return make_policy(compat::invoke(std::forward<F>(f),
+                         std::move(this->derived().filter_fields)),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
-      std::move(this->derived().defaults_by_name));
+      std::move(this->derived().defaults_by_name),
+      std::move(this->derived().name_overrides));
   }
 
-  /** (QoL) Functional update of .aliases_by_name; other members are
-   * copied from the const policy. */
+  /** (QoL) Functional update of .aliases_by_name; other members are copied. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, const AliasesByName &>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FilterFields, const FilterFields &>::value
       && std::is_constructible<ValidateFields, const ValidateFields &>::value
       && std::is_constructible<Finalize, const Finalize &>::value
-      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value))
+      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value
+      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
   constexpr auto tdm_aliases_by_name(F &&f) const &
-    -> record_policy_t<FilterFields,
-      compat::decay_t<Result>,
-      ValidateFields,
-      Finalize, KeepNulls, DefaultsByName> {
-    return make_policy(
-      this->derived().filter_fields,
+    -> record_policy_t<FilterFields, compat::decay_t<Result>, ValidateFields,
+      Finalize, KeepNulls, DefaultsByName, NameOverrides> {
+    return make_policy(this->derived().filter_fields,
       compat::invoke(std::forward<F>(f), this->derived().aliases_by_name),
       this->derived().validate_fields,
       this->derived().finalize,
       this->derived().keep_nulls,
-      this->derived().defaults_by_name);
+      this->derived().defaults_by_name,
+      this->derived().name_overrides);
   }
 
-  /** (QoL) Functional update of .aliases_by_name; other members are
-   * moved from the consumed policy. */
+  /** (QoL) Functional update of .aliases_by_name; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, AliasesByName &&>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
-      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value))
+      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
+      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_aliases_by_name(F &&f) &&
-    -> record_policy_t<FilterFields,
-      compat::decay_t<Result>,
-      ValidateFields,
-      Finalize, KeepNulls, DefaultsByName> {
-    return make_policy(
-      std::move(this->derived().filter_fields),
+    -> record_policy_t<FilterFields, compat::decay_t<Result>, ValidateFields,
+      Finalize, KeepNulls, DefaultsByName, NameOverrides> {
+    return make_policy(std::move(this->derived().filter_fields),
       compat::invoke(std::forward<F>(f),
         std::move(this->derived().aliases_by_name)),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
-      std::move(this->derived().defaults_by_name));
+      std::move(this->derived().defaults_by_name),
+      std::move(this->derived().name_overrides));
   }
 
-  /** (QoL) Functional update of .validate_fields; other members are
-   * copied from the const policy. */
+  /** (QoL) Functional update of .validate_fields; other members are copied. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, const ValidateFields &>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FilterFields, const FilterFields &>::value
       && std::is_constructible<AliasesByName, const AliasesByName &>::value
       && std::is_constructible<Finalize, const Finalize &>::value
-      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value))
+      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value
+      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
   constexpr auto tdm_validate_fields(F &&f) const &
-    -> record_policy_t<FilterFields,
-      AliasesByName,
-      compat::decay_t<Result>,
-      Finalize, KeepNulls, DefaultsByName> {
-    return make_policy(
-      this->derived().filter_fields,
+    -> record_policy_t<FilterFields, AliasesByName, compat::decay_t<Result>,
+      Finalize, KeepNulls, DefaultsByName, NameOverrides> {
+    return make_policy(this->derived().filter_fields,
       this->derived().aliases_by_name,
       compat::invoke(std::forward<F>(f), this->derived().validate_fields),
       this->derived().finalize,
       this->derived().keep_nulls,
-      this->derived().defaults_by_name);
+      this->derived().defaults_by_name,
+      this->derived().name_overrides);
   }
 
-  /** (QoL) Functional update of .validate_fields; other members are
-   * moved from the consumed policy. */
+  /** (QoL) Functional update of .validate_fields; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, ValidateFields &&>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
-      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value))
+      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
+      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_validate_fields(F &&f) &&
-    -> record_policy_t<FilterFields,
-      AliasesByName,
-      compat::decay_t<Result>,
-      Finalize, KeepNulls, DefaultsByName> {
-    return make_policy(
-      std::move(this->derived().filter_fields),
+    -> record_policy_t<FilterFields, AliasesByName, compat::decay_t<Result>,
+      Finalize, KeepNulls, DefaultsByName, NameOverrides> {
+    return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().aliases_by_name),
       compat::invoke(std::forward<F>(f),
         std::move(this->derived().validate_fields)),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
-      std::move(this->derived().defaults_by_name));
+      std::move(this->derived().defaults_by_name),
+      std::move(this->derived().name_overrides));
   }
 
-  /** (QoL) Functional update of .finalize; other members are
-   * copied from the const policy. */
+  /** (QoL) Functional update of .finalize; other members are copied. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, const Finalize &>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FilterFields, const FilterFields &>::value
       && std::is_constructible<AliasesByName, const AliasesByName &>::value
       && std::is_constructible<ValidateFields, const ValidateFields &>::value
-      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value))
-  constexpr auto tdm_finalize(F &&f) const &
-    -> record_policy_t<FilterFields,
-      AliasesByName,
-      ValidateFields,
-      compat::decay_t<Result>, KeepNulls, DefaultsByName> {
-    return make_policy(
-      this->derived().filter_fields,
+      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value
+      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
+  constexpr auto tdm_finalize(F &&f) const & -> record_policy_t<FilterFields,
+    AliasesByName, ValidateFields, compat::decay_t<Result>, KeepNulls,
+    DefaultsByName, NameOverrides> {
+    return make_policy(this->derived().filter_fields,
       this->derived().aliases_by_name,
       this->derived().validate_fields,
       compat::invoke(std::forward<F>(f), this->derived().finalize),
       this->derived().keep_nulls,
-      this->derived().defaults_by_name);
+      this->derived().defaults_by_name,
+      this->derived().name_overrides);
   }
 
-  /** (QoL) Functional update of .finalize; other members are
-   * moved from the consumed policy. */
-  OMNI_CONSTRAINED_TEMPLATE((typename F,
-    typename Result = compat::invoke_result_t<F &&, Finalize &&>),
+  /** (QoL) Functional update of .finalize; other members are moved. */
+  OMNI_CONSTRAINED_TEMPLATE(
+    (typename F, typename Result = compat::invoke_result_t<F &&, Finalize &&>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
-      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value))
+      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
+      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_finalize(F &&f) &&
-    -> record_policy_t<FilterFields,
-      AliasesByName,
-      ValidateFields,
-      compat::decay_t<Result>, KeepNulls, DefaultsByName> {
-    return make_policy(
-      std::move(this->derived().filter_fields),
+    -> record_policy_t<FilterFields, AliasesByName, ValidateFields,
+      compat::decay_t<Result>, KeepNulls, DefaultsByName, NameOverrides> {
+    return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       compat::invoke(std::forward<F>(f), std::move(this->derived().finalize)),
       std::move(this->derived().keep_nulls),
-      std::move(this->derived().defaults_by_name));
+      std::move(this->derived().defaults_by_name),
+      std::move(this->derived().name_overrides));
   }
 
   /** (QoL) Functional update of .keep_nulls; other members are copied. */
@@ -265,39 +296,40 @@ struct record_policy_updates {
       && std::is_constructible<AliasesByName, const AliasesByName &>::value
       && std::is_constructible<ValidateFields, const ValidateFields &>::value
       && std::is_constructible<Finalize, const Finalize &>::value
-      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value))
-  constexpr auto tdm_keep_nulls(F &&f) const &
-    -> record_policy_t<FilterFields, AliasesByName, ValidateFields,
-      Finalize, compat::decay_t<Result>, DefaultsByName> {
-    return make_policy(
-      this->derived().filter_fields,
+      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value
+      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
+  constexpr auto tdm_keep_nulls(F &&f) const & -> record_policy_t<FilterFields,
+    AliasesByName, ValidateFields, Finalize, compat::decay_t<Result>,
+    DefaultsByName, NameOverrides> {
+    return make_policy(this->derived().filter_fields,
       this->derived().aliases_by_name,
       this->derived().validate_fields,
       this->derived().finalize,
       compat::invoke(std::forward<F>(f), this->derived().keep_nulls),
-      this->derived().defaults_by_name);
+      this->derived().defaults_by_name,
+      this->derived().name_overrides);
   }
 
   /** (QoL) Functional update of .keep_nulls; other members are moved. */
-  OMNI_CONSTRAINED_TEMPLATE((typename F,
-    typename Result = compat::invoke_result_t<F &&, KeepNulls &&>),
+  OMNI_CONSTRAINED_TEMPLATE(
+    (typename F, typename Result = compat::invoke_result_t<F &&, KeepNulls &&>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
-      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value))
+      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
+      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_keep_nulls(F &&f) &&
-    -> record_policy_t<FilterFields, AliasesByName, ValidateFields,
-      Finalize, compat::decay_t<Result>, DefaultsByName> {
-    return make_policy(
-      std::move(this->derived().filter_fields),
+    -> record_policy_t<FilterFields, AliasesByName, ValidateFields, Finalize,
+      compat::decay_t<Result>, DefaultsByName, NameOverrides> {
+    return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
-      compat::invoke(std::forward<F>(f),
-        std::move(this->derived().keep_nulls)),
-      std::move(this->derived().defaults_by_name));
+      compat::invoke(std::forward<F>(f), std::move(this->derived().keep_nulls)),
+      std::move(this->derived().defaults_by_name),
+      std::move(this->derived().name_overrides));
   }
 
   /** (QoL) Functional update of .defaults_by_name; other members are copied. */
@@ -307,17 +339,18 @@ struct record_policy_updates {
       && std::is_constructible<FilterFields, const FilterFields &>::value
       && std::is_constructible<AliasesByName, const AliasesByName &>::value
       && std::is_constructible<ValidateFields, const ValidateFields &>::value
-      && std::is_constructible<Finalize, const Finalize &>::value))
+      && std::is_constructible<Finalize, const Finalize &>::value
+      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
   constexpr auto tdm_defaults_by_name(F &&f) const &
-    -> record_policy_t<FilterFields, AliasesByName, ValidateFields,
-      Finalize, KeepNulls, compat::decay_t<Result>> {
-    return make_policy(
-      this->derived().filter_fields,
+    -> record_policy_t<FilterFields, AliasesByName, ValidateFields, Finalize,
+      KeepNulls, compat::decay_t<Result>, NameOverrides> {
+    return make_policy(this->derived().filter_fields,
       this->derived().aliases_by_name,
       this->derived().validate_fields,
       this->derived().finalize,
       this->derived().keep_nulls,
-      compat::invoke(std::forward<F>(f), this->derived().defaults_by_name));
+      compat::invoke(std::forward<F>(f), this->derived().defaults_by_name),
+      this->derived().name_overrides);
   }
 
   /** (QoL) Functional update of .defaults_by_name; other members are moved. */
@@ -327,41 +360,88 @@ struct record_policy_updates {
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
-      && std::is_constructible<Finalize, Finalize &&>::value))
+      && std::is_constructible<Finalize, Finalize &&>::value
+      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_defaults_by_name(F &&f) &&
-    -> record_policy_t<FilterFields, AliasesByName, ValidateFields,
-      Finalize, KeepNulls, compat::decay_t<Result>> {
-    return make_policy(
-      std::move(this->derived().filter_fields),
+    -> record_policy_t<FilterFields, AliasesByName, ValidateFields, Finalize,
+      KeepNulls, compat::decay_t<Result>, NameOverrides> {
+    return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
       compat::invoke(std::forward<F>(f),
-        std::move(this->derived().defaults_by_name)));
+        std::move(this->derived().defaults_by_name)),
+      std::move(this->derived().name_overrides));
+  }
+
+  /** (QoL) Functional update of .name_overrides; other members are copied. */
+  OMNI_CONSTRAINED_TEMPLATE((typename F,
+    typename Result = compat::invoke_result_t<F &&, const NameOverrides &>),
+    (std::is_constructible<compat::decay_t<Result>, Result>::value
+      && std::is_constructible<FilterFields, const FilterFields &>::value
+      && std::is_constructible<AliasesByName, const AliasesByName &>::value
+      && std::is_constructible<ValidateFields, const ValidateFields &>::value
+      && std::is_constructible<Finalize, const Finalize &>::value
+      && std::is_constructible<DefaultsByName, const DefaultsByName &>::value))
+  constexpr auto tdm_name_overrides(F &&f) const &
+    -> record_policy_t<FilterFields, AliasesByName, ValidateFields, Finalize,
+      KeepNulls, DefaultsByName, compat::decay_t<Result>> {
+    return make_policy(this->derived().filter_fields,
+      this->derived().aliases_by_name,
+      this->derived().validate_fields,
+      this->derived().finalize,
+      this->derived().keep_nulls,
+      this->derived().defaults_by_name,
+      compat::invoke(std::forward<F>(f), this->derived().name_overrides));
+  }
+
+  /** (QoL) Functional update of .name_overrides; other members are moved. */
+  OMNI_CONSTRAINED_TEMPLATE((typename F,
+    typename Result = compat::invoke_result_t<F &&, NameOverrides &&>),
+    (std::is_constructible<compat::decay_t<Result>, Result>::value
+      && std::is_constructible<FilterFields, FilterFields &&>::value
+      && std::is_constructible<AliasesByName, AliasesByName &&>::value
+      && std::is_constructible<ValidateFields, ValidateFields &&>::value
+      && std::is_constructible<Finalize, Finalize &&>::value
+      && std::is_constructible<DefaultsByName, DefaultsByName &&>::value))
+  OMNI_CPP14_CONSTEXPR auto tdm_name_overrides(F &&f) &&
+    -> record_policy_t<FilterFields, AliasesByName, ValidateFields, Finalize,
+      KeepNulls, DefaultsByName, compat::decay_t<Result>> {
+    return make_policy(std::move(this->derived().filter_fields),
+      std::move(this->derived().aliases_by_name),
+      std::move(this->derived().validate_fields),
+      std::move(this->derived().finalize),
+      std::move(this->derived().keep_nulls),
+      std::move(this->derived().defaults_by_name),
+      compat::invoke(std::forward<F>(f),
+        std::move(this->derived().name_overrides)));
   }
 
 private:
-  constexpr const record_policy_t<FilterFields, AliasesByName,
-    ValidateFields, Finalize, KeepNulls, DefaultsByName> &derived() const & {
+  constexpr const record_policy_t<FilterFields, AliasesByName, ValidateFields,
+    Finalize, KeepNulls, DefaultsByName, NameOverrides> &
+    derived() const & {
     return static_cast<const record_policy_t<FilterFields, AliasesByName,
-      ValidateFields, Finalize, KeepNulls, DefaultsByName> &>(*this);
+      ValidateFields, Finalize, KeepNulls, DefaultsByName, NameOverrides> &>(*this);
   }
 
   OMNI_CPP14_CONSTEXPR record_policy_t<FilterFields, AliasesByName,
-    ValidateFields, Finalize, KeepNulls, DefaultsByName> &derived() & {
+    ValidateFields, Finalize, KeepNulls, DefaultsByName, NameOverrides> &
+    derived() & {
     return static_cast<record_policy_t<FilterFields, AliasesByName,
-      ValidateFields, Finalize, KeepNulls, DefaultsByName> &>(*this);
+      ValidateFields, Finalize, KeepNulls, DefaultsByName, NameOverrides> &>(*this);
   }
 
   template <typename Filter, typename Aliases, typename Validators,
-    typename Finish, typename Nulls, typename Defaults>
+    typename Finish, typename Nulls, typename Defaults, typename Names>
   static constexpr auto make_policy(Filter &&filter, Aliases &&aliases,
     Validators &&validators, Finish &&finish, Nulls &&nulls,
-    Defaults &&defaults)
+    Defaults &&defaults, Names &&names)
     -> record_policy_t<compat::decay_t<Filter>, compat::decay_t<Aliases>,
       compat::decay_t<Validators>, compat::decay_t<Finish>,
-      compat::decay_t<Nulls>, compat::decay_t<Defaults>> {
+      compat::decay_t<Nulls>, compat::decay_t<Defaults>,
+      compat::decay_t<Names>> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
@@ -372,6 +452,7 @@ private:
       /*finalize=*/std::forward<Finish>(finish),
       /*keep_nulls=*/std::forward<Nulls>(nulls),
       /*defaults_by_name=*/std::forward<Defaults>(defaults),
+      /*name_overrides=*/std::forward<Names>(names),
     };
   }
 };

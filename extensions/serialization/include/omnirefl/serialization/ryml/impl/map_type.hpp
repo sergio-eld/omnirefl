@@ -59,16 +59,42 @@ void write_object_key(T value, ::ryml::NodeRef node, bool) {
   node.set_key_serialized(c4::fmt::boolalpha(value));
 }
 
-OMNI_CONSTRAINED_TEMPLATE((typename T),
+template <typename Policy>
+const Policy &object_key_enum_write_policy(const map_enum_t<Policy> &mapping) {
+  return mapping.policy;
+}
+
+// Opaque key writers keep declared enum names until shared policy lookup is
+// independent of the selected mapping, as for the corresponding key reader.
+template <typename Mapping>
+const mapping::enum_policy_t<> &object_key_enum_write_policy(const Mapping &) {
+  return mapping::enum_policy;
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
   (std::is_enum<T>::value && !traits::is_string_like<T>::value))
-void write_object_key(T value, ::ryml::NodeRef node, bool) {
+void write_object_key(const State &state, T value, ::ryml::NodeRef node, bool) {
+  const auto mapping =
+    compat::invoke(state.select_mapping, state.path(), omni::type_t<T>{});
+  const auto &policy = object_key_enum_write_policy(mapping);
   for (const auto &enumerator : omni::meta_for<T>::enumerators())
     if (enumerator.first == value) {
-      node.set_key_serialized(c4::to_csubstr(enumerator.second));
+      const auto name = mapping::resolve_name(policy.name_overrides,
+        compat::string_view{enumerator.second});
+      node.set_key_serialized(c4::csubstr{name.data(), name.size()});
       return;
     }
 
   assert(false && "Object enum key must have a reflected name");
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
+  (!std::is_enum<T>::value || traits::is_string_like<T>::value))
+void write_object_key(const State &,
+  const T &value,
+  ::ryml::NodeRef node,
+  bool borrow) {
+  write_object_key(value, node, borrow);
 }
 
 } // namespace detail
@@ -110,11 +136,12 @@ bool is_empty_optional(const T &value) {
     || is_empty_optional(adapt::get_value(value));
 }
 
-template <typename State>
+template <typename State, typename Policy>
 struct cpp11_write_member {
   ::ryml::NodeRef &node;
   State context;
   bool keep_null_fields;
+  const Policy &policy;
 
   template <typename Record, typename _F>
   void operator()(omni::data_member_binding_t<Record, _F> field) const {
@@ -123,7 +150,9 @@ struct cpp11_write_member {
       return;
 
     auto child = this->node.append_child();
-    child.set_key_serialized(field.name());
+    const auto name = mapping::resolve_name(this->policy.name_overrides,
+      compat::string_view{field.name()});
+    child.set_key_serialized(c4::csubstr{name.data(), name.size()});
     const auto state = this->context.at(child)
       .template field<compat::remove_cvref_t<Record>>(field.as_meta());
     const auto mapping = select_write_mapping(state,
@@ -174,11 +203,13 @@ auto map_record_t<Policy>::operator()(State context,
     | omni::fn::filter(this->policy.filter_fields));
   const auto state = omni::ryml::detail::state_schema<T>::bind(context);
   detail::write_record_members(
-    omni::ryml::detail::cpp11_write_member<decltype(state)>{
+    omni::ryml::detail::cpp11_write_member<decltype(state), Policy>{
       /*node=*/node,
       /*context=*/state,
-      /*keep_null_fields=*/omni::ryml::detail::resolve_keep_nulls(
-        this->policy.keep_nulls, context.config.keep_null_fields),
+      /*keep_null_fields=*/
+      omni::ryml::detail::resolve_keep_nulls(this->policy.keep_nulls,
+        context.config.keep_null_fields),
+      /*policy=*/this->policy,
     },
     value,
     // REFACTORME: [high] Slop ad hoc: reconstruct and filter binding types
@@ -202,7 +233,9 @@ auto map_enum_t<Policy>::operator()(State context, T value) const
   constexpr auto enumerators = omni::meta_for<T>::enumerators();
   for (const auto &enumerator : enumerators)
     if (value == enumerator.first) {
-      node.set_serialized(c4::to_csubstr(enumerator.second));
+      const auto name = mapping::resolve_name(this->policy.name_overrides,
+        compat::string_view{enumerator.second});
+      node.set_serialized(c4::csubstr{name.data(), name.size()});
       node.set_val_style(::ryml::VAL_DQUO);
       return node;
     }
@@ -276,7 +309,9 @@ struct write_range_case<true> {
         continue;
 
       auto child = node.append_child();
-      reflected_scope::detail::write_object_key(entry.first, child,
+      reflected_scope::detail::write_object_key(context,
+        entry.first,
+        child,
         context.borrow_strings);
       child.set_key_style(::ryml::KEY_DQUO);
       const auto state = context.at(child).element();
