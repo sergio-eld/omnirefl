@@ -20,7 +20,10 @@ if any(size <= 0 for size in arguments.widths + arguments.depths):
 def record(name, width, child=None):
     fields = ''.join('  int m{}{{}};\n'.format(i) for i in range(width))
     if child:
-        fields += '  {} child{{}};\n'.format(child)
+        # Value-initializing the root initializes its child too. Repeating {}
+        # here causes exponential default-initializer traversal in Clang even
+        # for a declarations-only translation unit, obscuring mapping costs.
+        fields += '  {} child;\n'.format(child)
     return 'struct {} {{\n{}}};\n'.format(name, fields)
 
 

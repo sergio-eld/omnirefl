@@ -195,6 +195,113 @@ struct field_name_text {
   }
 };
 
+// Type-only selection avoids indexed tuple access and tuple constructors.
+template <typename Predicate, typename Selected, typename... Element>
+struct select_member_types;
+
+template <typename Predicate, typename... Selected>
+struct select_member_types<Predicate, std::tuple<Selected...>> {
+  using type = std::tuple<Selected...>;
+};
+
+template <typename Predicate,
+  typename... Selected,
+  typename Element,
+  typename... Rest>
+struct select_member_types<Predicate,
+  std::tuple<Selected...>,
+  Element,
+  Rest...>:
+    select_member_types<Predicate,
+      compat::conditional_t<
+        omni::fn::detail::filter_constant<Predicate, Element &&>::value,
+        std::tuple<Selected..., Element>,
+        std::tuple<Selected...>>,
+      Rest...> {};
+
+template <typename Predicate, typename Tuple>
+struct selected_member_types;
+
+template <typename Predicate, typename... Element>
+struct selected_member_types<Predicate, std::tuple<Element...>>:
+    select_member_types<compat::decay_t<Predicate>, std::tuple<>, Element...> {
+  static_assert(
+    omni::fn::detail::is_type_callable<compat::decay_t<Predicate>>::value,
+    "filter predicates must encode selection in their type");
+  static_assert(
+    std::is_default_constructible<compat::decay_t<Predicate>>::value,
+    "filter predicates must be default constructible");
+};
+
+template <typename Record, typename Tuple>
+struct member_binding_types;
+
+template <typename Record, typename... Meta>
+struct member_binding_types<Record,
+  std::tuple<omni::data_member_meta_t<Meta>...>> {
+  using type = std::tuple<omni::data_member_binding_t<Record, Meta>...>;
+};
+
+template <typename Record, typename Predicate>
+using selected_bindings_t = typename selected_member_types<Predicate,
+  typename member_binding_types<Record,
+    typename omni::meta_for<Record>::accessible_data_members_t>::type>::type;
+
+// GCC 7 cannot expand a pack referenced only inside a lambda body. This
+// named continuation keeps the field type in the enclosing pack expansion.
+OMNI_CONSTRAINED_TEMPLATE((typename Visit, typename Result, typename Field),
+  (omni::traits::is<omni::data_member_meta_t, Field>()
+    || omni::traits::is<omni::data_member_binding_t, Field>()))
+struct member_step {
+  const Visit &visit;
+  Field field;
+
+  Result operator()(typename Result::value_type &&value) const {
+    return this->visit(std::move(value), this->field);
+  }
+};
+
+// C++11 braced-list evaluation preserves field order. The expected result is
+// also the stop state; and_then skips visitors after a failed field.
+template <typename Visit, typename Result, typename Record, typename... Meta>
+Result try_fold_members(const Visit &visit,
+  Result result,
+  Record *record,
+  omni::type_t<std::tuple<omni::data_member_binding_t<Record, Meta>...>>) {
+  static_cast<void>(std::initializer_list<int>{(
+    result = std::move(result).and_then(
+      member_step<Visit, Result, omni::data_member_binding_t<Record, Meta>>{
+        visit,
+        omni::data_member_binding_t<Record, Meta>{*record}}),
+    0)...});
+  return result;
+}
+
+template <typename Visit, typename Result, typename Record, typename... Meta>
+Result fold_members(const Visit &visit,
+  Result result,
+  const Record *record,
+  omni::type_t<
+    std::tuple<omni::data_member_binding_t<const Record, Meta>...>>) {
+  static_cast<void>(std::initializer_list<int>{(
+    result = visit(std::move(result),
+      omni::data_member_binding_t<const Record, Meta>{*record}),
+    0)...});
+  return result;
+}
+
+template <typename Visit, typename Result, typename... Meta>
+Result try_fold_members(const Visit &visit,
+  Result result,
+  omni::type_t<std::tuple<omni::data_member_meta_t<Meta>...>>) {
+  static_cast<void>(std::initializer_list<int>{(
+    result = std::move(result).and_then(
+      member_step<Visit, Result, omni::data_member_meta_t<Meta>>{visit,
+        omni::data_member_meta_t<Meta>{}}),
+    0)...});
+  return result;
+}
+
 // A filtered view retains the original positions used for default numbers.
 template <typename Record, std::size_t Size>
 struct message_layout {
@@ -206,9 +313,9 @@ struct message_layout {
   unsigned number() const {
     // Only the field's position is constant; configured numbers stay per call.
     // C++11 libc++ cannot constexpr-construct the filtered std::tuple.
-    using fields_t = decltype(omni::meta_for<Record>::accessible_data_members()
-      | omni::fn::filter(
-        omni::fn::is_non_static && omni::fn::is_non_functional));
+    using fields_t = typename selected_member_types<
+      decltype(omni::fn::is_non_static && omni::fn::is_non_functional),
+      typename omni::meta_for<Record>::accessible_data_members_t>::type;
     constexpr auto index = position<Field>(omni::type_t<fields_t>{});
     static_assert(index < Size, "field must belong to the message layout");
     return this->numbers[index];
@@ -259,14 +366,16 @@ struct number_entries {
 template <typename Record, typename Policy>
 auto prepare_layout(const Policy &policy) -> compat::expected<
   message_layout<Record,
-    std::tuple_size<decltype(omni::meta_for<Record>::accessible_data_members()
-      | omni::fn::filter(
-        omni::fn::is_non_static && omni::fn::is_non_functional))>::value>,
+    std::tuple_size<typename selected_member_types<
+      decltype(omni::fn::is_non_static && omni::fn::is_non_functional),
+      typename omni::meta_for<
+        Record>::accessible_data_members_t>::type>::value>,
   std::string> {
   static_assert(is_message_policy<Policy>::value,
     "select_policy must return protobuf::message_policy_t");
-  using fields_t = decltype(omni::meta_for<Record>::accessible_data_members()
-    | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional));
+  using fields_t = typename selected_member_types<
+    decltype(omni::fn::is_non_static && omni::fn::is_non_functional),
+    typename omni::meta_for<Record>::accessible_data_members_t>::type;
   constexpr auto names = field_names{}(omni::type_t<fields_t>{});
   message_layout<Record, std::tuple_size<fields_t>::value> layout{{}};
   for (std::size_t index = 0; index < names.size(); ++index)
@@ -1047,8 +1156,9 @@ struct record_codec {
   static constexpr std::size_t minimum_message() {
     using policy_t = decltype(compat::invoke(std::declval<const Selector &>(),
       omni::type_t<Value>{}));
-    using fields_t = decltype(omni::meta_for<Value>::accessible_data_members()
-      | omni::fn::filter(std::declval<policy_t>().record.filter_fields));
+    using fields_t = typename selected_member_types<
+      decltype(std::declval<policy_t>().record.filter_fields),
+      typename omni::meta_for<Value>::accessible_data_members_t>::type;
     return minimum_field_sizes<Selector>{}(omni::type_t<fields_t>{});
   }
 
@@ -1062,14 +1172,15 @@ struct record_codec {
     const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return {0, false};
-    const auto binding = omni::meta_for<Value>::bind(value);
-    return omni::fn::foldl(
+    using fields =
+      selected_bindings_t<const Value, decltype(policy.record.filter_fields)>;
+    return fold_members(
       sum_field_sizes<Selector, typename decltype(layout)::value_type>{selector,
         *layout,
         depth + 1},
       size_estimate{0, true},
-      binding.accessible_data_members()
-        | omni::fn::filter(policy.record.filter_fields));
+      &value,
+      omni::type_t<fields>{});
   }
 
   template <typename Selector>
@@ -1086,21 +1197,22 @@ struct record_codec {
     const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
-    const auto binding = omni::meta_for<Value>::bind(value);
-    const auto fields = binding.accessible_data_members()
-      | omni::fn::filter(policy.record.filter_fields);
-    const auto checked = omni::fn::try_fold(check_field_type{},
+    using fields =
+      selected_bindings_t<const Value, decltype(policy.record.filter_fields)>;
+    const auto checked = try_fold_members(check_field_type{},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      fields);
+      &value,
+      omni::type_t<fields>{});
     if (!checked)
       return checked;
     // Reuse the selected root layout for sizing before the encoding pass.
     if (!depth) {
-      const auto size = omni::fn::foldl(
+      const auto size = fold_members(
         sum_field_sizes<Selector,
           typename decltype(layout)::value_type>{selector, *layout, depth + 1},
         size_estimate{0, true},
-        fields);
+        &value,
+        omni::type_t<fields>{});
       if (bytes->capacity() < size.bytes)
         bytes->reserve(size.exact
             ? size.bytes
@@ -1108,13 +1220,14 @@ struct record_codec {
                 size.bytes,
                 bytes->max_size()));
     }
-    return omni::fn::try_fold(
+    return try_fold_members(
       write_field<Selector, typename decltype(layout)::value_type>{selector,
         bytes,
         *layout,
         depth + 1},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      fields);
+      &value,
+      omni::type_t<fields>{});
   }
 
   template <typename Selector>
@@ -1142,29 +1255,32 @@ struct record_codec {
     const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return input->fail(layout.error());
-    const auto binding = omni::meta_for<Value>::bind(*value);
-    const auto selected = binding.accessible_data_members()
-      | omni::fn::filter(policy.record.filter_fields);
-    const auto checked = omni::fn::try_fold(check_field_type{},
+    using selected =
+      selected_bindings_t<Value, decltype(policy.record.filter_fields)>;
+    const auto checked = try_fold_members(check_field_type{},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      selected);
+      value,
+      omni::type_t<selected>{});
     if (!checked)
       return input->fail(checked.error());
-    const auto fields = selected | omni::fn::filter(omni::fn::is_assignable);
+    using fields =
+      typename selected_member_types<decltype(omni::fn::is_assignable),
+        selected>::type;
     while (input->position < input->bytes.size()) {
       std::uint64_t tag = 0;
       if (!input->varint(&tag))
         return false;
       if (!(tag >> 3) || (tag >> 3) > 0x1fffffff)
         return input->fail("invalid protobuf field number");
-      const auto found = omni::fn::try_fold(
+      const auto found = try_fold_members(
         read_field<Selector, typename decltype(layout)::value_type>{selector,
           input,
           *layout,
           static_cast<unsigned>(tag >> 3),
           static_cast<unsigned>(tag & 7)},
         compat::expected<bool, std::string>{false},
-        fields);
+        value,
+        omni::type_t<fields>{});
       if (!found)
         return input->fail(found.error());
       if (!*found && !input->skip(tag & 7))
@@ -1224,7 +1340,8 @@ struct defaults_in_fields {
   std::set<const void *> *visited;
 
   template <typename... Meta>
-  bool operator()(omni::data_member_meta_t<Meta>...) const {
+  bool operator()(
+    omni::type_t<std::tuple<omni::data_member_meta_t<Meta>...>>) const {
     const bool needed[] = {false,
       defaults_schema<
         compat::remove_cv_t<typename omni::data_member_meta_t<Meta>::type>,
@@ -1246,9 +1363,10 @@ struct record_defaults_schema {
         std::declval<policy_type>().record.defaults_by_name)>::value != 0)
       return true;
     // Inspect types only: selector and filter closures need no default object.
-    using fields = decltype(omni::meta_for<Value>::accessible_data_members()
-      | omni::fn::filter(std::declval<policy_type>().record.filter_fields));
-    return compat::apply(defaults_in_fields<Selector>{visited}, fields{});
+    using fields = typename selected_member_types<
+      decltype(std::declval<policy_type>().record.filter_fields),
+      typename omni::meta_for<Value>::accessible_data_members_t>::type;
+    return defaults_in_fields<Selector>{visited}(omni::type_t<fields>{});
   }
 };
 
@@ -1463,15 +1581,21 @@ struct record_defaults {
     const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
-    const auto binding = omni::meta_for<Value>::bind(*value);
-    return omni::fn::try_fold(apply_field_defaults<Selector,
+    using selected =
+      selected_bindings_t<Value, decltype(policy.record.filter_fields)>;
+    using fields =
+      typename selected_member_types<decltype(omni::fn::is_assignable),
+        selected>::type;
+    return try_fold_members(
+      apply_field_defaults<Selector,
         decltype(policy.record.defaults_by_name),
         typename decltype(layout)::value_type>{selector,
-          policy.record.defaults_by_name, *layout, *occurrences},
+        policy.record.defaults_by_name,
+        *layout,
+        *occurrences},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      binding.accessible_data_members()
-        | omni::fn::filter(policy.record.filter_fields)
-        | omni::fn::filter(omni::fn::is_assignable));
+      value,
+      omni::type_t<fields>{});
   }
 };
 
@@ -1691,15 +1815,18 @@ struct record_validation {
     const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
-    const auto binding = omni::meta_for<Value>::bind(*value);
-    const auto checked = omni::fn::try_fold(
+    using selected =
+      selected_bindings_t<Value, decltype(policy.record.filter_fields)>;
+    using fields =
+      typename selected_member_types<decltype(omni::fn::is_assignable),
+        selected>::type;
+    const auto checked = try_fold_members(
       validate_field<Selector, decltype(policy.record.validate_fields)>{
         selector,
         policy.record.validate_fields},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      binding.accessible_data_members()
-        | omni::fn::filter(policy.record.filter_fields)
-        | omni::fn::filter(omni::fn::is_assignable));
+      value,
+      omni::type_t<fields>{});
     if (!checked)
       return checked;
     return finish(policy.record.finalize, value);
@@ -1995,10 +2122,11 @@ struct record_schema {
     const auto layout = prepare_layout<Value>(policy);
     if (!layout)
       return compat::unexpected<std::string>{layout.error()};
-    const auto selected = omni::meta_for<Value>::accessible_data_members()
-      | omni::fn::filter(policy.record.filter_fields);
+    using selected =
+      typename selected_member_types<decltype(policy.record.filter_fields),
+        typename omni::meta_for<Value>::accessible_data_members_t>::type;
     std::string fields;
-    const auto defined = omni::fn::try_fold(
+    const auto defined = try_fold_members(
       schema_field<Selector,
         typename decltype(layout)::value_type,
         decltype(policy.record.defaults_by_name)>{selector,
@@ -2007,7 +2135,7 @@ struct record_schema {
         output,
         &fields},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      selected);
+      omni::type_t<selected>{});
     if (!defined)
       return defined;
     output->text += "message " + type + " {\n" + fields + "}\n";
