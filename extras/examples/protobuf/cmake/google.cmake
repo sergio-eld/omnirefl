@@ -70,6 +70,12 @@ else()
     # Keep dependency options and its C++ standard local to this function.
     function(_protobuf_fetch_google)
         set(CMAKE_CXX_STANDARD 11)
+        if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            # Protobuf 3.21 applies C++ flags with add_definitions(). Its RC
+            # rule excludes those flags for MSVC but omits clang-cl.
+            set(CMAKE_RC_COMPILE_OBJECT
+                "<CMAKE_RC_COMPILER> <DEFINES> <INCLUDES> /fo <OBJECT> <SOURCE>")
+        endif()
         set(protobuf_BUILD_TESTS OFF CACHE BOOL "" FORCE)
         set(protobuf_BUILD_CONFORMANCE OFF CACHE BOOL "" FORCE)
         set(protobuf_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)

@@ -198,6 +198,14 @@ tar -xzf "$extras" -C "$source" --strip-components=1
 test -d "$source/examples"
 test -d "$source/tests"
 
+# Older MinGW images contain only the cross compiler. The full Protobuf
+# example also builds native protoc; newer images include its host compiler.
+if [ "$suite" = full ] && [ "$cmake_arg" = -DCMAKE_SYSTEM_NAME=Windows ] \
+  && ! command -v c++ >/dev/null 2>&1; then
+  apt update
+  apt install -y g++
+fi
+
 set -- cmake \
   -S "$source" \
   -B "$build" \
