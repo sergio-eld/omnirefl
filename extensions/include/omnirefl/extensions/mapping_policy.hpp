@@ -269,7 +269,8 @@ constexpr auto names_dict(const std::pair<Keys, Values> &...pairs)
 }
 
 /** Resolve an output/primary input name; unspecified names are unchanged. */
-template <typename Names>
+OMNI_CONSTRAINED_TEMPLATE((typename Names),
+  (detail::valid_name_table<Names>::value))
 OMNI_CPP14_CONSTEXPR compat::string_view resolve_name(const Names &overrides,
   compat::string_view name) {
   return detail::resolve_name(overrides, name);
