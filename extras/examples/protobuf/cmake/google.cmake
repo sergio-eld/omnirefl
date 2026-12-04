@@ -31,8 +31,12 @@ if(_protobuf_native_protoc)
 endif()
 
 # A host pkg-config library cannot be linked into a cross-compiled executable.
+# Core interoperability needs the C++11-compatible runtime, even when this
+# compiler can also build newer Google releases requiring a later standard.
 if(NOT CMAKE_CROSSCOMPILING AND _protobuf_protoc_status EQUAL 0
-        AND _protobuf_protoc_version VERSION_GREATER_EQUAL 3.15)
+        AND _protobuf_protoc_version VERSION_GREATER_EQUAL 3.15
+        AND (NOT _protobuf_google_require_cxx11
+            OR _protobuf_protoc_version VERSION_LESS 22))
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(_protobuf_google_pkg QUIET IMPORTED_TARGET protobuf)

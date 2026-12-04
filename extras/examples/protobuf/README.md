@@ -120,9 +120,10 @@ declarations.
 
 [Tests](tests/policy.cpp) compare rendered declarations against checked-in
 `.proto` files across supported C++ standards, including C++11. Those same
-files feed protoc for the [interoperability tests](tests/interoperability.cpp):
+files feed protoc for the self-contained [round-trip tests](tests/round_trip.cpp):
 Google reads Omnirefl's output, properties are compared, and Google's output
-is read back. Google interoperability cases use C++17 and later.
+is read back. The same scenarios run in every supported C++ standard;
+the guide remains C++20.
 
 ## Manual performance comparison
 
