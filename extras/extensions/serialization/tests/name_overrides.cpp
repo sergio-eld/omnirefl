@@ -1,0 +1,223 @@
+/** Shared name overrides through public JSON/YAML mapping entry points. */
+#include "json_match.hpp"
+
+#include <omnirefl/extensions/expect.hpp>
+
+#include <array>
+#include <map>
+#include <string>
+#include <tuple>
+#include <utility>
+
+namespace name_override_models {
+
+enum class status { idle, busy };
+
+struct settings {
+  int retry_count;
+  status current_state;
+};
+
+const auto record_policy = omni::mapping::record_policy
+  .tdm_name_overrides(omni::fn::constant(omni::mapping::names_dict(
+    std::make_pair("retry_count", "retry-count"),
+    std::make_pair("current_state", "state"))))
+  .tdm_aliases_by_name(omni::fn::constant(omni::mapping::aliases_dict(
+    std::make_tuple("retry_count", "retries"))))
+  .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
+    std::make_pair("retry_count", omni::fn::constant(3)))))
+  .tdm_validate_fields(omni::fn::constant(omni::mapping::validators_dict(
+    std::make_pair("retry_count", omni::fn::expect::non_negative))));
+
+const auto enum_policy = omni::mapping::enum_policy
+  .tdm_name_overrides(omni::fn::constant(omni::mapping::names_dict(
+    std::make_pair("busy", "running"))))
+  .tdm_aliases_by_name(omni::fn::constant(omni::mapping::aliases_dict(
+    std::make_tuple("busy", "working", "busy"))));
+
+} // namespace name_override_models
+
+namespace name_override_models {
+
+// C++11 selectors return the concrete built-in mappings, retaining their
+// representation information for enum keys and untagged alternatives.
+struct select_read {
+  OMNI_CONSTRAINED_TEMPLATE((typename Path),
+    (omni::ryml::is_schema_path<Path>::value))
+  auto operator()(Path, omni::type_t<settings>) const
+    -> decltype(omni::ryml::reflected_scope::map_object_node.tdm_policy(
+      omni::fn::constant(record_policy))) {
+    return omni::ryml::reflected_scope::map_object_node.tdm_policy(
+      omni::fn::constant(record_policy));
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Path),
+    (omni::ryml::is_schema_path<Path>::value))
+  auto operator()(Path, omni::type_t<status>) const
+    -> decltype(omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
+      omni::fn::constant(enum_policy))) {
+    return omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
+      omni::fn::constant(enum_policy));
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Path, typename T),
+    (omni::ryml::is_schema_path<Path>::value
+      && !std::is_same<T, settings>::value && !std::is_same<T, status>::value))
+  auto operator()(Path path, omni::type_t<T> type) const
+    -> decltype(omni::ryml::reflected_scope::fn::mapping_to_type(path, type)) {
+    return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
+  }
+};
+
+struct select_write {
+  OMNI_CONSTRAINED_TEMPLATE((typename Path),
+    (omni::ryml::is_schema_path<Path>::value))
+  auto operator()(Path, omni::type_t<settings>) const
+    -> decltype(omni::ryml::reflected_scope::map_record.tdm_policy(
+      omni::fn::constant(record_policy))) {
+    return omni::ryml::reflected_scope::map_record.tdm_policy(
+      omni::fn::constant(record_policy));
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Path),
+    (omni::ryml::is_schema_path<Path>::value))
+  auto operator()(Path, omni::type_t<status>) const
+    -> decltype(omni::ryml::reflected_scope::map_enum.tdm_policy(
+      omni::fn::constant(enum_policy))) {
+    return omni::ryml::reflected_scope::map_enum.tdm_policy(
+      omni::fn::constant(enum_policy));
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Path, typename T),
+    (omni::ryml::is_schema_path<Path>::value
+      && !std::is_same<T, settings>::value && !std::is_same<T, status>::value))
+  auto operator()(Path path, omni::type_t<T> type) const
+    -> decltype(omni::ryml::reflected_scope::fn::mapping_from_type(path,
+      type)) {
+    return omni::ryml::reflected_scope::fn::mapping_from_type(path, type);
+  }
+};
+
+const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
+  omni::fn::default_value<select_read>{});
+const auto as_json = omni::ryml::as_json.tdm_select_mapping(
+  omni::fn::default_value<select_write>{});
+
+} // namespace name_override_models
+
+namespace name_override_tests {
+
+using name_override_models::settings;
+using name_override_models::deserialize;
+using name_override_models::as_json;
+using name_override_models::status;
+
+TEST(name_overrides, writes_replacement_names) {
+  EXPECT_TRUE(serialization_test::matches_json(
+    R"({"retry-count": 7, "state": "running"})",
+    as_json(settings{7, status::busy})));
+}
+
+struct read_case {
+  std::string name;
+  std::string document;
+  omni::compat::optional<settings> expected;
+  std::string diagnostic;
+};
+
+struct name_override_read: testing::TestWithParam<read_case> {};
+
+TEST_P(name_override_read, uses_external_names_and_cpp_policy_keys) {
+  const auto &c = GetParam();
+  const auto result = deserialize(omni::type_t<settings>{}, c.document);
+
+  EXPECT_EQ(bool(c.expected), bool(result.value));
+  EXPECT_EQ(c.diagnostic, result.diagnostics);
+  if (c.expected && result.value) {
+    EXPECT_EQ(c.expected->retry_count, result.value->retry_count);
+    EXPECT_EQ(c.expected->current_state, result.value->current_state);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(documents,
+  name_override_read,
+  testing::Values(read_case{"canonical",
+                    R"({"retry-count": 7, "state": "running"})",
+                    settings{7, status::busy},
+                    ""},
+    read_case{"aliases",
+      R"({"retries": 4, "state": "working"})",
+      settings{4, status::busy},
+      ""},
+    read_case{"explicit_cpp_alias",
+      R"({"retry-count": 7, "state": "busy"})",
+      settings{7, status::busy},
+      ""},
+    read_case{"canonical_precedence",
+      R"({"retries": "bad", "retry-count": 5, "state": "running"})",
+      settings{5, status::busy},
+      ""},
+    read_case{"default", R"({"state": "idle"})", settings{3, status::idle}, ""},
+    read_case{"missing_field",
+      "{}",
+      omni::compat::nullopt,
+      "/state: missing field"},
+    read_case{"retired_cpp_name",
+      R"({"current_state": "idle"})",
+      omni::compat::nullopt,
+      "/current_state: unknown field"},
+    read_case{"invalid_canonical",
+      R"({"retries": 5, "retry-count": "bad", "state": "idle"})",
+      omni::compat::nullopt,
+      "/retry-count: expected integer, found scalar"},
+    read_case{"validator_cpp_key",
+      R"({"retry-count": -1, "state": "idle"})",
+      omni::compat::nullopt,
+      "/retry-count: \"-1\" is out of range"}),
+  [](
+    const testing::TestParamInfo<read_case> &info) { return info.param.name; });
+
+TEST(name_overrides, enum_object_keys) {
+  const std::map<status, int> source{{status::busy, 7}};
+  EXPECT_TRUE(
+    serialization_test::matches_json(R"({"running": 7})", as_json(source)));
+
+  const auto result =
+    deserialize(omni::type_t<std::map<status, int>>{}, R"({"working": 7})");
+  EXPECT_TRUE(result.value) << result.diagnostics;
+  if (result.value)
+    EXPECT_EQ(source, *result.value);
+}
+
+TEST(name_overrides, enum_string_alternative) {
+  using choice = omni::compat::variant<status, std::string>;
+  const auto result = deserialize(omni::type_t<choice>{}, R"("running")");
+
+  EXPECT_TRUE(result.value) << result.diagnostics;
+  if (result.value) {
+    EXPECT_EQ(choice{status::busy}, *result.value);
+    EXPECT_TRUE(
+      serialization_test::matches_json(R"("running")", as_json(*result.value)));
+  }
+}
+
+TEST(name_overrides, rejects_colliding_and_unknown_policy_names) {
+  const std::array<omni::compat::string_view, 2> names{{"first", "second"}};
+  const auto collision =
+    omni::mapping::record_policy.tdm_name_overrides(omni::fn::constant(
+      omni::mapping::names_dict(std::make_pair("first", "second"))));
+  const auto unknown =
+    omni::mapping::record_policy.tdm_name_overrides(omni::fn::constant(
+      omni::mapping::names_dict(std::make_pair("missing", "name"))));
+
+  EXPECT_FALSE(omni::mapping::valid_record_policy(names, collision));
+  EXPECT_FALSE(omni::mapping::valid_record_policy(names, unknown));
+
+  const std::array<omni::compat::string_view, 2> enum_names{{"idle", "busy"}};
+  const auto alias_collision = name_override_models::enum_policy
+    .tdm_aliases_by_name(omni::fn::constant(omni::mapping::aliases_dict(
+      std::make_tuple("busy", "running"))));
+  EXPECT_FALSE(omni::mapping::valid_enum_policy(enum_names, alias_collision));
+}
+
+} // namespace name_override_tests

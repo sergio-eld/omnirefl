@@ -24,7 +24,7 @@ auto parse_enum_name(compat::string_view value, const Policy &policy)
   std::array<compat::string_view, enumerators.size()> names{};
   for (std::size_t index = 0; index < enumerators.size(); ++index)
     names[index] = enumerators[index].second;
-  assert(mapping::valid_aliases(names, policy.aliases_by_name));
+  assert(mapping::valid_enum_policy(names, policy));
 #endif
   const auto find_name = [enumerators](compat::string_view name)
     -> compat::optional<T> {
@@ -35,8 +35,11 @@ auto parse_enum_name(compat::string_view value, const Policy &policy)
     return compat::nullopt;
   };
 
-  if (const auto found = find_name(value))
-    return *found;
+  for (const auto &enumerator : enumerators)
+    if (value
+      == mapping::resolve_name(policy.name_overrides,
+        compat::string_view{enumerator.second}))
+      return enumerator.first;
 
   if (const auto canonical = mapping::resolve_alias(
       policy.aliases_by_name, value))
