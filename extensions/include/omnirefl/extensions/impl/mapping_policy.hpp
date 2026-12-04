@@ -16,6 +16,10 @@ namespace omni {
 namespace mapping {
 namespace detail {
 
+// FIXME: [high] Unify name-provider checks under a shared trait/concept that
+// requires constant-evaluable text, rather than concrete string types or member
+// existence. Audit overrides, validator/default keys, static-string and lookup
+// contracts, and the Protobuf, CLI, and CBOR branches in the follow-up PR.
 template <typename Names>
 struct valid_name_table: std::false_type {};
 
