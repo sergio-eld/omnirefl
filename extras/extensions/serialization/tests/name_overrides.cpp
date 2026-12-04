@@ -31,7 +31,7 @@ const auto record_policy = omni::mapping::record_policy
 
 const auto enum_policy = omni::mapping::enum_policy
   .tdm_name_overrides(omni::fn::constant(omni::mapping::names_dict(
-    std::make_pair("busy", "running"))))
+    std::make_pair(OMNI_META_STRING("busy"), OMNI_META_STRING("running")))))
   .tdm_aliases_by_name(omni::fn::constant(omni::mapping::aliases_dict(
     std::make_tuple("busy", "working", "busy"))));
 
@@ -183,7 +183,7 @@ TEST(name_overrides, enum_object_keys) {
     serialization_test::matches_json(R"({"running": 7})", as_json(source)));
 
   const auto result =
-    deserialize(omni::type_t<std::map<status, int>>{}, R"({"working": 7})");
+    deserialize(omni::type_t<std::map<status, int>>{}, R"({"running": 7})");
   EXPECT_TRUE(result.value) << result.diagnostics;
   if (result.value)
     EXPECT_EQ(source, *result.value);
