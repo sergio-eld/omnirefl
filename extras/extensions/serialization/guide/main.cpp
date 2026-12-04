@@ -68,7 +68,8 @@
  *   advanced.record_policy - share field selection between reader and writer
  *   advanced.missing_field_defaults - values for omitted input fields
  *   advanced.member_initializer_defaults - declared C++ member initializers
- *   advanced.policy_aliases - alternate record field and enum names
+ *   advanced.policy_names - override record field and enum names
+ *   advanced.policy_aliases - additional input names
  *   advanced.field_validation - named checks and composed field validation
  *   advanced.record_validation - validate whole records, including nested ones
  *   advanced.path_specific_mapping - customize one use of a nested type
@@ -1856,6 +1857,75 @@ TEST(advanced, member_initializer_defaults) {
   }
 }
 
+namespace policy_names {
+
+enum class status { idle, busy };
+
+struct task {
+  std::string title;
+  status state;
+};
+
+// Reuse each updater in both registered directions.
+constexpr auto configure_record =
+  [](omni::mapping::record_policy_like auto policy) {
+    return policy
+      .tdm_name_overrides([](auto /*previous*/) {
+        return omni::mapping::names_dict(std::pair{"title", "label"});
+      })
+      .tdm_aliases_by_name([](auto /*previous*/) {
+        return omni::mapping::aliases_dict(std::tuple{"title", "legacy"});
+      });
+  };
+
+constexpr auto configure_enum = [](
+                                  omni::mapping::enum_policy_like auto policy) {
+  return policy.tdm_name_overrides([](auto /*previous*/) {
+    return omni::mapping::names_dict(std::pair{"busy", "running"});
+  });
+};
+
+} // namespace policy_names
+
+template <>
+const auto omni::ryml::cp::to_type<policy_names::task> =
+  omni::ryml::reflected_scope::map_object_node.tdm_policy(
+    policy_names::configure_record);
+
+template <>
+const auto omni::ryml::cp::from_type<policy_names::task> =
+  omni::ryml::reflected_scope::map_record.tdm_policy(
+    policy_names::configure_record);
+
+template <>
+const auto omni::ryml::cp::to_type<policy_names::status> =
+  omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
+    policy_names::configure_enum);
+
+template <>
+const auto omni::ryml::cp::from_type<policy_names::status> =
+  omni::ryml::reflected_scope::map_enum.tdm_policy(
+    policy_names::configure_enum);
+
+/** `.name_overrides` replaces primary input and output names. `names_dict`
+ * borrows the supplied text; string literals here outlive all uses.
+ * Policy keys remain C++ names: the alias `legacy` still belongs to `title`.
+ * To also accept an overridden C++ spelling, add it as an alias explicitly. */
+TEST(advanced, policy_names) {
+  const omni::ryml::with_diagnostics_t result =
+    omni::ryml::deserialize(omni::type<policy_names::task>,
+      R"({"label": "Sync accounts", "state": "running"})");
+
+  EXPECT_TRUE(result.value) << result.diagnostics;
+  if (result.value) {
+    EXPECT_EQ("Sync accounts", result.value->title);
+    EXPECT_EQ(policy_names::status::busy, result.value->state);
+    EXPECT_TRUE(
+      same_document(R"({"label": "Sync accounts", "state": "running"})",
+        omni::ryml::serialize(*result.value)));
+  }
+}
+
 namespace policy_aliases {
 
 enum class status { ready, busy };
@@ -1888,7 +1958,7 @@ const auto omni::ryml::cp::to_type<policy_aliases::status> =
 /** Record and enum policies accept aliases through `.aliases_by_name`.
  * Each `aliases_dict` group starts with the C++ name, followed by aliases.
  * Here `name` supplies `title`, and `working` selects `status::busy`.
- * Serialization keeps the declared C++ names. */
+ * Aliases do not change output names. */
 TEST(advanced, policy_aliases) {
   const omni::ryml::with_diagnostics_t result = omni::ryml::deserialize(
     omni::type<policy_aliases::task>,
