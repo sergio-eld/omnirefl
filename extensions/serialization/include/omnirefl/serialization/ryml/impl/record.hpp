@@ -330,13 +330,9 @@ void prepend_missing_field_path(issue *entry,
 template <typename State, typename Slot, typename Defaults, typename Names>
 bool process_record_presence(node_accumulator<State> *result,
   ::ryml::ConstNodeRef object,
-  ::ryml::id_type node_id,
   Slot *slot,
   const Defaults &defaults,
   const Names &overrides) {
-  if (node_id != ::ryml::NONE)
-    return true;
-
   mapping::reflected_scope::detail::record_field_default<
     typename Slot::field_type> configured{
     /*into=*/nullptr, /*found=*/false};
@@ -361,18 +357,6 @@ bool process_record_presence(node_accumulator<State> *result,
     overrides);
   result->report(std::move(missing));
   return !result->stopped();
-}
-
-template <std::size_t Index, typename Field, typename Frame>
-bool process_record_presence_event(Frame *frame) {
-  return process_record_presence(frame->result,
-    frame->object,
-    frame->pending[Index],
-    std::addressof(
-      static_cast<reflected_scope::detail::record_value_slot<Field> &>(
-        frame->values)),
-    frame->policy.defaults_by_name,
-    frame->policy.name_overrides);
 }
 
 // Defined after type-mapping selection is available.
@@ -402,7 +386,13 @@ auto process_record_members(node_accumulator<State> *result,
   // The accumulator already owns the stop state; skip later fields once set.
   static_cast<void>(std::initializer_list<int>{
     (!result->stopped()
-      && process_record_presence_event<Index, Field>(&frame), 0)...,
+      && (pending[Index] != ::ryml::NONE
+        || process_record_presence(result,
+          object,
+          std::addressof(static_cast<
+            reflected_scope::detail::record_value_slot<Field> &>(*values)),
+          policy.defaults_by_name,
+          policy.name_overrides)), 0)...,
     (!result->stopped()
       && process_record_member<Record, Index, Field>(&frame), 0)...});
 
