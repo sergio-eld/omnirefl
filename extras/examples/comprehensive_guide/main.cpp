@@ -26,6 +26,7 @@
  *   basics.discovering_dependencies - follow supported type discovery routes
  *
  * Advanced
+ *   advanced.generated_headers - build-time inputs (generated_headers.cpp)
  *   advanced.constant_evaluation - constexpr results and instrumentation checks
  *   advanced.reflected_call_args - argument conversion and value categories
  *   advanced.binding_ownership - inspect ownership and constrain callables

@@ -1,0 +1,12 @@
+#pragma once
+
+#include <string>
+
+// Generated from the same checked-in .proto files protoc compiles.
+namespace expected_schemas {
+
+const std::string packet = R"proto(@packet_schema@)proto";
+const std::string custom_packet = R"proto(@custom_packet_schema@)proto";
+const std::string defaulted_record = R"proto(@defaulted_record_schema@)proto";
+
+} // namespace expected_schemas

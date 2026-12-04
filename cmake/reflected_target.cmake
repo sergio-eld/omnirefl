@@ -234,6 +234,11 @@ function(omni_reflected_target target)
         return()
     endif()
 
+    # Reflection parses the same generated inputs as compilation. Capture
+    # caller dependencies before adding our own generation target below.
+    get_property(_prerequisites TARGET ${target}
+        PROPERTY MANUALLY_ADDED_DEPENDENCIES)
+
     if(target MATCHES "^omni::(refl|tool)$")
         message(SEND_ERROR "omnirefl: cannot run reflection on ${target}")
         return()
@@ -510,6 +515,9 @@ function(omni_reflected_target target)
             VERBATIM
         )
         set_target_properties(${_force_target} PROPERTIES FOLDER "omnirefl/internal")
+        if(_prerequisites)
+            add_dependencies(${_force_target} ${_prerequisites})
+        endif()
         list(APPEND _force_targets ${_force_target})
 
         list(APPEND _command_checks "${_command_file}.stamp")
@@ -546,6 +554,9 @@ function(omni_reflected_target target)
     add_custom_target(_commands.${target}.omni DEPENDS ${_command_checks})
     add_custom_target(${_gen_target} DEPENDS ${_gen_outputs})
     add_dependencies(${_gen_target} _commands.${target}.omni)
+    if(_prerequisites)
+        add_dependencies(${_gen_target} ${_prerequisites})
+    endif()
     set_target_properties(_commands.${target}.omni ${_gen_target}
         PROPERTIES FOLDER "omnirefl/internal")
     add_dependencies(${target} ${_gen_target})

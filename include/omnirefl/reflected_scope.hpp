@@ -925,6 +925,11 @@ struct meta_t<_M, reflected_entity::enumeration> {
     return _M::documentation();
   }
 
+  /** Whether the enum has an explicit or implicitly fixed underlying type. */
+  static constexpr bool has_fixed_underlying_type() noexcept {
+    return _M::has_fixed_underlying_type();
+  }
+
   /**
    * Returns std::pair-like entries in declaration order, containing
    * `{value, name}`. Names point to string literals.

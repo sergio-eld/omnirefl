@@ -7117,6 +7117,8 @@ std::string inner_aggregate_into_head(const meta::nm_qual_type &t,
 
 std::string reflectable_body(const meta::enum_data &d) {
   return std::format(
+    "\n  static constexpr bool has_fixed_underlying_type() noexcept {{"
+    " return {}; }}"
     "\n  constexpr static auto enumerators() noexcept"
     "\n    -> std::array<::omni::compat::pair<type, const char*>, {}> {{"
     "\n      return {{{{"
@@ -7124,6 +7126,7 @@ std::string reflectable_body(const meta::enum_data &d) {
     "\n      }}}};"
     "\n    }}"
     "\n}};",
+    d.is_fixed,
     d.enumerators.size(),
     d.enumerators //
       | std::views::transform([](std::string_view e) {

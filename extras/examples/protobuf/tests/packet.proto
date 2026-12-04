@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+enum wire_models__status {
+  option allow_alias = true;
+  wire_models__status_unspecified = 0;
+  wire_models__status_ready = 2;
+  wire_models__status_also_ready = 2;
+}
+message wire_models__location {
+  string city = 1;
+  int32 count = 2;
+}
+enum wire_models__severity {
+  wire_models__severity_unspecified = 0;
+  wire_models__severity_low = 1;
+  wire_models__severity_high = 2;
+}
+message wire_models__packet {
+  int32 id = 1;
+  uint64 total = 2;
+  bool active = 3;
+  float ratio = 4;
+  double measurement = 5;
+  string title = 6;
+  wire_models__status state = 7;
+  wire_models__location nested = 8;
+  repeated int32 samples = 9;
+  repeated string labels = 10;
+  map<string, int32> scores = 11;
+  wire_models__severity level = 12;
+}

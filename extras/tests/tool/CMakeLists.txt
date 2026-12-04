@@ -125,6 +125,19 @@ if(DEFINED omnirefl_DIR)
         -D "REQUIRED_REFLECTION_STEMS=main")
     _omnirefl_accepted_cmake_project(functional_header
         -D "EXECUTABLES=functional_header")
+    add_test(NAME omnirefl.integration.generated_inputs
+        COMMAND ${CMAKE_COMMAND}
+            -D "FIXTURE=${CMAKE_CURRENT_LIST_DIR}/integration/generated_inputs"
+            -D "ROOT=${CMAKE_CURRENT_BINARY_DIR}/integration/generated_inputs"
+            -D "GENERATOR=${CMAKE_GENERATOR}"
+            -D "C_COMPILER=${CMAKE_C_COMPILER}"
+            -D "CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            -D "OMNIREFL_DIR=${omnirefl_DIR}"
+            -D "CROSSCOMPILING=${CMAKE_CROSSCOMPILING}"
+            -D "EXECUTABLE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}"
+            -D
+                "CONFIGURE_ARGS=$<$<BOOL:${CMAKE_CROSSCOMPILING}>:-DCMAKE_SYSTEM_NAME=${CMAKE_SYSTEM_NAME}>"
+            -P "${CMAKE_CURRENT_LIST_DIR}/integration/run_generated_inputs.cmake")
     set(_object_library_executables
         object_consumer injected_consumer static_consumer unreflected)
     if("17" IN_LIST _supported_cpp_standards)

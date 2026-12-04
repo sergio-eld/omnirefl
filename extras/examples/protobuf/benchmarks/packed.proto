@@ -1,0 +1,5 @@
+syntax = "proto3";
+
+message PackedValues {
+  repeated double values = 1;
+}
