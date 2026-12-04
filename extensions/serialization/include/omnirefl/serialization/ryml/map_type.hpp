@@ -72,7 +72,7 @@ static constexpr const map_record_t<> &map_record =
   compat::detail::shared_state<map_record_t<>>::value;
 #endif
 
-/** Maps a reflected enum value to its declared name as a quoted scalar.
+/** Maps a reflected enum to a quoted name using \ref mapping::enum_policy_t.
  *
 ```
 map_enum :: (state, T) -> node

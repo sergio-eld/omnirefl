@@ -1878,12 +1878,12 @@ constexpr auto configure_record =
       });
   };
 
-constexpr auto configure_enum = [](
-                                  omni::mapping::enum_policy_like auto policy) {
-  return policy.tdm_name_overrides([](auto /*previous*/) {
-    return omni::mapping::names_dict(std::pair{"busy", "running"});
-  });
-};
+constexpr auto configure_enum =
+  [](omni::mapping::enum_policy_like auto policy) {
+    return policy.tdm_name_overrides([](auto /*previous*/) {
+      return omni::mapping::names_dict(std::pair{"busy", "running"});
+    });
+  };
 
 } // namespace policy_names
 
