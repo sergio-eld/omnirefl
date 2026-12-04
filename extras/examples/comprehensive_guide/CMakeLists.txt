@@ -35,14 +35,30 @@ foreach(_dependency googletest mpark_variant)
         PROPERTY EXCLUDE_FROM_ALL TRUE)
 endforeach()
 
-add_executable(comprehensive_guide main.cpp)
+# A build-time copy keeps the generated-header example self-contained.
+# A real generator would replace this command and declare its output here.
+set(_generated_model "${CMAKE_CURRENT_BINARY_DIR}/generated_model.hpp")
+add_custom_command(
+    OUTPUT "${_generated_model}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/generated_model.hpp.in"
+        "${_generated_model}"
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/generated_model.hpp.in"
+    VERBATIM)
+add_custom_target(generate_guide_model DEPENDS "${_generated_model}")
+
+add_executable(comprehensive_guide main.cpp generated_headers.cpp)
 set_property(TARGET comprehensive_guide PROPERTY CXX_STANDARD 20)
+target_include_directories(comprehensive_guide PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 target_link_libraries(comprehensive_guide PRIVATE
     gtest
     gtest_main
     mpark_variant)
 
+# Declare this before omni_reflected_target so reflection also waits for the
+# generated header, including when comprehensive_guide.omni.force runs alone.
+add_dependencies(comprehensive_guide generate_guide_model)
 omni_reflected_target(comprehensive_guide)
 
 add_test(NAME "comprehensive_guide.run_omni"

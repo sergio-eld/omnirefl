@@ -1,0 +1,10 @@
+#pragma once
+
+namespace generated {
+
+struct settings {
+  int retries;
+  bool enabled;
+};
+
+} // namespace generated

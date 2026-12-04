@@ -26,6 +26,7 @@
  *   basics.discovering_dependencies - follow supported type discovery routes
  *
  * Advanced
+ *   advanced.generated_headers - build-time inputs (generated_headers.cpp)
  *   advanced.constant_evaluation - constexpr results and instrumentation checks
  *   advanced.reflected_call_args - argument conversion and value categories
  *   advanced.binding_ownership - inspect ownership and constrain callables
@@ -2810,7 +2811,3 @@ OMNI_SKIP_METADATA(metadata_tweaks::view<metadata_tweaks::element>);
 
 // TODO: [high] Extend the nested-enum example with nested records, explaining
 // their supported discovery routes and declaration restrictions.
-
-// TODO: [medium] Add an advanced core example using generated headers: declare
-// their generating targets with add_dependencies before omni_reflected_target
-// so reflection waits for those headers.
