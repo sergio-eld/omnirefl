@@ -20,6 +20,8 @@ namespace detail {
 // requires constant-evaluable text, rather than concrete string types or member
 // existence. Audit overrides, validator/default keys, static-string and lookup
 // contracts, and the Protobuf, CLI, and CBOR branches in the follow-up PR.
+// TODO: [high] Reassess runtime-string acceptance in other name APIs and
+// whether their referenced lifetime requirements are intentional.
 template <typename Names>
 struct valid_name_table: std::false_type {};
 
