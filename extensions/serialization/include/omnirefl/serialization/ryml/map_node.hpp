@@ -26,7 +26,7 @@ namespace ryml {
 namespace core {
 namespace reflected_scope {
 
-/** Converts a string node to an enum through its declared names and aliases.
+/** Converts a string node to an enum using \ref mapping::enum_policy_t.
  *
  * @pre node is a string in a valid tree; enum metadata is available. */
 OMNI_CONSTRAINED_TEMPLATE((typename T,
