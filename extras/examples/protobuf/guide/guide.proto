@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+message models__location {
+  string city = 1;
+  int32 count = 2;
+}
+message models__packet {
+  int32 id = 1;
+  string title = 2;
+  models__location origin = 3;
+  repeated int32 samples = 4;
+  map<string, int32> scores = 5;
+}

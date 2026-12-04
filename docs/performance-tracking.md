@@ -74,3 +74,32 @@ Both `.o` and `.obj` outputs are rebuilt between samples. Windows measurements
 use the standard-library Windows job API, so no monitoring package is needed.
 Run inside disposable containers when testing older compilers; the script does
 not start containers or change the machine's compiler environment.
+
+## Protobuf compilation scaling
+
+The experimental Protobuf example has an independent
+[`compile_cost` workload](../extras/examples/protobuf/benchmarks/compile_cost/CMakeLists.txt).
+It does not change the JSON workload. It generates flat records of increasing
+width and nested records with four integer fields and one child per level.
+Read, write, and schema rendering compile in separate translation units. Google
+Protobuf is not involved in these measurements.
+
+Use the generic measurement driver with this project explicitly selected:
+
+```sh
+python3 extras/benchmarks/compare.py \
+  --project extras/examples/protobuf/benchmarks/compile_cost \
+  --baseline BASE --current WORKTREE --package /opt/omnirefl \
+  --compiler c++ --std 20 --repetitions 3 \
+  --targets flat_20_read flat_40_read flat_80_read flat_160_read \
+            deep_4_read deep_8_read deep_16_read deep_32_read \
+  --output artifacts/performance/protobuf-gcc
+```
+
+Use the corresponding `_write` and `_schema` targets to measure those paths.
+`OMNI_PROTOBUF_PERF_WIDTHS` and `OMNI_PROTOBUF_PERF_DEPTHS` configure the generated
+sizes through `--cmake-arg`. Repeat with each compiler and its own result
+directory. The same timing and platform-specific peak-memory measurements
+apply; reflection generation remains outside backend timings. Keep raw samples
+and inspect growth across sizes as well as A/B changes. This project is never
+added to ordinary example builds or CI.

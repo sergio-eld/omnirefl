@@ -19,8 +19,9 @@ const auto schema = omni::protobuf::render_proto(omni::type<packet>);
 
 All three operations return `compat::expected<result, std::string>`. Results
 and errors own their storage; input bytes are borrowed only during the call.
-The [executable guide](guide/main.cpp) introduces defaults, errors, shared
-configuration, explicit field numbers, filtering, and nested validation.
+The [executable guide](guide/main.cpp) starts with schema comparison and a
+round trip through protoc-generated Google C++ classes, then introduces errors,
+shared configuration, explicit field numbers, filtering, and nested validation.
 
 ```cmake
 # Add this example directory to CMAKE_PREFIX_PATH.
@@ -30,7 +31,12 @@ omni_reflected_target(app)
 ```
 
 Copy this entire example directory. Its CMake project builds the C++20 guide
-against an installed Omnirefl package; unsupported compilers warn and skip it:
+against an installed Omnirefl package; unsupported compilers warn and skip it.
+The guide and interoperability tests use matching installed Google Protobuf
+dependencies when available, otherwise fetch and build pinned Protobuf 3.21.12.
+Cross builds use a matching host `protoc` with the target runtime. These
+dependencies belong to the examples; applications using `omni::protobuf` do
+not need them:
 
 ```sh
 cmake -S /path/to/protobuf -B build -DCMAKE_PREFIX_PATH=/path/to/omnirefl
@@ -112,15 +118,11 @@ Schema generation requires valid protobuf field identifiers without JSON-name
 collisions and enum-value identifiers that do not collide with other
 declarations.
 
-[Tests](tests/policy.cpp) check known bytes, matching declarations, and
-configured layouts. With native `protoc` >= 3.15 and a pkg-config-discoverable
-matching Google protobuf development package, full-suite builds compile the
-independent [model.proto](tests/model.proto) fixture into Google C++ classes. The
-[interoperability tests](tests/interoperability.cpp) use those classes directly
-in both directions, in C++17 and later to meet Google's requirements. Ordinary
-mapping tests retain every supported standard, including C++11. The example's
-emitted schema must match that checked-in expected file. Missing or
-unsupported oracle dependencies produce a configuration warning.
+[Tests](tests/policy.cpp) compare rendered declarations against checked-in
+`.proto` files across supported C++ standards, including C++11. Those same
+files feed protoc for the [interoperability tests](tests/interoperability.cpp):
+Google reads Omnirefl's output, properties are compared, and Google's output
+is read back. Google interoperability cases use C++17 and later.
 
 ## Manual performance comparison
 
@@ -128,11 +130,11 @@ The opt-in C++20 `protobuf_benchmark` target compares this mapper with real
 `protoc`-generated Google C++ code. It covers small and large mixed records,
 nested-record collections, and a packed-double range, in both directions.
 Setup also prints each writer's output-buffer capacity. Install Google
-Benchmark >= 1.9, Google Protobuf development libraries, and a matching native
-`protoc` >= 3.15. Build the core package from the same revision as this example.
+Benchmark >= 1.9; Google Protobuf uses the dependency selection described above.
+Build the core package from the same revision as this example.
 On Windows, use a Visual Studio developer shell with Ninja; include the Google
 libraries' installation prefixes in `CMAKE_PREFIX_PATH`. On Linux/macOS,
-Protobuf must be discoverable through `pkg-config`.
+installed Protobuf can also be discovered through `pkg-config`.
 
 ```sh
 cmake -S extras/examples/protobuf -B build/protobuf-bench -G Ninja \
@@ -156,3 +158,11 @@ flags. To compare Omnirefl revisions, configure a separate build directory with
 It selects that implementation's headers while retaining the same fixtures,
 Google oracle, core package and dependencies. Use compatible example interfaces
 and identical build flags for both builds.
+
+## Compilation scaling
+
+The independent [compile-cost project](benchmarks/compile_cost/CMakeLists.txt)
+measures wide and deeply nested records, separating reads, writes, and schema
+rendering. It uses the generic timing/peak-memory driver described in
+[Performance tracking](../../../docs/performance-tracking.md#protobuf-compilation-scaling).
+It is opt-in and is not built by ordinary example builds or CI.

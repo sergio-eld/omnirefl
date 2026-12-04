@@ -1,14 +1,55 @@
+#include "expected_schemas.hpp"
 #include "policy_model.hpp"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 namespace {
+
+struct schema_case {
+  std::string name;
+  std::string expected;
+  std::function<omni::compat::expected<std::string, std::string>()> render;
+};
+
+class protobuf_schema: public ::testing::TestWithParam<schema_case> {};
+
+TEST_P(protobuf_schema, matches_the_expected_proto) {
+  EXPECT_EQ(GetParam().expected, GetParam().render());
+}
+
+INSTANTIATE_TEST_SUITE_P(records,
+  protobuf_schema,
+  ::testing::Values(
+    schema_case{"default_layout",
+      expected_schemas::packet,
+      [] {
+        return omni::protobuf::render_proto(
+          omni::type_t<wire_models::packet>{});
+      }},
+    schema_case{"configured_layout",
+      expected_schemas::custom_packet,
+      [] {
+        return omni::protobuf::render_proto.tdm_select_policy(
+          omni::fn::default_value<wire_models::custom_select_policy>{})(
+          omni::type_t<wire_models::custom_packet>{});
+      }},
+    schema_case{"explicit_presence",
+      expected_schemas::defaulted_record,
+      [] {
+        return omni::protobuf::render_proto.tdm_select_policy(
+          omni::fn::default_value<wire_models::custom_select_policy>{})(
+          omni::type_t<wire_models::defaulted_record>{});
+      }}),
+  [](const ::testing::TestParamInfo<schema_case> &info) {
+    return info.param.name;
+  });
 
 struct numbered_record {
   int first;

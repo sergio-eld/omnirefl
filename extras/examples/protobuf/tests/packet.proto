@@ -29,17 +29,3 @@ message wire_models__packet {
   map<string, int32> scores = 11;
   wire_models__severity level = 12;
 }
-message wire_models__custom_location {
-  string city = 1;
-  int32 count = 9;
-}
-message wire_models__custom_packet {
-  int32 id = 17;
-  wire_models__custom_location nested = 3;
-  repeated wire_models__custom_location places = 4;
-  map<string, wire_models__custom_location> routes = 5;
-  optional wire_models__custom_location fallback = 6;
-}
-message wire_models__defaulted_record {
-  optional int32 count = 1;
-}

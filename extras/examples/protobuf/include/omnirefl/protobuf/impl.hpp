@@ -921,7 +921,7 @@ struct minimum_field_sizes {
     return sum_minimum_sizes(
       {codec<compat::remove_cv_t<typename omni::data_member_meta_t<
          Meta>::type>>::template minimum_size<Selector>(1)...,
-        0});
+        std::size_t{0}});
   }
 };
 
@@ -1739,6 +1739,8 @@ auto finish_read(const Selector &selector, compat::string_view bytes,
   return validate_value<Value>::apply(selector, value);
 }
 
+// TODO: [high] Make schema-name rendering a policy with this default;
+// share the customization with future JSON/YAML OpenAPI schema rendering.
 inline std::string identifier(std::string text) {
   for (auto &c : text) {
     if (!(('a' <= c && 'z' >= c) || ('A' <= c && 'Z' >= c)

@@ -4,7 +4,8 @@
  * Build and run the protobuf_benchmark target; see the example README.
  */
 
-#include "model.pb.h"
+#include "packet.pb.h"
+#include "custom_packet.pb.h"
 #include "packed.pb.h"
 #include "policy_model.hpp"
 

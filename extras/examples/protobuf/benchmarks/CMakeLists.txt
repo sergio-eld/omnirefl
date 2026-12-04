@@ -2,16 +2,6 @@
 if(NOT TARGET benchmark::benchmark)
     find_package(benchmark 1.9 CONFIG REQUIRED)
 endif()
-if(WIN32)
-    find_package(Protobuf CONFIG REQUIRED)
-    set(_google_protobuf protobuf::libprotobuf)
-else()
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(_google_protobuf REQUIRED IMPORTED_TARGET protobuf)
-    set(_google_protobuf PkgConfig::_google_protobuf)
-endif()
-find_program(Protobuf_PROTOC_EXECUTABLE protoc REQUIRED)
-
 get_filename_component(_protobuf_example "${CMAKE_CURRENT_LIST_DIR}" DIRECTORY)
 set(OMNI_PROTOBUF_BENCHMARK_SOURCE "${_protobuf_example}" CACHE PATH
     "Protobuf example source to measure, for comparing revisions")
@@ -22,26 +12,29 @@ if(NOT EXISTS
 endif()
 set(_models "${_protobuf_example}/tests")
 add_custom_command(
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/model.pb.cc"
-        "${CMAKE_CURRENT_BINARY_DIR}/model.pb.h"
-    COMMAND "${Protobuf_PROTOC_EXECUTABLE}"
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/packet.pb.cc"
+        "${CMAKE_CURRENT_BINARY_DIR}/packet.pb.h"
+        "${CMAKE_CURRENT_BINARY_DIR}/custom_packet.pb.cc"
+        "${CMAKE_CURRENT_BINARY_DIR}/custom_packet.pb.h"
+    COMMAND "${_protobuf_protoc}"
         --cpp_out "${CMAKE_CURRENT_BINARY_DIR}"
-        -I "${_models}" "${_models}/model.proto"
-    DEPENDS "${_models}/model.proto" VERBATIM)
+        -I "${_models}" "${_models}/packet.proto" "${_models}/custom_packet.proto"
+    DEPENDS ${_protobuf_protoc_dependencies} "${_models}/packet.proto" "${_models}/custom_packet.proto" VERBATIM)
 add_custom_command(
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/packed.pb.cc"
         "${CMAKE_CURRENT_BINARY_DIR}/packed.pb.h"
-    COMMAND "${Protobuf_PROTOC_EXECUTABLE}"
+    COMMAND "${_protobuf_protoc}"
         --cpp_out "${CMAKE_CURRENT_BINARY_DIR}"
         -I "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/packed.proto"
-    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/packed.proto" VERBATIM)
+    DEPENDS ${_protobuf_protoc_dependencies} "${CMAKE_CURRENT_SOURCE_DIR}/packed.proto" VERBATIM)
 add_library(protobuf_benchmark_generated STATIC
-    "${CMAKE_CURRENT_BINARY_DIR}/model.pb.cc"
+    "${CMAKE_CURRENT_BINARY_DIR}/packet.pb.cc"
+    "${CMAKE_CURRENT_BINARY_DIR}/custom_packet.pb.cc"
     "${CMAKE_CURRENT_BINARY_DIR}/packed.pb.cc")
 target_include_directories(protobuf_benchmark_generated PUBLIC
     "${CMAKE_CURRENT_BINARY_DIR}")
-target_link_libraries(protobuf_benchmark_generated PUBLIC ${_google_protobuf})
+target_link_libraries(protobuf_benchmark_generated PUBLIC protobuf.example.google)
 
 add_executable(protobuf_compare main.cpp)
 set_target_properties(protobuf_compare protobuf_benchmark_generated PROPERTIES

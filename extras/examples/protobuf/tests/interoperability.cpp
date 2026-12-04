@@ -1,15 +1,174 @@
+#include "custom_packet.pb.h"
+#include "defaulted_record.pb.h"
+#include "expected_schemas.hpp"
+#include "packet.pb.h"
 #include "policy_model.hpp"
-#include "model.pb.h"
 
+#include <google/protobuf/message_lite.h>
 #include <gtest/gtest.h>
 
 #include <map>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
 
-// model.proto is an independent fixture; these are protoc-generated classes.
+// Google's parser exposes only a Boolean; retain the concrete message or error.
+OMNI_CONSTRAINED_TEMPLATE((typename Message),
+  (std::is_base_of<::google::protobuf::MessageLite, Message>::value))
+auto read_google(const std::string &bytes)
+  -> omni::compat::expected<Message, std::string> {
+  Message message;
+  if (!message.ParseFromString(bytes)) {
+    // Google versions return either an owning string or a string view.
+    const auto name = message.GetTypeName();
+    return omni::compat::unexpected<std::string>{
+      std::string{name.data(), name.size()}
+      + ": Google rejected the wire data"};
+  }
+  return message;
+}
+
+// Typed parameters keep the C++ and generated Google message types concrete.
+// Each supplies its expected schema, source, policy, and property comparators.
+struct default_layout {
+  using record_t = wire_models::packet;
+  using google_t = wire_models__packet;
+  using selector_t = omni::protobuf::select_policy_t;
+
+  inline static const auto source = wire_models::sample();
+  inline static const auto expected_schema = expected_schemas::packet;
+
+  inline static const auto expect_google =
+    [](const record_t &expected, const google_t &result) {
+      EXPECT_EQ(expected.id, result.id());
+      EXPECT_EQ(expected.total, result.total());
+      EXPECT_EQ(expected.active, result.active());
+      EXPECT_FLOAT_EQ(expected.ratio, result.ratio());
+      EXPECT_DOUBLE_EQ(expected.measurement, result.measurement());
+      EXPECT_EQ(expected.title, result.title());
+      EXPECT_EQ(static_cast<int>(expected.state), result.state());
+      EXPECT_EQ(expected.nested.city, result.nested().city());
+      EXPECT_EQ(expected.nested.count, result.nested().count());
+      const std::vector<int> samples{result.samples().begin(),
+        result.samples().end()};
+      const std::vector<std::string> labels{result.labels().begin(),
+        result.labels().end()};
+      const std::map<std::string, int> scores{result.scores().begin(),
+        result.scores().end()};
+      EXPECT_EQ(expected.samples, samples);
+      EXPECT_EQ(expected.labels, labels);
+      EXPECT_EQ(expected.scores, scores);
+      EXPECT_EQ(static_cast<int>(expected.level), result.level());
+    };
+
+  inline static const auto expect_result =
+    [](const record_t &expected, const record_t &result) {
+      EXPECT_EQ(expected.id, result.id);
+      EXPECT_EQ(expected.total, result.total);
+      EXPECT_EQ(expected.active, result.active);
+      EXPECT_FLOAT_EQ(expected.ratio, result.ratio);
+      EXPECT_DOUBLE_EQ(expected.measurement, result.measurement);
+      EXPECT_EQ(expected.title, result.title);
+      EXPECT_EQ(expected.state, result.state);
+      EXPECT_EQ(expected.nested.city, result.nested.city);
+      EXPECT_EQ(expected.nested.count, result.nested.count);
+      EXPECT_EQ(expected.samples, result.samples);
+      EXPECT_EQ(expected.labels, result.labels);
+      EXPECT_EQ(expected.scores, result.scores);
+      EXPECT_EQ(expected.level, result.level);
+    };
+};
+
+struct configured_layout {
+  using record_t = wire_models::custom_packet;
+  using google_t = wire_models__custom_packet;
+  using selector_t = wire_models::custom_select_policy;
+
+  inline static const auto source = wire_models::custom_sample();
+  inline static const auto expected_schema = expected_schemas::custom_packet;
+
+  inline static const auto expect_google =
+    [](const record_t &expected, const google_t &result) {
+      EXPECT_EQ(expected.id, result.id());
+      EXPECT_EQ(expected.nested.city, result.nested().city());
+      EXPECT_EQ(expected.nested.count, result.nested().count());
+      EXPECT_EQ(expected.places.size(),
+        static_cast<std::size_t>(result.places_size()));
+      if (result.places_size() == 1) {
+        EXPECT_EQ(expected.places.front().city, result.places(0).city());
+        EXPECT_EQ(expected.places.front().count, result.places(0).count());
+      }
+      EXPECT_EQ(expected.routes.size(), result.routes().size());
+      EXPECT_EQ(1u, result.routes().count("k"));
+      if (result.routes().count("k")) {
+        EXPECT_EQ(expected.routes.at("k").city, result.routes().at("k").city());
+        EXPECT_EQ(expected.routes.at("k").count,
+          result.routes().at("k").count());
+      }
+      EXPECT_EQ(bool(expected.fallback), result.has_fallback());
+      if (expected.fallback && result.has_fallback()) {
+        EXPECT_EQ(expected.fallback->city, result.fallback().city());
+        EXPECT_EQ(expected.fallback->count, result.fallback().count());
+      }
+    };
+
+  inline static const auto expect_result =
+    [](const record_t &expected, const record_t &result) {
+      EXPECT_EQ(expected.id, result.id);
+      EXPECT_EQ(0, result.hidden); // The configured policy excludes this field.
+      EXPECT_EQ(expected.nested.city, result.nested.city);
+      EXPECT_EQ(expected.nested.count, result.nested.count);
+      EXPECT_EQ(expected.places.size(), result.places.size());
+      if (result.places.size() == 1) {
+        EXPECT_EQ(expected.places.front().city, result.places.front().city);
+        EXPECT_EQ(expected.places.front().count, result.places.front().count);
+      }
+      EXPECT_EQ(expected.routes.size(), result.routes.size());
+      EXPECT_EQ(1u, result.routes.count("k"));
+      if (result.routes.count("k")) {
+        EXPECT_EQ(expected.routes.at("k").city, result.routes.at("k").city);
+        EXPECT_EQ(expected.routes.at("k").count, result.routes.at("k").count);
+      }
+      EXPECT_EQ(bool(expected.fallback), bool(result.fallback));
+      if (expected.fallback && result.fallback) {
+        EXPECT_EQ(expected.fallback->city, result.fallback->city);
+        EXPECT_EQ(expected.fallback->count, result.fallback->count);
+      }
+    };
+};
+
+template <typename Case>
+class protobuf_round_trip: public ::testing::Test {};
+using layouts = ::testing::Types<default_layout, configured_layout>;
+TYPED_TEST_SUITE(protobuf_round_trip, layouts);
+
+TYPED_TEST(protobuf_round_trip, matches_schema_and_exchanges_google_messages) {
+  // Explicit callable types keep these cases compatible with C++17.
+  const omni::protobuf::render_proto_t<typename TypeParam::selector_t> render{};
+  const omni::protobuf::serialize_t<typename TypeParam::selector_t> write{};
+  const omni::protobuf::deserialize_t<typename TypeParam::selector_t> read{};
+  EXPECT_EQ(TypeParam::expected_schema,
+    render(omni::type<typename TypeParam::record_t>));
+
+  const auto bytes = write(TypeParam::source);
+  EXPECT_TRUE(bytes);
+  if (!bytes)
+    return;
+  const auto intermediary = read_google<typename TypeParam::google_t>(*bytes);
+  EXPECT_TRUE(intermediary);
+  if (!intermediary)
+    return;
+  TypeParam::expect_google(TypeParam::source, *intermediary);
+
+  const auto result = read(omni::type<typename TypeParam::record_t>,
+    intermediary->SerializeAsString());
+  EXPECT_TRUE(result);
+  if (result)
+    TypeParam::expect_result(TypeParam::source, *result);
+}
+
 TEST(protobuf_interoperability,
   distinguishes_google_zero_from_missing_default) {
   const auto read = omni::protobuf::deserialize.tdm_select_policy(
@@ -27,82 +186,6 @@ TEST(protobuf_interoperability,
   EXPECT_TRUE(zero);
   if (zero)
     EXPECT_EQ(0, zero->count);
-}
-
-TEST(protobuf_interoperability, google_reads_omnirefl_output) {
-  const auto expected = wire_models::sample();
-  const auto bytes = omni::protobuf::serialize(expected);
-  EXPECT_TRUE(bytes);
-  if (!bytes)
-    return;
-
-  wire_models__packet result;
-  const bool parsed = result.ParseFromString(*bytes);
-  EXPECT_TRUE(parsed);
-  if (!parsed)
-    return;
-
-  EXPECT_EQ(expected.id, result.id());
-  EXPECT_EQ(expected.total, result.total());
-  EXPECT_EQ(expected.active, result.active());
-  EXPECT_FLOAT_EQ(expected.ratio, result.ratio());
-  EXPECT_DOUBLE_EQ(expected.measurement, result.measurement());
-  EXPECT_EQ(expected.title, result.title());
-  EXPECT_EQ(static_cast<int>(expected.state), result.state());
-  EXPECT_EQ(expected.nested.city, result.nested().city());
-  EXPECT_EQ(expected.nested.count, result.nested().count());
-  const std::vector<int> samples{
-    result.samples().begin(), result.samples().end()};
-  const std::vector<std::string> labels{
-    result.labels().begin(), result.labels().end()};
-  const std::map<std::string, int> scores{
-    result.scores().begin(), result.scores().end()};
-  EXPECT_EQ(expected.samples, samples);
-  EXPECT_EQ(expected.labels, labels);
-  EXPECT_EQ(expected.scores, scores);
-  EXPECT_EQ(static_cast<int>(expected.level), result.level());
-}
-
-TEST(protobuf_interoperability, omnirefl_reads_google_output) {
-  wire_models__packet message;
-  message.set_id(-7);
-  message.set_level(wire_models__severity_high);
-  message.set_total(9007199254740993ULL);
-  message.set_active(true);
-  message.set_ratio(1.25f);
-  message.set_measurement(-2.5);
-  message.set_title("field sample");
-  message.set_state(wire_models__status_ready);
-  message.mutable_nested()->set_city("Oslo");
-  message.mutable_nested()->set_count(4);
-  message.add_samples(1);
-  message.add_samples(-2);
-  message.add_samples(300);
-  message.add_labels("first");
-  message.add_labels("second");
-  (*message.mutable_scores())["alpha"] = 7;
-  (*message.mutable_scores())["beta"] = -1;
-
-  const auto result = omni::protobuf::deserialize(
-    omni::type<wire_models::packet>, message.SerializeAsString());
-  EXPECT_TRUE(result);
-  if (!result)
-    return;
-
-  const auto expected = wire_models::sample();
-  EXPECT_EQ(expected.id, result->id);
-  EXPECT_EQ(expected.total, result->total);
-  EXPECT_EQ(expected.active, result->active);
-  EXPECT_FLOAT_EQ(expected.ratio, result->ratio);
-  EXPECT_DOUBLE_EQ(expected.measurement, result->measurement);
-  EXPECT_EQ(expected.title, result->title);
-  EXPECT_EQ(expected.state, result->state);
-  EXPECT_EQ(expected.nested.city, result->nested.city);
-  EXPECT_EQ(expected.nested.count, result->nested.count);
-  EXPECT_EQ(expected.samples, result->samples);
-  EXPECT_EQ(expected.labels, result->labels);
-  EXPECT_EQ(expected.scores, result->scores);
-  EXPECT_EQ(expected.level, result->level);
 }
 
 TEST(protobuf_interoperability, skips_incompatible_wire_occurrences) {
@@ -127,73 +210,6 @@ TEST(protobuf_interoperability, skips_incompatible_wire_occurrences) {
     EXPECT_EQ((std::vector<int>{3, 4}), result->samples);
     EXPECT_EQ((std::map<std::string, int>{{"k", 7}}), result->scores);
   }
-}
-
-TEST(protobuf_interoperability, google_reads_configured_output) {
-  const auto write = omni::protobuf::serialize.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
-  const auto bytes = write(wire_models::custom_sample());
-  EXPECT_TRUE(bytes);
-  if (!bytes)
-    return;
-
-  wire_models__custom_packet result;
-  const bool parsed = result.ParseFromString(*bytes);
-  EXPECT_TRUE(parsed);
-  if (!parsed)
-    return;
-
-  EXPECT_EQ(7, result.id());
-  EXPECT_EQ("x", result.nested().city());
-  EXPECT_EQ(4, result.nested().count());
-  EXPECT_EQ(1, result.places_size());
-  if (result.places_size() == 1)
-    EXPECT_EQ(5, result.places(0).count());
-  EXPECT_EQ(1, result.routes_size());
-  EXPECT_EQ(1u, result.routes().count("k"));
-  if (result.routes().count("k"))
-    EXPECT_EQ(6, result.routes().at("k").count());
-  EXPECT_TRUE(result.has_fallback());
-  if (result.has_fallback())
-    EXPECT_EQ(7, result.fallback().count());
-}
-
-TEST(protobuf_interoperability, omnirefl_reads_configured_google_output) {
-  wire_models__custom_packet message;
-  message.set_id(7);
-  message.mutable_nested()->set_city("x");
-  message.mutable_nested()->set_count(4);
-  auto *place = message.add_places();
-  place->set_city("y");
-  place->set_count(5);
-  auto *route = &(*message.mutable_routes())["k"];
-  route->set_city("z");
-  route->set_count(6);
-  message.mutable_fallback()->set_city("f");
-  message.mutable_fallback()->set_count(7);
-
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
-  const auto result = read(
-    omni::type<wire_models::custom_packet>, message.SerializeAsString());
-  EXPECT_TRUE(result);
-  if (!result)
-    return;
-
-  EXPECT_EQ(7, result->id);
-  EXPECT_EQ(0, result->hidden);
-  EXPECT_EQ("x", result->nested.city);
-  EXPECT_EQ(4, result->nested.count);
-  EXPECT_EQ(1u, result->places.size());
-  if (result->places.size() == 1)
-    EXPECT_EQ(5, result->places.front().count);
-  EXPECT_EQ(1u, result->routes.size());
-  EXPECT_EQ(1u, result->routes.count("k"));
-  if (result->routes.count("k"))
-    EXPECT_EQ(6, result->routes.at("k").count);
-  EXPECT_TRUE(result->fallback);
-  if (result->fallback)
-    EXPECT_EQ(7, result->fallback->count);
 }
 
 } // namespace
