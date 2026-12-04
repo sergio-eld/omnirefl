@@ -3,7 +3,6 @@
 /** Policy alias resolution and table checks. */
 
 #include <omnirefl/extensions/compat.hpp>
-#include <omnirefl/traits.hpp>
 
 #include <array>
 #include <cstddef>
@@ -15,81 +14,30 @@ namespace omni {
 namespace mapping {
 namespace detail {
 
-template <typename T>
-using borrowed_policy_name = compat::bool_constant<
-  std::is_convertible<const T &, const char *>::value
-    || traits::is_specialization_of<compat::basic_string_view, T>()>;
-
-template <typename Pair>
-constexpr auto name_pair(const Pair &pair)
-  -> std::pair<compat::string_view, compat::string_view> {
-  static_assert(borrowed_policy_name<decltype(std::get<0>(pair))>::value
-      && borrowed_policy_name<decltype(std::get<1>(pair))>::value,
-    "names_dict borrows text: use literals or explicit string views, "
-    "not owning string values");
-  return {compat::string_view{std::get<0>(pair)},
-    compat::string_view{std::get<1>(pair)}};
-}
-
-template <typename Pair, typename = void>
-struct valid_name_pair: std::false_type {};
-
-template <typename Pair>
-struct valid_name_pair<Pair,
-  compat::enable_if_t<std::tuple_size<Pair>::value == 2>>:
-    compat::conjunction<std::is_same<compat::string_view,
-                          typename std::tuple_element<0, Pair>::type>,
-      std::is_same<compat::string_view,
-        typename std::tuple_element<1, Pair>::type>> {};
-
-template <typename Names, std::size_t... Index>
-auto name_table_entries(compat::index_sequence<Index...>)
-  -> compat::conjunction<
-    valid_name_pair<typename std::tuple_element<Index, Names>::type>...>;
-
-template <typename Names, typename = void>
+template <typename Names>
 struct valid_name_table: std::false_type {};
 
-template <typename Names>
-struct valid_name_table<Names,
-  compat::void_t<decltype(name_table_entries<Names>(
-    compat::make_index_sequence<std::tuple_size<Names>::value>{}))>>:
-    decltype(name_table_entries<Names>(
-      compat::make_index_sequence<std::tuple_size<Names>::value>{})) {};
+template <std::size_t Size>
+struct valid_name_table<std::array<
+  std::pair<compat::string_view, compat::string_view>, Size>>: std::true_type {};
 
-constexpr compat::string_view resolve_name(const std::tuple<> &,
+template <std::size_t Size>
+OMNI_CPP14_CONSTEXPR compat::string_view resolve_name(
+  const std::array<std::pair<compat::string_view, compat::string_view>, Size>
+    &overrides,
   compat::string_view name) {
-  return name;
-}
-
-template <typename Names, std::size_t... Index>
-constexpr auto name_entries(const Names &overrides,
-  compat::index_sequence<Index...>)
-  -> std::array<std::pair<compat::string_view, compat::string_view>,
-    sizeof...(Index)> {
-  return {{name_pair(std::get<Index>(overrides))...}};
-}
-
-template <typename Names>
-OMNI_CPP14_CONSTEXPR compat::string_view resolve_name(const Names &overrides,
-  compat::string_view name) {
-  static_assert(valid_name_table<Names>::value,
-    "Name overrides require string-view pairs; use mapping::names_dict "
-    "and keep the backing text alive while using diagnostics");
-  const auto entries = name_entries(overrides,
-    compat::make_index_sequence<std::tuple_size<Names>::value>{});
-  for (const auto &entry : entries)
+  for (const auto &entry : overrides)
     if (entry.first == name)
       return entry.second;
   return name;
 }
 
-template <typename Names>
-compat::optional<compat::string_view> original_name(const Names &overrides,
+template <std::size_t Size>
+compat::optional<compat::string_view> original_name(
+  const std::array<std::pair<compat::string_view, compat::string_view>, Size>
+    &overrides,
   compat::string_view external) {
-  const auto entries = name_entries(overrides,
-    compat::make_index_sequence<std::tuple_size<Names>::value>{});
-  for (const auto &entry : entries)
+  for (const auto &entry : overrides)
     if (entry.second == external)
       return entry.first;
   return compat::nullopt;
@@ -280,27 +228,20 @@ OMNI_CPP14_CONSTEXPR bool check_aliases(const Names &names,
     overrides);
 }
 
-template <typename Names>
-constexpr bool valid_name_overrides(const Names &, const std::tuple<> &) {
-  return true;
-}
-
-template <typename Names, typename Overrides>
+template <typename Names, std::size_t Size>
 OMNI_CPP14_CONSTEXPR bool valid_name_overrides(const Names &names,
-  const Overrides &overrides) {
-  if (!valid_field_groups(names,
-        overrides,
-        compat::make_index_sequence<std::tuple_size<Overrides>::value>{}))
-    return false;
-  const auto entries = name_entries(overrides,
-    compat::make_index_sequence<std::tuple_size<Overrides>::value>{});
-  for (std::size_t index = 0; index < entries.size(); ++index) {
+  const std::array<std::pair<compat::string_view, compat::string_view>, Size>
+    &overrides) {
+  for (std::size_t index = 0; index < Size; ++index) {
+    if (!contains_name(names, overrides[index].first))
+      return false;
     for (std::size_t previous = 0; previous < index; ++previous)
-      if (entries[index].second == entries[previous].second)
+      if (overrides[index].first == overrides[previous].first
+        || overrides[index].second == overrides[previous].second)
         return false;
     for (const auto &name : names)
-      if (entries[index].first != compat::string_view{name}
-        && entries[index].second == compat::string_view{name}
+      if (overrides[index].first != compat::string_view{name}
+        && overrides[index].second == compat::string_view{name}
         && resolve_name(overrides, compat::string_view{name})
           == compat::string_view{name})
         return false;
