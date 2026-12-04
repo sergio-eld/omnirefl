@@ -4,9 +4,7 @@
 #include <omnirefl/serialization/ryml/impl/shared.hpp>
 #include <omnirefl/serialization/ryml/with_diagnostics.hpp>
 
-#include <array>
 #include <cassert>
-#include <cstddef>
 #include <type_traits>
 #include <utility>
 
@@ -20,12 +18,7 @@ template <typename T, typename Policy>
 auto parse_enum_name(compat::string_view value, const Policy &policy)
   -> compat::optional<T> {
   constexpr auto enumerators = omni::meta_for<T>::enumerators();
-#if !defined(NDEBUG)
-  std::array<compat::string_view, enumerators.size()> names{};
-  for (std::size_t index = 0; index < enumerators.size(); ++index)
-    names[index] = enumerators[index].second;
-  assert(mapping::valid_enum_policy(names, policy));
-#endif
+  assert(omni::ryml::reflected_scope::detail::valid_enum_policy<T>(policy));
   const auto find_name = [enumerators](compat::string_view name)
     -> compat::optional<T> {
     for (const auto &enumerator : enumerators)

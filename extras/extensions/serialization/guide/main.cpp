@@ -1881,7 +1881,8 @@ constexpr auto configure_record =
 constexpr auto configure_enum =
   [](omni::mapping::enum_policy_like auto policy) {
     return policy.tdm_name_overrides([](auto /*previous*/) {
-      return omni::mapping::names_dict(std::pair{"busy", "running"});
+      return omni::mapping::names_dict(std::pair{
+        OMNI_META_STRING("busy"), OMNI_META_STRING("running")});
     });
   };
 
@@ -1908,7 +1909,8 @@ const auto omni::ryml::cp::from_type<policy_names::status> =
     policy_names::configure_enum);
 
 /** `.name_overrides` replaces primary input and output names. `names_dict`
- * borrows the supplied text; string literals here outlive all uses.
+ * borrows the supplied text; literals and `OMNI_META_STRING` tokens refer to
+ * static storage.
  * Policy keys remain C++ names: the alias `legacy` still belongs to `title`.
  * To also accept an overridden C++ spelling, add it as an alias explicitly. */
 TEST(advanced, policy_names) {

@@ -11,6 +11,7 @@
 #include <omnirefl/functional.hpp>
 #include <omnirefl/traits.hpp>
 
+#include <array>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -20,7 +21,8 @@ namespace mapping {
 
 /** Enum names and their accepted aliases. */
 template <typename AliasesByName = std::tuple<>,
-  typename NameOverrides = std::tuple<>>
+  typename NameOverrides =
+    std::array<std::pair<compat::string_view, compat::string_view>, 0>>
 struct enum_policy_t:
     detail::tdm_for_enum_policy<AliasesByName, NameOverrides> {
   using tdm_provider =
@@ -70,7 +72,8 @@ template <typename FilterFields =
   typename Finalize = omni::fn::identity,
   typename KeepNulls = compat::monostate,
   typename DefaultsByName = std::tuple<>,
-  typename NameOverrides = std::tuple<>>
+  typename NameOverrides =
+    std::array<std::pair<compat::string_view, compat::string_view>, 0>>
 struct record_policy_t:
     detail::record_policy_updates<FilterFields, AliasesByName, ValidateFields,
       Finalize, KeepNulls, DefaultsByName, NameOverrides> {
@@ -258,14 +261,16 @@ constexpr auto aliases_dict(Groups &&...groups)
   return {std::forward<Groups>(groups)...};
 }
 
-/** (QoL) Borrow C++-name/replacement-name pairs as string views.
+/** (QoL) C++-name/replacement-name pairs, stored as string views.
  * names_dict :: (pair, ...) -> {cpp_name: external_name}
- * Pass literals or explicit string views whose backing text outlives uses of
- * the policy and its diagnostics. */
-template <typename... Pairs>
-constexpr auto names_dict(Pairs &&...pairs)
-  -> std::tuple<decltype(detail::name_pair(std::forward<Pairs>(pairs)))...> {
-  return {detail::name_pair(std::forward<Pairs>(pairs))...};
+ * `OMNI_META_STRING` tokens refer to static storage. Other backing text must
+ * outlive uses of the policy and its diagnostics. */
+template <typename... Keys, typename... Values>
+constexpr auto names_dict(const std::pair<Keys, Values> &...pairs)
+  -> std::array<std::pair<compat::string_view, compat::string_view>,
+    sizeof...(Keys)> {
+  return {{{compat::string_view{pairs.first},
+    compat::string_view{pairs.second}}...}};
 }
 
 /** Resolve an output/primary input name; unspecified names are unchanged. */
@@ -312,7 +317,7 @@ OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
   return detail::check_aliases(names,
     aliases,
     std::false_type{},
-    std::tuple<>{});
+    std::array<std::pair<compat::string_view, compat::string_view>, 0>{});
 }
 
 /** Opaque resolvers retain responsibility for valid, unambiguous aliases. */
