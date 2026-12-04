@@ -143,13 +143,11 @@ struct variant_match<T, Mapping, variant_kind::enumeration> {
     const Mapping &mapping) {
     if (input != variant_kind::string)
       return 0;
-    const compat::string_view text{node.val().str, node.val().len};
-    const auto canonical = mapping::resolve_alias(
-      mapping.policy.aliases_by_name, text);
-    for (const auto &enumerator : omni::meta_for<T>::enumerators())
-      if (compat::string_view{enumerator.second} == canonical.value_or(text))
-        return 3;
-    return 1;
+    return core::reflected_scope::detail::parse_enum_name<T>(
+             {node.val().str, node.val().len},
+             mapping.policy)
+      ? 3
+      : 1;
   }
 };
 

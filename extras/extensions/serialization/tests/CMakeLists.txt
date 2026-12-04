@@ -27,7 +27,7 @@ foreach(_standard IN LISTS _supported_cpp_standards)
     add_executable(${_test_target} smoke/main.cpp smoke/scalar_roots.cpp
         smoke/custom_mapping.cpp serialization.cpp scalar_roots.cpp
         keep_nulls.cpp sequence_roots.cpp associative_keys.cpp variant_mapping.cpp
-        json_mapping.cpp alias_mapping.cpp to_record.cpp to_enum.cpp to_range.cpp
+        json_mapping.cpp alias_mapping.cpp name_overrides.cpp to_record.cpp to_enum.cpp to_range.cpp
         string_mapping.cpp
         container_discovery.cpp optional_mapping.cpp type_mapping.cpp
         compositors.cpp composed_deserialization.cpp

@@ -409,10 +409,10 @@ bool process_record_member(Frame *frame) {
       for (auto &entry : mapped.diagnostics.issues) {
         if (entry.node_id != ::ryml::NONE)
           continue;
-        auto path = core::node_path(frame->object);
-        path.push_back({c4::to_csubstr(field.name()), compat::nullopt});
-        path.insert(path.end(), entry.path.begin(), entry.path.end());
-        entry.path = std::move(path);
+        prepend_missing_field_path(&entry,
+          frame->object,
+          compat::string_view{field.name()},
+          frame->policy.name_overrides);
       }
     if (mapped.value)
       slot.stored.emplace(std::move(*mapped.value));
