@@ -70,6 +70,57 @@ if(_protobuf_google_library)
     message(STATUS "omnirefl: Google oracle uses installed protobuf ${_protobuf_protoc_version}")
 else()
     message(STATUS "omnirefl: building pinned Google protobuf 3.21.12 for the oracle")
+    # protoc runs on the host, independently of the target runtime's toolchain.
+    set(_protobuf_protoc_platform "")
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+            set(_protobuf_protoc_platform linux-x86_64)
+            set(_protobuf_protoc_hash
+                3a4c1e5f2516c639d3079b1586e703fc7bcfa2136d58bda24d1d54f949c315e8)
+        elseif(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+            set(_protobuf_protoc_platform linux-aarch_64)
+            set(_protobuf_protoc_hash
+                2dd17f75d66a682640b136e31848da9fb2eefe68d55303baf8b32617374f6711)
+        endif()
+    elseif(CMAKE_HOST_APPLE)
+        set(_protobuf_protoc_platform osx-universal_binary)
+        set(_protobuf_protoc_hash
+            1acab3d1f774d120d5a38bccb78fd379d35226b254dc258978bc45593478ca4c)
+    elseif(CMAKE_HOST_WIN32)
+        if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+            set(_protobuf_protoc_platform win64)
+            set(_protobuf_protoc_hash
+                71852a30cf62975358edfcbbff93086e8857a079c8e4d6904881aa968d65c7f9)
+        elseif(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86|i.86)$")
+            set(_protobuf_protoc_platform win32)
+            set(_protobuf_protoc_hash
+                6de4ef4e65c7edb834a2a9fca6d85388adc5dd71fc8bff8b60569717d01dabea)
+        endif()
+    endif()
+    set(_protobuf_downloaded_protoc "")
+    if(_protobuf_protoc_platform)
+        FetchContent_Declare(omnirefl_google_protoc
+            URL "https://github.com/protocolbuffers/protobuf/releases/download/v21.12/protoc-21.12-${_protobuf_protoc_platform}.zip"
+            URL_HASH "SHA256=${_protobuf_protoc_hash}")
+        FetchContent_MakeAvailable(omnirefl_google_protoc)
+        set(_protobuf_candidate "${omnirefl_google_protoc_SOURCE_DIR}/bin/protoc")
+        if(CMAKE_HOST_WIN32)
+            string(APPEND _protobuf_candidate ".exe")
+        endif()
+        # Published Linux binaries need glibc. Probe the actual executable so
+        # incompatible hosts (including Alpine) keep the source-build fallback.
+        execute_process(COMMAND "${_protobuf_candidate}" --version
+            RESULT_VARIABLE _protobuf_candidate_status
+            OUTPUT_VARIABLE _protobuf_candidate_version
+            OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(_protobuf_candidate_status STREQUAL "0"
+                AND _protobuf_candidate_version STREQUAL "libprotoc 3.21.12")
+            set(_protobuf_downloaded_protoc "${_protobuf_candidate}")
+            message(STATUS "omnirefl: Google oracle uses downloaded host protoc 3.21.12")
+        else()
+            message(STATUS "omnirefl: downloaded protoc cannot run on this host; building from source")
+        endif()
+    endif()
     # This release supports old C++11 toolchains without an Abseil dependency.
     # Keep dependency options and its C++ standard local to this function.
     function(_protobuf_fetch_google)
@@ -87,7 +138,7 @@ else()
         set(protobuf_WITH_ZLIB OFF CACHE BOOL "" FORCE)
         set(protobuf_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
         set(protobuf_MSVC_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
-        if(CMAKE_CROSSCOMPILING)
+        if(CMAKE_CROSSCOMPILING OR _protobuf_downloaded_protoc)
             set(protobuf_BUILD_PROTOC_BINARIES OFF CACHE BOOL "" FORCE)
         else()
             set(protobuf_BUILD_PROTOC_BINARIES ON CACHE BOOL "" FORCE)
@@ -106,9 +157,10 @@ else()
     _protobuf_fetch_google()
     set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "${_protobuf_options}")
     set(_protobuf_google_library protobuf::libprotobuf)
-    if(CMAKE_CROSSCOMPILING)
-        # Code generation runs on the host. Build the matching native tool:
-        # Google's Linux downloads require glibc and do not run on Alpine.
+    if(_protobuf_downloaded_protoc)
+        set(_protobuf_protoc "${_protobuf_downloaded_protoc}")
+    elseif(CMAKE_CROSSCOMPILING)
+        # No runnable host binary is available; build the matching native tool.
         include(ExternalProject)
         FetchContent_GetProperties(omnirefl_google_protobuf
             SOURCE_DIR _protobuf_google_source)

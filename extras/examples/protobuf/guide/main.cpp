@@ -1,5 +1,7 @@
 /** Executable guide to the experimental Protobuf mapping example.
  * Examples use C++20; the implementation supports C++11 and later.
+ * Google Protobuf and protoc are used only by this guide and the tests to
+ * demonstrate interoperability; the mapping implementation needs neither.
  * The example interface may change before promotion to an extension.
  * Search for TEST/TEST_F(suite, topic), or use --gtest_filter=suite.topic.
  *

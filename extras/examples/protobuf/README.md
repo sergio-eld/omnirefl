@@ -32,11 +32,12 @@ omni_reflected_target(app)
 
 Copy this entire example directory. Its CMake project builds the C++20 guide
 against an installed Omnirefl package; unsupported compilers warn and skip it.
-The guide and interoperability tests use matching installed Google Protobuf
-dependencies when available, otherwise fetch and build pinned Protobuf 3.21.12.
-Cross builds use a matching host `protoc` with the target runtime. These
-dependencies belong to the examples; applications using `omni::protobuf` do
-not need them:
+Only the guide and tests need Google Protobuf and `protoc`, to demonstrate
+interoperability with Google's implementation. CMake uses compatible installed
+dependencies or builds the pinned 3.21.12 runtime and downloads matching host
+`protoc`. If that executable cannot run on the host, CMake builds it from source;
+that fallback requires a native compiler, including for cross builds.
+The mapping implementation itself has no Google dependency:
 
 ```sh
 cmake -S /path/to/protobuf -B build -DCMAKE_PREFIX_PATH=/path/to/omnirefl

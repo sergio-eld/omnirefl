@@ -1,5 +1,6 @@
 // Positive round trips: inline C++ models, external protoc schemas, and one
 // shared scenario. Each model registers its independent Google setup below.
+// Google and protoc are test dependencies; the mapper itself needs neither.
 #include "custom_packet.pb.h"
 #include "defaulted_record.pb.h"
 #include "packet.pb.h"

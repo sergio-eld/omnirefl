@@ -2810,3 +2810,7 @@ OMNI_SKIP_METADATA(metadata_tweaks::view<metadata_tweaks::element>);
 
 // TODO: [high] Extend the nested-enum example with nested records, explaining
 // their supported discovery routes and declaration restrictions.
+
+// TODO: [medium] Add an advanced core example using generated headers: declare
+// their generating targets with add_dependencies before omni_reflected_target
+// so reflection waits for those headers.

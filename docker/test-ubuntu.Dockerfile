@@ -102,8 +102,10 @@ RUN set -eux; \
     apt install -y \
         ca-certificates \
         git \
-        ninja-build \
-        build-essential; \
+        ninja-build; \
+    if [ "$COMPILER" = "gcc" ] || [ "$COMPILER" = "clang" ]; then \
+        apt install -y build-essential g++; \
+    fi; \
     if [ "$COMPILER" = "clang" ]; then \
         apt install -y clang; \
     elif [ "$COMPILER" = "mingw" ]; then \
