@@ -137,6 +137,7 @@ bool is_empty_optional(const T &value) {
     || is_empty_optional(adapt::get_value(value));
 }
 
+// Name tokens carry all text in their types; no policy reference is needed.
 template <typename State, typename Names>
 struct cpp11_write_member {
   ::ryml::NodeRef &node;
