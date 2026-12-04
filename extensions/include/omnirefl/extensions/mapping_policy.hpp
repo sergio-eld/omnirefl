@@ -331,6 +331,10 @@ constexpr bool valid_record_policy(omni::type_t<Record> type,
 } // namespace omni
 #endif
 
+// TODO: [high] Add field/enumerator name overrides for both input and output,
+// shared with schema renderers. Keep aliases as additional input names; check
+// collisions against overridden names and retain C++ names as policy keys.
+
 // TODO: [medium] Consider initializer access with restricted construction or
 // noncopyable values. Keep inaccessible member initializers explicit failures;
 // never substitute T{}.

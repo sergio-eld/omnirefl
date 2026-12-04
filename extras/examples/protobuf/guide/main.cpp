@@ -508,3 +508,6 @@ TEST(advanced, record_validation) {
 #if defined(__GNUC__) && !defined(__clang__)
 #  pragma GCC diagnostic pop
 #endif
+
+// TODO: [high] Demonstrate shared field/enumerator name overrides before
+// custom field numbers once the shared policies support them.
