@@ -212,6 +212,53 @@ TEST(protobuf_mapping, accepts_packed_and_unpacked_numeric_repetitions) {
   EXPECT_EQ((std::vector<int>{1, 2, 3}), value->samples);
 }
 
+struct floating_sequences {
+  std::vector<float> floats;
+  std::vector<double> doubles;
+};
+
+TEST(protobuf_mapping, exchanges_packed_and_unpacked_floating_point_values) {
+  const floating_sequences source{{1.0F, -2.0F}, {1.0, -2.0}};
+  const std::string expected{
+    "\x0a\x08\x00\x00\x80\x3f\x00\x00\x00\xc0"
+    "\x12\x10\x00\x00\x00\x00\x00\x00\xf0\x3f"
+    "\x00\x00\x00\x00\x00\x00\x00\xc0", 28};
+  const auto bytes = omni::protobuf::serialize(source);
+
+  EXPECT_TRUE(bytes);
+  if (bytes)
+    EXPECT_EQ(expected, *bytes);
+
+  // Another packed float block, an unpacked double, and an empty block append
+  // to the preceding repetitions without overwriting them.
+  const auto result = omni::protobuf::deserialize(
+    omni::type_t<floating_sequences>{},
+    expected
+      + std::string{
+        "\x0a\x04\x00\x00\x40\x40" "\x11\x00\x00\x00\x00\x00\x00\x08\x40\x0a\x00",
+        17});
+
+  EXPECT_TRUE(result);
+  if (result) {
+    EXPECT_EQ((std::vector<float>{1.0F, -2.0F, 3.0F}), result->floats);
+    EXPECT_EQ((std::vector<double>{1.0, -2.0, 3.0}), result->doubles);
+  }
+}
+
+class incomplete_packed_float: public testing::TestWithParam<std::string> {};
+
+TEST_P(incomplete_packed_float, rejects_an_incomplete_element) {
+  const auto result =
+    omni::protobuf::deserialize(omni::type_t<floating_sequences>{}, GetParam());
+
+  EXPECT_FALSE(result);
+}
+
+INSTANTIATE_TEST_SUITE_P(protobuf_mapping,
+  incomplete_packed_float,
+  testing::Values(std::string{"\x0a\x03\x00\x00\x80", 5},
+    std::string{"\x12\x07\x00\x00\x00\x00\x00\x00\xf0", 9}));
+
 TEST(protobuf_mapping,
   skips_unknown_fields_and_retains_the_last_singular_value) {
   const auto value = omni::protobuf::deserialize(omni::type_t<integer_record>{},

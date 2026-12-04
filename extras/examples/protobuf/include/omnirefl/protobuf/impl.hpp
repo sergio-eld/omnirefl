@@ -27,6 +27,11 @@ namespace detail {
 
 constexpr unsigned nesting_limit = 64;
 
+inline bool native_little_endian() {
+  const std::uint16_t value = 1;
+  return *reinterpret_cast<const unsigned char *>(&value) == 1;
+}
+
 // C++11 constant evaluation needs expression-only recursion (at most 10 bytes).
 constexpr std::size_t varint_size(std::uint64_t value) {
   return value < 128 ? 1 : 1 + varint_size(value >> 7);
@@ -165,6 +170,7 @@ using omni::protobuf::detail::key;
 using omni::protobuf::detail::begin_message;
 using omni::protobuf::detail::finish_message;
 using omni::protobuf::detail::nesting_limit;
+using omni::protobuf::detail::native_little_endian;
 using omni::protobuf::detail::reader;
 using omni::protobuf::detail::varint;
 using omni::protobuf::detail::varint_size;
@@ -639,21 +645,8 @@ struct codec<std::vector<Value, Allocator>> {
       reader packed{};
       if (!input->block(&packed))
         return false;
-      // Prefix length and static wire width give an allocation lower bound.
-      // Varints occupy at most ten bytes; fixed-width counts are exact.
-      const auto count = codec<Value>::wire == 0
-        ? packed.bytes.size() / 10 + (packed.bytes.size() % 10 != 0)
-        : packed.bytes.size() / (codec<Value>::wire == 1 ? 8 : 4);
-      const auto needed = values->size() + count;
-      if (values->capacity() < needed)
-        values->reserve(
-          growing_capacity(values->capacity(), needed, values->max_size()));
-      while (packed.position < packed.bytes.size()) {
-        Value value{};
-        if (!codec<Value>::read(selector, &packed, codec<Value>::wire, &value))
-          return input->fail(std::move(packed.error));
-        values->push_back(std::move(value));
-      }
+      if (!read_packed(selector, &packed, values))
+        return input->fail(std::move(packed.error));
       return true;
     }
     Value value{};
@@ -663,9 +656,83 @@ struct codec<std::vector<Value, Allocator>> {
     return true;
   }
 
+  // Separate C++11 overloads keep contiguous access out of vector<bool>.
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector, typename Element),
+    (std::is_floating_point<Element>::value && codec<Element>::wire != 2))
+  static bool read_packed(const Selector &,
+    reader *input,
+    std::vector<Element, Allocator> *values) {
+    const auto size = input->bytes.size();
+    if (size % sizeof(Element))
+      return input->fail("packed floating-point payload length "
+        + std::to_string(size) + " is not divisible by "
+        + std::to_string(sizeof(Element)));
+    const auto count = size / sizeof(Element);
+    if (count > values->max_size() - values->size())
+      return input->fail(
+        "packed floating-point payload exceeds container size");
+    const auto first = values->size();
+    values->resize(first + count);
+    if (size) {
+      auto *destination =
+        reinterpret_cast<unsigned char *>(values->data() + first);
+      std::memcpy(destination, input->bytes.data(), size);
+      // Protobuf uses little-endian IEEE 754, including on big-endian hosts.
+      if (!native_little_endian())
+        for (std::size_t offset = 0; offset != size; offset += sizeof(Element))
+          std::reverse(destination + offset,
+            destination + offset + sizeof(Element));
+    }
+    input->position = size;
+    return true;
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector, typename Element),
+    (!(std::is_floating_point<Element>::value && codec<Element>::wire != 2)))
+  static bool read_packed(const Selector &selector,
+    reader *input,
+    std::vector<Element, Allocator> *values) {
+    // Prefix length and static wire width give an allocation lower bound.
+    // Varints occupy at most ten bytes; fixed-width counts are exact.
+    const auto count = codec<Element>::wire == 0
+      ? input->bytes.size() / 10 + (input->bytes.size() % 10 != 0)
+      : input->bytes.size() / (codec<Element>::wire == 1 ? 8 : 4);
+    const auto needed = values->size() + count;
+    if (values->capacity() < needed)
+      values->reserve(
+        growing_capacity(values->capacity(), needed, values->max_size()));
+    while (input->position < input->bytes.size()) {
+      Element value{};
+      if (!codec<Element>::read(selector, input, codec<Element>::wire, &value))
+        return false;
+      values->push_back(std::move(value));
+    }
+    return true;
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector, typename Element),
+    (std::is_floating_point<Element>::value && codec<Element>::wire != 2))
+  static auto write_values(const Selector &,
+    std::string *bytes,
+    unsigned number,
+    const std::vector<Element, Allocator> &values,
+    unsigned) -> compat::expected<compat::monostate, std::string> {
+    if (!values.empty()) {
+      key(bytes, number, 2);
+      varint(bytes, values.size() * sizeof(Element));
+      if (native_little_endian())
+        bytes->append(reinterpret_cast<const char *>(values.data()),
+          values.size() * sizeof(Element));
+      else
+        for (const auto &value : values)
+          codec<Element>::write_value(bytes, value);
+    }
+    return compat::monostate{};
+  }
+
   // C++11 dispatch instantiates payload-only writes only for packable scalars.
   OMNI_CONSTRAINED_TEMPLATE((typename Selector, typename Element),
-    ((std::is_arithmetic<Element>::value || std::is_enum<Element>::value)
+    ((std::is_integral<Element>::value || std::is_enum<Element>::value)
       && codec<Element>::wire != 2))
   static auto write_values(const Selector &,
     std::string *bytes,
