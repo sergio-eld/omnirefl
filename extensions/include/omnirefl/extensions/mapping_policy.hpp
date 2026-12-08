@@ -65,30 +65,17 @@ struct non_overlapping_aliases<std::tuple<Pairs...>, Overrides> {
 };
 
 /** Enum names and their accepted aliases. */
-template <typename AliasesByName = std::tuple<>,
-  typename NameOverrides = std::tuple<>>
+template <typename NameOverrides = std::tuple<>,
+  typename AliasesByName = std::tuple<>>
 struct enum_policy_t:
-    detail::tdm_for_enum_policy<AliasesByName, NameOverrides> {
+    detail::tdm_for_enum_policy<NameOverrides, AliasesByName> {
   using tdm_provider =
-    detail::tdm_for_enum_policy<AliasesByName, NameOverrides>;
+    detail::tdm_for_enum_policy<NameOverrides, AliasesByName>;
 
-  static_assert(valid_alias_strings<AliasesByName>::value,
-    "Enum aliases require pairs of static-string keys and alias tuples");
-  static_assert(unique_keys<AliasesByName>::value,
-    "Enum alias keys must be unique");
   static_assert(valid_override_strings<NameOverrides>::value,
     "Enum name overrides require static-string keys and values");
   static_assert(unique_keys<NameOverrides>::value,
     "Enum override keys must be unique");
-  static_assert(non_overlapping_aliases<AliasesByName, NameOverrides>::value,
-    "Enum names and aliases must not overlap");
-
-  /** Additional input names for each C++ enumerator name.
-   * Keys and aliases are static strings; alias lists are tuples.
-   * Aliases must not overlap effective primary names or one another. */
-  // aliases_by_name :: {enumerator_name: [alias]}
-  AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_aliases_by_name;
 
   /** Replacement input/output names; unspecified enumerators keep their names.
    * An overridden C++ name is accepted only if explicitly listed as an alias.
@@ -99,18 +86,32 @@ struct enum_policy_t:
   NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_name_overrides;
 
+  static_assert(valid_alias_strings<AliasesByName>::value,
+    "Enum aliases require pairs of static-string keys and alias tuples");
+  static_assert(unique_keys<AliasesByName>::value,
+    "Enum alias keys must be unique");
+  static_assert(non_overlapping_aliases<AliasesByName, NameOverrides>::value,
+    "Enum names and aliases must not overlap");
+
+  /** Additional input names for each C++ enumerator name.
+   * Keys and aliases are static strings; alias lists are tuples.
+   * Aliases must not overlap effective primary names or one another. */
+  // aliases_by_name :: {enumerator_name: [alias]}
+  AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_aliases_by_name;
+
 // Ad hoc: classes with bases are not aggregates before C++17. These
 // constructors preserve field initialization in the older standards.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr enum_policy_t() = default;
 
   OMNI_CONSTRAINED_TEMPLATE(
-    (typename Value = AliasesByName, typename Names = NameOverrides),
-    (std::is_constructible<AliasesByName, Value &&>::value
-      && std::is_constructible<NameOverrides, Names &&>::value))
-  constexpr enum_policy_t(Value &&value, Names &&names = Names{})
-      : aliases_by_name(std::forward<Value>(value))
-      , name_overrides(std::forward<Names>(names)) {}
+    (typename Names = NameOverrides, typename Value = AliasesByName),
+    (std::is_constructible<NameOverrides, Names &&>::value
+      && std::is_constructible<AliasesByName, Value &&>::value))
+  constexpr enum_policy_t(Names &&names, Value &&value = Value{})
+      : name_overrides(std::forward<Names>(names))
+      , aliases_by_name(std::forward<Value>(value)) {}
 #endif
 };
 

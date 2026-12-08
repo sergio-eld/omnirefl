@@ -11,7 +11,7 @@
 namespace omni {
 namespace mapping {
 
-template <typename AliasesByName, typename NameOverrides>
+template <typename NameOverrides, typename AliasesByName>
 struct enum_policy_t;
 
 template <typename FilterFields,
@@ -28,54 +28,21 @@ struct range_policy_t;
 
 namespace detail {
 
-template <typename AliasesByName, typename NameOverrides>
+template <typename NameOverrides, typename AliasesByName>
 struct tdm_for_enum_policy {
-  /** (QoL) Functional update of .aliases_by_name; other members are copied. */
-  OMNI_CONSTRAINED_TEMPLATE((typename F,
-    typename Result = compat::invoke_result_t<F &&, const AliasesByName &>),
-    (std::is_constructible<compat::decay_t<Result>, Result>::value
-      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
-  constexpr auto tdm_aliases_by_name(F &&f) const &
-    -> enum_policy_t<compat::decay_t<Result>, NameOverrides> {
-    return {
-#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-      /*base=*/{},
-#endif
-      compat::invoke(std::forward<F>(f), this->derived().aliases_by_name),
-      this->derived().name_overrides,
-    };
-  }
-
-  /** (QoL) Functional update of .aliases_by_name; other members are moved. */
-  OMNI_CONSTRAINED_TEMPLATE((typename F,
-    typename Result = compat::invoke_result_t<F &&, AliasesByName &&>),
-    (std::is_constructible<compat::decay_t<Result>, Result>::value
-      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
-  OMNI_CPP14_CONSTEXPR auto tdm_aliases_by_name(F &&f) &&
-    -> enum_policy_t<compat::decay_t<Result>, NameOverrides> {
-    return {
-#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-      /*base=*/{},
-#endif
-      compat::invoke(std::forward<F>(f),
-        std::move(this->derived().aliases_by_name)),
-      std::move(this->derived().name_overrides),
-    };
-  }
-
   /** (QoL) Functional update of .name_overrides; other members are copied. */
   OMNI_CONSTRAINED_TEMPLATE((typename F,
     typename Result = compat::invoke_result_t<F &&, const NameOverrides &>),
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<AliasesByName, const AliasesByName &>::value))
   constexpr auto tdm_name_overrides(F &&f) const &
-    -> enum_policy_t<AliasesByName, compat::decay_t<Result>> {
+    -> enum_policy_t<compat::decay_t<Result>, AliasesByName> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
-      this->derived().aliases_by_name,
       compat::invoke(std::forward<F>(f), this->derived().name_overrides),
+      this->derived().aliases_by_name,
     };
   }
 
@@ -85,26 +52,59 @@ struct tdm_for_enum_policy {
     (std::is_constructible<compat::decay_t<Result>, Result>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value))
   OMNI_CPP14_CONSTEXPR auto tdm_name_overrides(F &&f) &&
-    -> enum_policy_t<AliasesByName, compat::decay_t<Result>> {
+    -> enum_policy_t<compat::decay_t<Result>, AliasesByName> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
-      std::move(this->derived().aliases_by_name),
       compat::invoke(std::forward<F>(f),
         std::move(this->derived().name_overrides)),
+      std::move(this->derived().aliases_by_name),
+    };
+  }
+
+  /** (QoL) Functional update of .aliases_by_name; other members are copied. */
+  OMNI_CONSTRAINED_TEMPLATE((typename F,
+    typename Result = compat::invoke_result_t<F &&, const AliasesByName &>),
+    (std::is_constructible<compat::decay_t<Result>, Result>::value
+      && std::is_constructible<NameOverrides, const NameOverrides &>::value))
+  constexpr auto tdm_aliases_by_name(F &&f) const &
+    -> enum_policy_t<NameOverrides, compat::decay_t<Result>> {
+    return {
+#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
+      /*base=*/{},
+#endif
+      this->derived().name_overrides,
+      compat::invoke(std::forward<F>(f), this->derived().aliases_by_name),
+    };
+  }
+
+  /** (QoL) Functional update of .aliases_by_name; other members are moved. */
+  OMNI_CONSTRAINED_TEMPLATE((typename F,
+    typename Result = compat::invoke_result_t<F &&, AliasesByName &&>),
+    (std::is_constructible<compat::decay_t<Result>, Result>::value
+      && std::is_constructible<NameOverrides, NameOverrides &&>::value))
+  OMNI_CPP14_CONSTEXPR auto tdm_aliases_by_name(F &&f) &&
+    -> enum_policy_t<NameOverrides, compat::decay_t<Result>> {
+    return {
+#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
+      /*base=*/{},
+#endif
+      std::move(this->derived().name_overrides),
+      compat::invoke(std::forward<F>(f),
+        std::move(this->derived().aliases_by_name)),
     };
   }
 
 private:
   // Direct returns preserve constexpr updates in C++11.
-  constexpr const enum_policy_t<AliasesByName, NameOverrides> &derived() const & {
-    return static_cast<const enum_policy_t<AliasesByName, NameOverrides> &>(
+  constexpr const enum_policy_t<NameOverrides, AliasesByName> &derived() const & {
+    return static_cast<const enum_policy_t<NameOverrides, AliasesByName> &>(
       *this);
   }
 
-  OMNI_CPP14_CONSTEXPR enum_policy_t<AliasesByName, NameOverrides> &derived() & {
-    return static_cast<enum_policy_t<AliasesByName, NameOverrides> &>(*this);
+  OMNI_CPP14_CONSTEXPR enum_policy_t<NameOverrides, AliasesByName> &derived() & {
+    return static_cast<enum_policy_t<NameOverrides, AliasesByName> &>(*this);
   }
 };
 
