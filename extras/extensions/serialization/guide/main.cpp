@@ -1875,7 +1875,7 @@ constexpr auto configure_record =
           OMNI_META_STRING("title"), OMNI_META_STRING("label")});
       })
       .tdm_aliases_by_name([](auto /*previous*/) {
-        return omni::mapping::aliases_dict(std::tuple{"title", "legacy"});
+        return std::make_tuple(std::tuple{"title", "legacy"});
       });
   };
 
@@ -1944,7 +1944,7 @@ const auto omni::ryml::cp::to_type<policy_aliases::task> =
   omni::ryml::reflected_scope::map_object_node.tdm_policy(
     [](omni::mapping::record_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(std::tuple{"title", "name"});
+        return std::make_tuple(std::tuple{"title", "name"});
       });
     });
 
@@ -1953,7 +1953,7 @@ const auto omni::ryml::cp::to_type<policy_aliases::status> =
   omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
     [](omni::mapping::enum_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(
+        return std::make_tuple(
           std::pair{OMNI_META_STRING("busy"),
             std::tuple{OMNI_META_STRING("working")}});
       });
@@ -1964,7 +1964,7 @@ const auto omni::ryml::cp::to_type<policy_aliases::status> =
  * overlapping names are rejected when the policy is instantiated.
  * `OMNI_META_STRING("busy")` works across standards; where class NTTPs are
  * supported, C++20 can spell it directly as `omni::nttp_string<"busy">{}`.
- * Record `aliases_dict` groups still start with the C++ name and aliases.
+ * Record alias groups still start with the C++ name and aliases.
  * Here `name` supplies `title`, and `working` selects `status::busy`.
  * Aliases do not change output names. */
 TEST(advanced, policy_aliases) {
@@ -2349,7 +2349,7 @@ const auto to_type<customization_mapping::record> =
   reflected_scope::map_object_node.tdm_policy(
     [](omni::mapping::record_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(std::tuple{"count", "legacy_count"});
+        return std::make_tuple(std::tuple{"count", "legacy_count"});
       });
     });
 
@@ -2362,7 +2362,7 @@ const auto to_type<customization_mapping::status> =
   reflected_scope::map_node_to_enum.tdm_policy(
     [](omni::mapping::enum_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(
+        return std::make_tuple(
           std::pair{OMNI_META_STRING("busy"),
             std::tuple{OMNI_META_STRING("working")}});
       });
@@ -2539,7 +2539,7 @@ TEST(customization_mapping, standard_range_insertion) {
 }
 
 /** Field aliases accept legacy documents while serialization keeps canonical
- * member names. aliases_dict groups a canonical name with its aliases.
+ * member names. Each tuple groups a canonical name with its aliases.
  * A present canonical name takes precedence; duplicate policies apply
  * among aliases when the canonical name is absent.
  * Alias sets must not overlap other members' names or aliases. The dictionary

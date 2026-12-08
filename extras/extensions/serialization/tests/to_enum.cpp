@@ -24,7 +24,7 @@ struct service {
 };
 
 // Static token types retain the aliases even before constexpr lambdas.
-const auto state_names = omni::mapping::aliases_dict(
+const auto state_names = std::make_tuple(
   std::make_pair(OMNI_META_STRING("idle"),
     std::make_tuple(OMNI_META_STRING("available"), OMNI_META_STRING(""))),
   std::make_pair(OMNI_META_STRING("active"),

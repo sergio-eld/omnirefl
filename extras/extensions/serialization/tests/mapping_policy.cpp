@@ -54,9 +54,9 @@ struct increasing_interval {
 
 struct interval_aliases {
   auto operator()(const std::tuple<> &) const
-    -> decltype(omni::mapping::aliases_dict(
+    -> decltype(std::make_tuple(
       std::make_tuple("begin", "start"), std::make_tuple("end", "finish"))) {
-    return omni::mapping::aliases_dict(
+    return std::make_tuple(
       std::make_tuple("begin", "start"), std::make_tuple("end", "finish"));
   }
 };
@@ -117,7 +117,7 @@ struct select_static_writer {
 
 enum class status { idle, busy };
 
-const auto status_aliases = omni::mapping::aliases_dict(
+const auto status_aliases = std::make_tuple(
   std::make_pair(OMNI_META_STRING("busy"),
     std::make_tuple(OMNI_META_STRING("working"))));
 
@@ -531,7 +531,7 @@ TEST(mapping_policy, checks_enum_tables_against_iterable_names) {
   EXPECT_TRUE(omni::mapping::valid_enum_policy(
     names, policy_examples::status_policy));
 
-  const auto conflicting = omni::mapping::aliases_dict(
+  const auto conflicting = std::make_tuple(
     std::make_pair(OMNI_META_STRING("idle"),
       std::make_tuple(OMNI_META_STRING("busy"))));
   EXPECT_FALSE(omni::mapping::valid_aliases(names, conflicting));
@@ -579,22 +579,21 @@ TEST(mapping_policy, validation_warnings_obey_the_active_warning_limit) {
 TEST(mapping_policy, checks_alias_names_and_collisions) {
 #if 202002L <= OMNI_CPLUSPLUS
   constexpr std::array<omni::compat::string_view, 2> known{{"begin", "end"}};
-  constexpr auto aliases = omni::mapping::aliases_dict(
-    std::tuple{"begin", "start"});
+  constexpr auto aliases = std::make_tuple(std::tuple{"begin", "start"});
   static_assert(omni::mapping::valid_aliases(known, aliases),
     "Known, unambiguous aliases can be checked at compile time");
 #endif
   const std::array<omni::compat::string_view, 2> names{{"begin", "end"}};
   EXPECT_TRUE(omni::mapping::valid_aliases(names,
-    omni::mapping::aliases_dict(std::make_tuple("begin", "start"))));
+    std::make_tuple(std::make_tuple("begin", "start"))));
   EXPECT_FALSE(omni::mapping::resolve_alias(
-    omni::mapping::aliases_dict(std::make_tuple("begin")), "start"));
+    std::make_tuple(std::make_tuple("begin")), "start"));
   EXPECT_FALSE(omni::mapping::valid_aliases(names,
-    omni::mapping::aliases_dict(std::make_tuple("missing", "start"))));
+    std::make_tuple(std::make_tuple("missing", "start"))));
   EXPECT_FALSE(omni::mapping::valid_aliases(names,
-    omni::mapping::aliases_dict(std::make_tuple("begin", "end"))));
+    std::make_tuple(std::make_tuple("begin", "end"))));
   EXPECT_FALSE(omni::mapping::valid_aliases(names,
-    omni::mapping::aliases_dict(std::make_tuple("begin", "same"),
+    std::make_tuple(std::make_tuple("begin", "same"),
       std::make_tuple("end", "same"))));
 }
 
