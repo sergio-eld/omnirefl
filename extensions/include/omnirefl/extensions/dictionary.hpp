@@ -1,7 +1,8 @@
 #pragma once
 
 /** Static dictionary-key checks and metadata-based tuple lookup.
- * Key checks do not require instrumentation; lookup requires reflected scope. */
+ * Key checks do not require instrumentation; lookup requires reflected scope.
+ */
 #include <omnirefl/extensions/impl/dictionary.hpp>
 #include <omnirefl/extensions/traits.hpp>
 
@@ -34,7 +35,7 @@ struct unique_keys<std::tuple<Entry...>> {
 
 namespace omni {
 
-/** Select a tuple's mapped value by field metadata or binding.
+/** Select a unique static-key pair's mapped value by field metadata or binding.
  * Missing entries return `fallback`; the tuple and fallback must outlive use
  * of the returned reference. */
 OMNI_CONSTRAINED_TEMPLATE((typename Field, typename DefaultValue,

@@ -38,7 +38,8 @@ struct valid_alias_strings<std::tuple<>>: std::true_type {};
 template <typename... String, typename... Aliases,
   template <typename, typename> class Pair>
 struct valid_alias_strings<std::tuple<Pair<String, Aliases>...>>:
-    compat::conjunction<traits::is_static_string<String>...,
+    compat::conjunction<traits::is_pair_like<Pair<String, Aliases>>...,
+      traits::is_static_string<String>...,
       valid_alias_list<Aliases>...> {};
 
 /** Name overrides must pair static-string keys with static-string values. */
@@ -50,8 +51,8 @@ struct valid_override_strings<std::tuple<std::pair<Keys, Values>...>>:
     compat::conjunction<traits::is_static_string<Keys>...,
       traits::is_static_string<Values>...> {};
 
-/** Apply overrides, then check all supplied primary names and aliases together.
- * The policy check uses its declared names; enum binding adds every enumerator. */
+/** Apply overrides, then check supplied primary names and aliases together.
+ * The policy check uses declared names; enum binding adds every enumerator. */
 template <typename Aliases, typename Overrides = std::tuple<>>
 struct non_overlapping_aliases;
 
@@ -60,7 +61,7 @@ struct non_overlapping_aliases<std::tuple<Pairs...>, Overrides> {
   static constexpr bool value = detail::non_overlapping_names(
     detail::enum_policy_names<std::tuple<Pairs...>, Overrides>::get(),
     detail::alias_spellings<detail::enum_alias_strings<Pairs...>>::get(),
-    Overrides{});
+    type_t<Overrides>{});
 };
 
 /** Enum names and their accepted aliases. */
@@ -320,7 +321,8 @@ constexpr auto aliases_dict(Groups &&...groups)
 
 /** (QoL) Compile-time C++-name/replacement-name pairs.
  * names_dict :: (pair, ...) -> {cpp_name: external_name}
- * Both sides must provide constant-evaluable static `str()` text. */
+ * Both sides must provide constant-evaluable static `str()` text.
+ * Record policies currently require the tokens supplied by OMNI_META_STRING. */
 OMNI_CONSTRAINED_TEMPLATE((typename... Keys, typename... Values),
   (valid_override_strings<std::tuple<std::pair<Keys, Values>...>>::value))
 constexpr auto names_dict(const std::pair<Keys, Values> &...pairs)
@@ -367,13 +369,23 @@ auto resolve_alias(const Aliases &aliases, compat::string_view alias)
  * Opaque callable resolvers cannot be inspected and retain responsibility for
  * their returned names. Tuple-like dictionaries are fully checked. */
 OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
-  (!compat::is_invocable<const Aliases &, compat::string_view>::value))
+  (!compat::is_invocable<const Aliases &, compat::string_view>::value
+    && !valid_alias_strings<Aliases>::value))
 OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
   const Aliases &aliases) {
   return detail::check_aliases(names,
     aliases,
     std::false_type{},
     std::tuple<>{});
+}
+
+/** Check static enum alias tables against the declared enumerator names. */
+OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
+  (valid_alias_strings<Aliases>::value))
+OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
+  const Aliases &aliases) {
+  return unique_keys<Aliases>::value
+    && detail::enum_aliases_match_names(names, aliases, std::tuple<>{});
 }
 
 /** Opaque resolvers retain responsibility for valid, unambiguous aliases. */

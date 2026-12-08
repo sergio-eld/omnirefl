@@ -142,10 +142,14 @@ struct selected_value<0, Tuple, Default> {
   }
 };
 
-// Lookup's result type is needed before the C++11 function body is checked.
+// Lookup's result type precedes its body-level uniqueness assertion. Select
+// the fallback for duplicate keys rather than instantiating an invalid index.
 template <typename Field, typename DefaultValue, typename... Pairs>
-using selected_value_for = selected_value<index<Field, Pairs...>(
-  compat::make_index_sequence<sizeof...(Pairs)>{}),
+using selected_value_for = selected_value<
+  unique_keys(key_names<sizeof...(Pairs)>{{
+    detail::static_text_view::of<key_type<Pairs>>()...}})
+    ? index<Field, Pairs...>(
+      compat::make_index_sequence<sizeof...(Pairs)>{}) : 0,
   std::tuple<Pairs...>, DefaultValue>;
 
 } // namespace dictionary

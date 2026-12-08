@@ -50,9 +50,23 @@ constexpr std::size_t static_string_find(std::size_t position) {
 // Private measurement avoids compiler strlen intrinsics on constexpr buffers.
 struct static_text_view {
   template <typename String>
-  static constexpr compat::string_view of() { return make(String::str()); }
+  static constexpr compat::string_view of() {
+    return source(static_cast<compat::remove_cv_t<String> *>(nullptr));
+  }
 
 private:
+  template <typename String>
+  static constexpr compat::string_view source(String *) {
+    return make(String::str());
+  }
+
+  // Library tokens expose NTS through str(); view() retains embedded NULs.
+  template <typename... Strings>
+  static constexpr compat::string_view source(
+    cpp11_static_string<Strings...> *) {
+    return cpp11_static_string<Strings...>::view();
+  }
+
   static constexpr std::size_t length(const char *text) {
 #if 201402L <= OMNI_CPLUSPLUS
     std::size_t size = 0;

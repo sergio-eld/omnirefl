@@ -2,6 +2,7 @@
 #include "json_match.hpp"
 
 #include <array>
+#include <list>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -520,6 +521,20 @@ TEST(mapping_policy, enum_aliases_preserve_serialized_names) {
     EXPECT_EQ(policy_examples::status::busy, *result.value);
     EXPECT_EQ(R"("busy")", omni::ryml::as_json(*result.value));
   }
+}
+
+TEST(mapping_policy, checks_enum_tables_against_iterable_names) {
+  const std::list<omni::compat::string_view> names{"idle", "busy"};
+
+  EXPECT_TRUE(omni::mapping::valid_aliases(
+    names, policy_examples::status_aliases));
+  EXPECT_TRUE(omni::mapping::valid_enum_policy(
+    names, policy_examples::status_policy));
+
+  const auto conflicting = omni::mapping::aliases_dict(
+    std::make_pair(OMNI_META_STRING("idle"),
+      std::make_tuple(OMNI_META_STRING("busy"))));
+  EXPECT_FALSE(omni::mapping::valid_aliases(names, conflicting));
 }
 
 TEST(mapping_policy, finalization_accepts_an_existing_nondefault_root) {
