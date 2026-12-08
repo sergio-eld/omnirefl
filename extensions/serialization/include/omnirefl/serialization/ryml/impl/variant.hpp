@@ -154,8 +154,7 @@ struct variant_match<T, Mapping, variant_kind::enumeration> {
     if (input != variant_kind::string)
       return variant_match_quality::none;
     return core::reflected_scope::detail::parse_enum_name<T>(
-             {node.val().str, node.val().len},
-             mapping.policy)
+      {node.val().str, node.val().len}, mapping.policy)
       ? variant_match_quality::recognized_value
       : variant_match_quality::invalid_value;
   }
@@ -218,12 +217,13 @@ auto read_variant(State state, ::ryml::ConstNodeRef node,
 
   const auto input = variant_input_kind(node);
   const std::array<variant_match_quality, sizeof...(Index)> scores{{
-    variant_match<typename std::tuple_element<Index, alternatives>::type,
-    variant_selected_mapping_t<
-      typename std::tuple_element<Index, alternatives>::type, State>>::score(
-        node, input, compat::invoke(state.select_mapping, state.path(),
-          omni::type_t<typename std::tuple_element<Index,
-            alternatives>::type>{}))...}};
+    variant_match<
+      typename std::tuple_element<Index, alternatives>::type,
+      variant_selected_mapping_t<
+        typename std::tuple_element<Index, alternatives>::type, State>>::score(
+          node, input, compat::invoke(state.select_mapping, state.path(),
+            omni::type_t<typename std::tuple_element<Index,
+              alternatives>::type>{}))...}};
   const auto best = std::max_element(scores.begin(), scores.end());
   return read_variant_alternative<0, sizeof...(Index)>::template apply<T>(
     *best != variant_match_quality::none
