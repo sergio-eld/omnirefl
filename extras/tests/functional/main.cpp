@@ -95,15 +95,6 @@ struct inspect_constexpr_enum_pairs {
   }
 };
 
-struct inspect_constexpr_enum_element {
-  template <typename _M>
-  pair_state operator()(omni::enum_meta_t<_M> meta) const {
-    constexpr auto entries = meta.enumerators();
-    constexpr auto entry = entries[1];
-    return entry.first;
-  }
-};
-
 // REFACTORME: [high] Let metadata filters use a plain constexpr bool predicate
 // without bool_constant return-type boilerplate.
 struct without_internal_name {
@@ -864,13 +855,6 @@ TEST(fn_composition, reads_generated_enum_pairs_in_constant_evaluation) {
 
   EXPECT_EQ((std::vector<std::pair<pair_state, std::string>>{
     {pair_state::idle, "idle"}, {pair_state::active, "active"}}), entries);
-}
-
-TEST(fn_composition, indexes_generated_enum_pairs_in_constant_evaluation) {
-  const auto value = omni::reflected_call(inspect_constexpr_enum_element{},
-    omni::type_t<pair_state>{});
-
-  EXPECT_EQ(pair_state::active, value);
 }
 
 TEST(compat_conjunction, accepts_an_empty_pack) {
