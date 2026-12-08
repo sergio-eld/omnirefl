@@ -72,6 +72,16 @@ struct select<case_<Condition, Operation>, Case...> {
 
 namespace detail {
 
+using compat::get;
+
+template <typename T, typename = void>
+struct pair_like_impl: std::false_type {};
+
+template <typename T>
+struct pair_like_impl<T, compat::void_t<
+  decltype(get<0>(std::declval<const T &>())),
+  decltype(get<1>(std::declval<const T &>()))>>: std::true_type {};
+
 #if defined(__cpp_concepts) && 201907L <= __cpp_concepts
 template <typename T>
 concept expected_like_impl = requires(T &&value, const T &constant) {
@@ -313,6 +323,16 @@ OMNI_FUNCTION_SIGNATURE_MEMBER(const volatile && noexcept);
 
 #undef OMNI_FUNCTION_SIGNATURE_MEMBER
 
+/** Indexed access to both components through `get<0>` and `get<1>`.
+ * Supports standard pairs and tuple-like types, ADL, and compat::make_pair. */
+template <typename T>
+struct is_pair_like: detail::pair_like_impl<compat::remove_cvref_t<T>> {};
+
+#if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
+template <typename T>
+constexpr bool is_pair_like_v = is_pair_like<T>::value;
+#endif
+
 /** Expected-like value/error storage, independent of its implementation.
  * Requires value_type, error_type, has_value(), dereference, and value/error
  * accessors preserving their declared types. Qualifiers on T
@@ -357,6 +377,10 @@ using type_size_template_construct_result_t =
   typename detail::type_size_template_construct_result<Template, Value>::type;
 
 #if defined(__cpp_concepts) && 201907L <= __cpp_concepts
+/** Indexed access to two components. See is_pair_like. */
+template <typename T>
+concept pair_like = is_pair_like<T>::value;
+
 /** Expected-like value/error storage. See is_expected_like. */
 template <typename T>
 concept expected_like = detail::expected_like_impl<compat::remove_cvref_t<T>>;
