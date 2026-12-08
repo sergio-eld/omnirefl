@@ -13,7 +13,8 @@ namespace dictionary {
 using omni::compat::get;
 
 // get<0> is ill-formed for a plain string token; instantiate it only for pairs.
-template <typename Entry, bool Pair = traits::is_pair_like<Entry>::value>
+template <typename Entry,
+  bool Pair = traits::is_pair_like<compat::remove_cvref_t<Entry>>::value>
 struct entry_key { using type = Entry; };
 
 template <typename Entry>
