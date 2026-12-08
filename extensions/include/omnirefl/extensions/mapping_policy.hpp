@@ -31,12 +31,8 @@ struct valid_alias_list<std::tuple<Aliases...>>:
 template <typename Aliases>
 struct valid_alias_strings: std::false_type {};
 
-// An empty table has no pair template to deduce.
-template <>
-struct valid_alias_strings<std::tuple<>>: std::true_type {};
-
 template <typename... String, typename... Aliases,
-  template <typename, typename> class Pair>
+  template <typename, typename> class... Pair>
 struct valid_alias_strings<std::tuple<Pair<String, Aliases>...>>:
     compat::conjunction<traits::is_pair_like<Pair<String, Aliases>>...,
       traits::is_static_string<String>...,
