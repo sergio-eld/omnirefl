@@ -20,6 +20,8 @@ constexpr auto lookup_dict(const std::tuple<Pairs...> &entries, Field,
   const DefaultValue &fallback)
   -> typename detail::dictionary::selected_value_for<
     Field, DefaultValue, Pairs...>::type {
+  static_assert(unique_keys<std::tuple<Pairs...>>::value,
+    "Dictionary keys must be unique");
   return detail::dictionary::selected_value_for<
     Field, DefaultValue, Pairs...>::read(entries, fallback);
 }
@@ -32,7 +34,9 @@ template <typename DefaultValue, typename... Pairs>
 struct value_by_meta_string {
   static constexpr DefaultValue _default{};
 
-  static_assert(valid_dict_keys(type_t<std::tuple<Pairs...>>{}),
+  static_assert(compat::conjunction<traits::is_pair_like<Pairs>...>::value,
+    "Dictionary entries must be pair-like");
+  static_assert(unique_keys<std::tuple<Pairs...>>::value,
     "Dictionary keys must be unique constant-evaluable str() text");
 
   std::tuple<Pairs...> _dict;

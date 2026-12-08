@@ -119,7 +119,9 @@ TEST(associative_keys, enum_keys_use_the_selected_readers_aliases) {
   const auto mapping = omni::ryml::reflected_scope::map_node_to_enum
     .tdm_policy([](omni::mapping::enum_policy_t<> policy) {
       return policy.tdm_aliases_by_name([](const std::tuple<> &) {
-        return omni::mapping::aliases_dict(std::make_tuple("west", "western"));
+        return omni::mapping::aliases_dict(
+          std::make_pair(OMNI_META_STRING("west"),
+            std::make_tuple(OMNI_META_STRING("western"))));
       });
     });
   const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(

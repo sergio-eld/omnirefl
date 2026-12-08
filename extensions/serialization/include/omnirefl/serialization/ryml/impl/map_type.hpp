@@ -77,7 +77,9 @@ void write_object_key(const State &state, T value, ::ryml::NodeRef node, bool) {
   const auto mapping =
     compat::invoke(state.select_mapping, state.path(), omni::type_t<T>{});
   const auto &policy = object_key_enum_write_policy(mapping);
-  assert(detail::valid_enum_policy<T>(policy));
+  static_assert(valid_bound_enum_policy<T,
+      compat::remove_cvref_t<decltype(policy)>>::value,
+    "Enum policy keys or aliases conflict with enumerators");
   for (const auto &enumerator : omni::meta_for<T>::enumerators())
     if (enumerator.first == value) {
       const auto name = mapping::resolve_name(policy.name_overrides,
@@ -230,7 +232,9 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename T, typename State),
     is_write_state<State>>::value))
 auto map_enum_t<Policy>::operator()(State context, T value) const
   -> ::ryml::NodeRef {
-  assert(detail::valid_enum_policy<T>(this->policy));
+  static_assert(detail::valid_bound_enum_policy<T,
+      compat::remove_cvref_t<Policy>>::value,
+    "Enum policy keys or aliases conflict with enumerators");
   auto node = context.node();
   constexpr auto enumerators = omni::meta_for<T>::enumerators();
   for (const auto &enumerator : enumerators)

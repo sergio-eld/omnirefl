@@ -74,11 +74,22 @@ namespace detail {
 
 using compat::get;
 
+// std::get<I> diagnoses out-of-range tuple indices outside SFINAE. Check an
+// advertised tuple size first; ADL-only pairs need not advertise tuple_size.
+template <typename T, typename = void>
+struct pair_size_allows_access: std::true_type {};
+
+template <typename T>
+struct pair_size_allows_access<T, compat::void_t<
+  decltype(std::tuple_size<T>::value)>>:
+    compat::bool_constant<(2 <= std::tuple_size<T>::value)> {};
+
 template <typename T, typename = void>
 struct pair_like_impl: std::false_type {};
 
 template <typename T>
 struct pair_like_impl<T, compat::void_t<
+  compat::enable_if_t<pair_size_allows_access<T>::value>,
   decltype(get<0>(std::declval<const T &>())),
   decltype(get<1>(std::declval<const T &>()))>>: std::true_type {};
 

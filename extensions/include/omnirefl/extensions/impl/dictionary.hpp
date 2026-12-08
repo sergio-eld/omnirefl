@@ -1,10 +1,9 @@
 #pragma once
 
-#include <omnirefl/extensions/static_string.hpp>
+#include <omnirefl/extensions/traits.hpp>
 
-#include <array>
+#include <cstddef>
 #include <tuple>
-#include <type_traits>
 #include <utility>
 
 namespace omni {
@@ -13,17 +12,18 @@ namespace dictionary {
 
 using omni::compat::get;
 
-template <typename Pair>
-using key_type = omni::compat::remove_cvref_t<decltype(
-  get<0>(std::declval<const Pair &>()))>;
+// get<0> is ill-formed for a plain string token; instantiate it only for pairs.
+template <typename Entry, bool Pair = traits::is_pair_like<Entry>::value>
+struct entry_key { using type = Entry; };
 
-template <typename T, typename = void>
-struct is_static_string: std::false_type {};
+template <typename Entry>
+struct entry_key<Entry, true> {
+  using type = compat::remove_cvref_t<decltype(
+    get<0>(std::declval<const Entry &>()))>;
+};
 
-template <typename T>
-struct is_static_string<T, omni::compat::void_t<decltype(T::str()),
-  omni::compat::bool_constant<(static_cast<void>(
-    omni::detail::static_text_view::of<T>()), true)>>>: std::true_type {};
+template <typename Entry>
+using key_type = typename entry_key<Entry>::type;
 
 constexpr bool less(omni::compat::string_view left,
   omni::compat::string_view right, std::size_t index = 0) {
@@ -34,10 +34,20 @@ constexpr bool less(omni::compat::string_view left,
       < static_cast<unsigned char>(right[index]);
 }
 
-template <std::size_t Size>
-struct key_names {
-  omni::compat::string_view values[Size ? Size : 1];
+// Mutable std::array access is not constexpr until C++17. Raw storage also
+// permits the C++14 sorting path below to run during constant evaluation.
+template <typename T, std::size_t Size>
+struct static_array {
+  T values[Size ? Size : 1];
+
+  static constexpr std::size_t size() noexcept { return Size; }
+  constexpr const T &operator[](std::size_t index) const {
+    return this->values[index];
+  }
 };
+
+template <std::size_t Size>
+using key_names = static_array<omni::compat::string_view, Size>;
 
 #if 201402L <= OMNI_CPLUSPLUS
 // Heap sorting gives O(n log n) comparisons without allocating storage.
@@ -74,9 +84,12 @@ constexpr bool unique_keys(key_names<Size> names) {
   return true;
 }
 #else
+constexpr bool unique_keys(const key_names<0> &) { return true; }
+
 // C++11 cannot mutate constexpr sorting storage. Split pairwise checking to
 // bound recursion depth; this compatibility fallback takes O(n squared).
-template <std::size_t Size>
+template <std::size_t Size,
+  compat::enable_if_t<(Size != 0), int> = 0>
 constexpr bool unique_keys(const key_names<Size> &names,
   std::size_t begin = 0, std::size_t count = Size * Size) {
   return count == 0 ? true
@@ -89,7 +102,7 @@ constexpr bool unique_keys(const key_names<Size> &names,
 #endif
 
 template <std::size_t Size>
-constexpr std::size_t sum(const std::array<std::size_t, Size> &indices,
+constexpr std::size_t sum(const static_array<std::size_t, Size> &indices,
   std::size_t begin, std::size_t count) {
   return count == 0 ? 0 : count == 1 ? indices[begin]
     : sum(indices, begin, count / 2)
@@ -98,7 +111,7 @@ constexpr std::size_t sum(const std::array<std::size_t, Size> &indices,
 
 template <typename Field, typename... Pairs, std::size_t... Index>
 constexpr std::size_t index(compat::index_sequence<Index...>) {
-  return sum(std::array<std::size_t, sizeof...(Pairs)>{{
+  return sum(static_array<std::size_t, sizeof...(Pairs)>{{
     (!less(
         detail::static_text_view::of<key_type<Pairs>>(),
         compat::string_view{Field::name()})
