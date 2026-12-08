@@ -96,6 +96,10 @@ template <typename T, std::size_t... Index>
 auto static_string_characters(compat::index_sequence<Index...>)
   -> static_string_value<static_text_view::of<T>()[Index]...>;
 
+template <typename T>
+using static_string_characters_t = decltype(static_string_characters<T>(
+  compat::make_index_sequence<static_text_view::of<T>().size()>{}));
+
 // Function templates cannot be partially specialized. Callers still use the
 // value-returning string_length<String>(); representations select its source.
 template <typename Meta>
