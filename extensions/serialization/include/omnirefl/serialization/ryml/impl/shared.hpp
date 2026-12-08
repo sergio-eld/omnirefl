@@ -407,7 +407,8 @@ struct valid_bound_enum_policy<Enum,
         compat::make_index_sequence<
           omni::meta_for<Enum>::enumerators().size()>{}),
       mapping::detail::alias_spellings<
-        mapping::detail::enum_alias_strings<Pairs...>>::get(), Overrides{});
+        mapping::detail::enum_alias_strings<Pairs...>>::get(),
+      type_t<Overrides>{});
 };
 
 // Select field types from the pack; elements are never accessed by index.

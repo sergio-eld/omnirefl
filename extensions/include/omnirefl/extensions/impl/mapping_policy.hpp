@@ -57,16 +57,22 @@ constexpr compat::string_view resolve_name(const std::tuple<> &,
   return name;
 }
 
-// Override text is type-carried. Walking std::tuple would call non-constexpr
-// libc++ get in C++11 merely to recover these same key/value types.
+// Text depends only on the table's types. Avoid constructing tokens or
+// calling non-constexpr libc++ tuple access during C++11 validation.
 template <typename... Keys, typename... Values>
 constexpr compat::string_view resolve_name(
-  const std::tuple<std::pair<Keys, Values>...> &, compat::string_view name) {
+  type_t<std::tuple<std::pair<Keys, Values>...>>, compat::string_view name) {
   return resolve_override_name(
     omni::detail::dictionary::key_names<sizeof...(Keys)>{{
       omni::detail::static_text_view::of<Keys>()...}},
     omni::detail::dictionary::key_names<sizeof...(Values)>{{
       omni::detail::static_text_view::of<Values>()...}}, name);
+}
+
+template <typename... Keys, typename... Values>
+constexpr compat::string_view resolve_name(
+  const std::tuple<std::pair<Keys, Values>...> &, compat::string_view name) {
+  return resolve_name(type_t<std::tuple<std::pair<Keys, Values>...>>{}, name);
 }
 
 template <typename Names>
@@ -99,35 +105,32 @@ constexpr bool all_names_known(const Names &names, const Keys &keys,
 template <typename Names, std::size_t Size, typename Overrides>
 constexpr compat::string_view accepted_name(const Names &names,
   const omni::detail::dictionary::key_names<Size> &aliases,
-  const Overrides &overrides, std::size_t index) {
+  type_t<Overrides> overrides, std::size_t index) {
   return index < names.size()
     ? resolve_name(overrides, compat::string_view{names[index]})
     : aliases.values[index - names.size()];
 }
 
+// Public name checks also accept non-indexed ranges; only fixed-size tables
+// below need the C++11 constexpr path used when binding generated metadata.
 template <typename Names, std::size_t Size, typename Overrides>
-constexpr bool distinct_from_previous(const Names &names,
+OMNI_CPP14_CONSTEXPR bool non_overlapping_names(const Names &names,
   const omni::detail::dictionary::key_names<Size> &aliases,
-  const Overrides &overrides, std::size_t index, std::size_t previous = 0) {
-  // A name present in both policy tables still denotes one primary input name.
-  return previous == index
-    // Without overrides, distinct C++ names already have distinct spellings.
-    || (std::tuple_size<Overrides>::value == 0 && index < names.size())
-    || (((index < names.size() && previous < names.size()
-          && same_policy_name(names[index], names[previous]))
-        || !same_policy_name(accepted_name(names, aliases, overrides, index),
-          accepted_name(names, aliases, overrides, previous)))
-      && distinct_from_previous(names, aliases, overrides, index,
-        previous + 1));
-}
-
-template <typename Names, std::size_t Size, typename Overrides>
-constexpr bool non_overlapping_names(const Names &names,
-  const omni::detail::dictionary::key_names<Size> &aliases,
-  const Overrides &overrides, std::size_t index = 0) {
-  return index == names.size() + Size
-    || (distinct_from_previous(names, aliases, overrides, index)
-      && non_overlapping_names(names, aliases, overrides, index + 1));
+  type_t<Overrides> overrides) {
+  for (const auto &name : names) {
+    const auto resolved = resolve_name(overrides, compat::string_view{name});
+    for (std::size_t index = 0; index < Size; ++index)
+      if (same_policy_name(resolved, aliases[index]))
+        return false;
+    if (std::tuple_size<Overrides>::value != 0)
+      for (const auto &other : names)
+        if (!same_policy_name(compat::string_view{name},
+              compat::string_view{other})
+          && same_policy_name(resolved,
+            resolve_name(overrides, compat::string_view{other})))
+          return false;
+  }
+  return omni::detail::dictionary::unique_keys(aliases);
 }
 
 // Fixed-size tables cache spellings below; dynamic name ranges use the
@@ -135,21 +138,28 @@ constexpr bool non_overlapping_names(const Names &names,
 template <typename Names, std::size_t Size>
 constexpr bool distinct_resolved_name(const Names &names,
   const omni::detail::dictionary::key_names<Size> &resolved,
-  std::size_t index, std::size_t previous = 0) {
-  return previous == index
-    || (((index < names.size() && previous < names.size()
+  std::size_t index, std::size_t previous, std::size_t count) {
+  return count == 0 ? true
+    : count == 1 ? ((index < names.size() && previous < names.size()
           && same_policy_name(names[index], names[previous]))
         || !same_policy_name(resolved[index], resolved[previous]))
-      && distinct_resolved_name(names, resolved, index, previous + 1));
+    : distinct_resolved_name(names, resolved, index, previous, count / 2)
+      && distinct_resolved_name(names, resolved, index,
+        previous + count / 2, count - count / 2);
 }
 
+// Split comparisons to keep C++11 constexpr call depth logarithmic.
 template <typename Names, std::size_t Size>
 constexpr bool non_overlapping_resolved_names(const Names &names,
   const omni::detail::dictionary::key_names<Size> &resolved,
-  std::size_t index = 0) {
-  return index == Size
-    || (distinct_resolved_name(names, resolved, index)
-      && non_overlapping_resolved_names(names, resolved, index + 1));
+  bool compare_primary_names, std::size_t begin = 0, std::size_t count = Size) {
+  return count == 0 ? true
+    : count == 1 ? ((!compare_primary_names && begin < names.size())
+      || distinct_resolved_name(names, resolved, begin, 0, begin))
+    : non_overlapping_resolved_names(names, resolved, compare_primary_names,
+        begin, count / 2)
+      && non_overlapping_resolved_names(names, resolved, compare_primary_names,
+        begin + count / 2, count - count / 2);
 }
 
 // Resolve each primary name once. Repeating override lookup for every pair
@@ -158,26 +168,27 @@ template <typename Names, std::size_t Size, typename Overrides,
   std::size_t... Index>
 constexpr bool non_overlapping_static_names(const Names &names,
   const omni::detail::dictionary::key_names<Size> &aliases,
-  const Overrides &overrides, compat::index_sequence<Index...>) {
+  type_t<Overrides> overrides, compat::index_sequence<Index...>) {
   return non_overlapping_resolved_names(names,
     omni::detail::dictionary::key_names<sizeof...(Index)>{{
       accepted_name(names, aliases, overrides, Index)...}},
-    std::tuple_size<Overrides>::value == 0 ? names.size() : 0);
+    std::tuple_size<Overrides>::value != 0);
 }
 
 template <std::size_t Count, std::size_t Size, typename Overrides>
 constexpr bool non_overlapping_names(
   const omni::detail::dictionary::key_names<Count> &names,
   const omni::detail::dictionary::key_names<Size> &aliases,
-  const Overrides &overrides) {
+  type_t<Overrides> overrides) {
   return non_overlapping_static_names(names, aliases, overrides,
     compat::make_index_sequence<Count + Size>{});
 }
 
-template <typename Name, std::size_t Count, std::size_t Size, typename Overrides>
+template <typename Name, std::size_t Count, std::size_t Size,
+  typename Overrides>
 constexpr bool non_overlapping_names(const std::array<Name, Count> &names,
   const omni::detail::dictionary::key_names<Size> &aliases,
-  const Overrides &overrides) {
+  type_t<Overrides> overrides) {
   return non_overlapping_static_names(names, aliases, overrides,
     compat::make_index_sequence<Count + Size>{});
 }
@@ -425,7 +436,8 @@ template <typename Names, typename... Keys, typename... Values>
 OMNI_CPP14_CONSTEXPR bool valid_name_overrides(const Names &names,
   const std::tuple<std::pair<Keys, Values>...> &overrides) {
   // Token types provide the complete table, independently of policy objects.
-  constexpr compat::array<compat::pair<compat::string_view, compat::string_view>,
+  constexpr compat::array<
+    compat::pair<compat::string_view, compat::string_view>,
     sizeof...(Keys)> entries{{{Keys::view(), Values::view()}...}};
   for (std::size_t index = 0; index < entries.size(); ++index) {
     if (!contains_name(names, entries[index].first))
@@ -465,19 +477,19 @@ OMNI_CPP14_CONSTEXPR bool enum_aliases_match_names(const Names &names,
     if (!contains_name(names, keys.values[index]))
       return false;
   return non_overlapping_names(names,
-    alias_spellings<enum_alias_strings<Pairs...>>::get(), overrides);
+    alias_spellings<enum_alias_strings<Pairs...>>::get(), type_t<Overrides>{});
 }
 
 template <typename Names, typename Policy>
 OMNI_CPP14_CONSTEXPR bool check_enum_policy_names(const Names &names,
   const Policy &policy) {
-  // C++ guarantees distinct enumerator names; the empty policy adds no names.
-  return (std::tuple_size<decltype(policy.aliases_by_name)>::value == 0
-      && std::tuple_size<decltype(policy.name_overrides)>::value == 0)
-    || (all_names_known(names, enum_policy_names<std::tuple<>,
-          decltype(policy.name_overrides)>::get())
-      && enum_aliases_match_names(names,
-        policy.aliases_by_name, policy.name_overrides));
+  constexpr auto keys = enum_policy_names<std::tuple<>,
+    decltype(policy.name_overrides)>::get();
+  for (std::size_t index = 0; index < keys.size(); ++index)
+    if (!contains_name(names, keys[index]))
+      return false;
+  return enum_aliases_match_names(names,
+    policy.aliases_by_name, policy.name_overrides);
 }
 
 template <typename Names, typename Policy>

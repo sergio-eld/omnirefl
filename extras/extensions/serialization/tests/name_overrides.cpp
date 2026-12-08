@@ -245,7 +245,6 @@ TEST(name_overrides, rejects_colliding_and_unknown_policy_names) {
         std::make_tuple(OMNI_META_STRING("working"))))));
   EXPECT_FALSE(omni::mapping::valid_enum_policy(
     enum_names, unknown_enum_alias));
-
 }
 
 } // namespace name_override_tests
