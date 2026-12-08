@@ -41,6 +41,15 @@ struct valid_alias_strings<std::tuple<Pair<String, Aliases>...>>:
     compat::conjunction<traits::is_static_string<String>...,
       valid_alias_list<Aliases>...> {};
 
+/** Name overrides must pair static-string keys with static-string values. */
+template <typename Overrides>
+struct valid_override_strings: std::false_type {};
+
+template <typename... Keys, typename... Values>
+struct valid_override_strings<std::tuple<std::pair<Keys, Values>...>>:
+    compat::conjunction<traits::is_static_string<Keys>...,
+      traits::is_static_string<Values>...> {};
+
 /** Apply overrides, then check all supplied primary names and aliases together.
  * The policy check uses its declared names; enum binding adds every enumerator. */
 template <typename Aliases, typename Overrides = std::tuple<>>
@@ -66,6 +75,8 @@ struct enum_policy_t:
     "Enum aliases require pairs of static-string keys and alias tuples");
   static_assert(unique_keys<AliasesByName>::value,
     "Enum alias keys must be unique");
+  static_assert(valid_override_strings<NameOverrides>::value,
+    "Enum name overrides require static-string keys and values");
   static_assert(unique_keys<NameOverrides>::value,
     "Enum override keys must be unique");
   static_assert(non_overlapping_aliases<AliasesByName, NameOverrides>::value,
@@ -80,7 +91,9 @@ struct enum_policy_t:
 
   /** Replacement input/output names; unspecified enumerators keep their names.
    * An overridden C++ name is accepted only if explicitly listed as an alias.
-   * Both names are `OMNI_META_STRING` tokens. */
+   * Keys and replacements must provide constant-evaluable static `str()` text;
+   * `OMNI_META_STRING` supplies compatible tokens. Keys must be unique, and
+   * replacements must not overlap other effective names or aliases. */
   // name_overrides :: {enumerator_name: external_name}
   NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_name_overrides;
@@ -307,9 +320,9 @@ constexpr auto aliases_dict(Groups &&...groups)
 
 /** (QoL) Compile-time C++-name/replacement-name pairs.
  * names_dict :: (pair, ...) -> {cpp_name: external_name}
- * Both sides must be `OMNI_META_STRING` tokens. */
+ * Both sides must provide constant-evaluable static `str()` text. */
 OMNI_CONSTRAINED_TEMPLATE((typename... Keys, typename... Values),
-  (detail::valid_name_table<std::tuple<std::pair<Keys, Values>...>>::value))
+  (valid_override_strings<std::tuple<std::pair<Keys, Values>...>>::value))
 constexpr auto names_dict(const std::pair<Keys, Values> &...pairs)
   -> std::tuple<std::pair<Keys, Values>...> {
   return {pairs...};
@@ -317,7 +330,7 @@ constexpr auto names_dict(const std::pair<Keys, Values> &...pairs)
 
 /** Resolve an output/primary input name; unspecified names are unchanged. */
 OMNI_CONSTRAINED_TEMPLATE((typename Names),
-  (detail::valid_name_table<Names>::value))
+  (valid_override_strings<Names>::value))
 OMNI_CPP14_CONSTEXPR compat::string_view resolve_name(const Names &overrides,
   compat::string_view name) {
   return detail::resolve_name(overrides, name);
@@ -373,8 +386,7 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Policy),
   (is_enum_policy<Policy>::value))
 OMNI_CPP14_CONSTEXPR bool valid_enum_policy(const Names &names,
   const Policy &policy) {
-  return detail::check_enum_policy_names(names, policy,
-    detail::valid_name_table<decltype(policy.name_overrides)>{});
+  return detail::check_enum_policy_names(names, policy);
 }
 
 /** Check dictionary names and aliases against known field names.
