@@ -141,7 +141,9 @@ struct record_policy_t:
   using tdm_provider::tdm_filter_fields;
 
   /** Additional input names for each C++ field name.
-   * Aliases must not overlap effective primary names or one another. */
+   * Each tuple starts with its C++ name, followed by aliases.
+   * Aliases must not overlap effective primary names or one another.
+   * Referenced names must outlive uses of the policy. */
   // aliases_by_name :: {field_name: [alias]}
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_aliases_by_name;
@@ -304,16 +306,6 @@ static constexpr const record_policy_t<> &record_policy =
 static constexpr const range_policy_t<> &range_policy =
   compat::detail::shared_state<range_policy_t<>>::value;
 #endif
-
-/** (QoL) Collect entries for `.aliases_by_name`.
- * Enum entries are static-string key/alias-tuple pairs. Record entries still
- * group a C++ name followed by its aliases; borrowed record names must outlive
- * uses of the policy. */
-template <typename... Groups>
-constexpr auto aliases_dict(Groups &&...groups)
-  -> std::tuple<compat::decay_t<Groups>...> {
-  return {std::forward<Groups>(groups)...};
-}
 
 /** (QoL) Compile-time C++-name/replacement-name pairs.
  * names_dict :: (pair, ...) -> {cpp_name: external_name}
