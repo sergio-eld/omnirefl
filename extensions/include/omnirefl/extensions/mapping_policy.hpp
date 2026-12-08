@@ -31,6 +31,10 @@ struct valid_alias_list<std::tuple<Aliases...>>:
 template <typename Aliases>
 struct valid_alias_strings: std::false_type {};
 
+// MSVC's C++14 mode does not deduce the empty simultaneous template packs.
+template <>
+struct valid_alias_strings<std::tuple<>>: std::true_type {};
+
 template <typename... String, typename... Aliases,
   template <typename, typename> class... Pair>
 struct valid_alias_strings<std::tuple<Pair<String, Aliases>...>>:
