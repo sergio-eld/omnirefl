@@ -144,10 +144,11 @@ TEST_P(name_override_read, uses_external_names_and_cpp_policy_keys) {
 
 INSTANTIATE_TEST_SUITE_P(documents,
   name_override_read,
-  testing::Values(read_case{"canonical",
-                    R"({"retry-count": 7, "state": "running"})",
-                    settings{7, status::busy},
-                    ""},
+  testing::Values(
+    read_case{"canonical",
+      R"({"retry-count": 7, "state": "running"})",
+      settings{7, status::busy},
+      ""},
     read_case{"aliases",
       R"({"retries": 4, "state": "working"})",
       settings{4, status::busy},
