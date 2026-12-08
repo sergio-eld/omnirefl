@@ -8,6 +8,7 @@
 #include <omnirefl/extensions/compat.hpp>
 #include <omnirefl/extensions/impl/mapping_policy.hpp>
 #include <omnirefl/extensions/impl/tdm_mapping_policy.hpp>
+#include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
 #include <omnirefl/traits.hpp>
 
@@ -18,6 +19,41 @@
 namespace omni {
 namespace mapping {
 
+/** Alias lists must be tuples of static strings. */
+template <typename Aliases>
+struct valid_alias_list: std::false_type {};
+
+template <typename... Aliases>
+struct valid_alias_list<std::tuple<Aliases...>>:
+    compat::conjunction<traits::is_static_string<Aliases>...> {};
+
+/** Alias tables must be tuples of static-string key/alias-list pairs. */
+template <typename Aliases>
+struct valid_alias_strings: std::false_type {};
+
+// An empty table has no pair template to deduce.
+template <>
+struct valid_alias_strings<std::tuple<>>: std::true_type {};
+
+template <typename... String, typename... Aliases,
+  template <typename, typename> class Pair>
+struct valid_alias_strings<std::tuple<Pair<String, Aliases>...>>:
+    compat::conjunction<traits::is_static_string<String>...,
+      valid_alias_list<Aliases>...> {};
+
+/** Apply overrides, then check all supplied primary names and aliases together.
+ * The policy check uses its declared names; enum binding adds every enumerator. */
+template <typename Aliases, typename Overrides = std::tuple<>>
+struct non_overlapping_aliases;
+
+template <typename... Pairs, typename Overrides>
+struct non_overlapping_aliases<std::tuple<Pairs...>, Overrides> {
+  static constexpr bool value = detail::non_overlapping_names(
+    detail::enum_policy_names<std::tuple<Pairs...>, Overrides>::get(),
+    detail::alias_spellings<detail::enum_alias_strings<Pairs...>>::get(),
+    Overrides{});
+};
+
 /** Enum names and their accepted aliases. */
 template <typename AliasesByName = std::tuple<>,
   typename NameOverrides = std::tuple<>>
@@ -26,7 +62,17 @@ struct enum_policy_t:
   using tdm_provider =
     detail::tdm_for_enum_policy<AliasesByName, NameOverrides>;
 
+  static_assert(valid_alias_strings<AliasesByName>::value,
+    "Enum aliases require pairs of static-string keys and alias tuples");
+  static_assert(unique_keys<AliasesByName>::value,
+    "Enum alias keys must be unique");
+  static_assert(unique_keys<NameOverrides>::value,
+    "Enum override keys must be unique");
+  static_assert(non_overlapping_aliases<AliasesByName, NameOverrides>::value,
+    "Enum names and aliases must not overlap");
+
   /** Additional input names for each C++ enumerator name.
+   * Keys and aliases are static strings; alias lists are tuples.
    * Aliases must not overlap effective primary names or one another. */
   // aliases_by_name :: {enumerator_name: [alias]}
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
@@ -249,9 +295,10 @@ static constexpr const range_policy_t<> &range_policy =
   compat::detail::shared_state<range_policy_t<>>::value;
 #endif
 
-/** (QoL) Canonical-name groups, each followed by its aliases.
- * aliases_dict :: (group, ...) -> {name: [alias]}
- * Borrowed names must outlive uses of the policy. */
+/** (QoL) Collect entries for `.aliases_by_name`.
+ * Enum entries are static-string key/alias-tuple pairs. Record entries still
+ * group a C++ name followed by its aliases; borrowed record names must outlive
+ * uses of the policy. */
 template <typename... Groups>
 constexpr auto aliases_dict(Groups &&...groups)
   -> std::tuple<compat::decay_t<Groups>...> {
@@ -295,8 +342,8 @@ constexpr auto defaults_dict(Pairs &&...pairs)
 }
 
 /** Alias-to-canonical-name lookup.
- * Opaque string_view -> optional<string_view> resolvers are also accepted;
- * their configuration cannot be inspected by schema generation. */
+ * Opaque record alias resolvers are also accepted; their configuration cannot
+ * be inspected by schema generation. Enum policies require static tables. */
 template <typename Aliases>
 auto resolve_alias(const Aliases &aliases, compat::string_view alias)
   -> decltype(detail::resolve_alias(aliases, alias, 0)) {
@@ -326,9 +373,8 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Policy),
   (is_enum_policy<Policy>::value))
 OMNI_CPP14_CONSTEXPR bool valid_enum_policy(const Names &names,
   const Policy &policy) {
-  return detail::check_enum_policy_names(names,
-    policy,
-    detail::valid_named_policy_tables<Policy>{});
+  return detail::check_enum_policy_names(names, policy,
+    detail::valid_name_table<decltype(policy.name_overrides)>{});
 }
 
 /** Check dictionary names and aliases against known field names.

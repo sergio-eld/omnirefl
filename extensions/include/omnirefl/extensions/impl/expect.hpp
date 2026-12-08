@@ -12,9 +12,10 @@ namespace expect {
 namespace detail {
 
 template <typename Left, typename Right>
-struct mixed_sign_integers: compat::bool_constant<
-    std::is_integral<Left>::value && std::is_integral<Right>::value
-      && (std::is_signed<Left>::value != std::is_signed<Right>::value)> {};
+struct mixed_sign_integers: compat::conjunction<
+    std::is_integral<Left>, std::is_integral<Right>,
+    compat::bool_constant<
+      std::is_signed<Left>::value != std::is_signed<Right>::value>> {};
 
 OMNI_CONSTRAINED_TEMPLATE((typename Left, typename Right),
   (!mixed_sign_integers<Left, Right>::value))

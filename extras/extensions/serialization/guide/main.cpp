@@ -1953,12 +1953,18 @@ const auto omni::ryml::cp::to_type<policy_aliases::status> =
   omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
     [](omni::mapping::enum_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(std::tuple{"busy", "working"});
+        return omni::mapping::aliases_dict(
+          std::pair{OMNI_META_STRING("busy"),
+            std::tuple{OMNI_META_STRING("working")}});
       });
     });
 
 /** Record and enum policies accept aliases through `.aliases_by_name`.
- * Each `aliases_dict` group starts with the C++ name, followed by aliases.
+ * Enum aliases use pairs of a compile-time C++ name and an alias tuple;
+ * overlapping names are rejected when the policy is instantiated.
+ * `OMNI_META_STRING("busy")` works across standards; where class NTTPs are
+ * supported, C++20 can spell it directly as `omni::nttp_string<"busy">{}`.
+ * Record `aliases_dict` groups still start with the C++ name and aliases.
  * Here `name` supplies `title`, and `working` selects `status::busy`.
  * Aliases do not change output names. */
 TEST(advanced, policy_aliases) {
@@ -2356,7 +2362,9 @@ const auto to_type<customization_mapping::status> =
   reflected_scope::map_node_to_enum.tdm_policy(
     [](omni::mapping::enum_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(std::tuple{"busy", "working"});
+        return omni::mapping::aliases_dict(
+          std::pair{OMNI_META_STRING("busy"),
+            std::tuple{OMNI_META_STRING("working")}});
       });
     });
 

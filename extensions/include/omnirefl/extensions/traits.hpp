@@ -5,6 +5,7 @@
 // costs before introducing a T* overload.
 
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/extensions/static_string.hpp>
 #include <omnirefl/functional.hpp>
 
 #include <cstddef>
@@ -15,6 +16,42 @@
 
 namespace omni {
 namespace traits {
+
+namespace detail {
+
+// A constexpr view may still point into mutable storage. Each character must
+// itself be a constant expression, rather than only the view's pointer/size.
+template <char...>
+struct static_string_value {};
+
+template <typename T, std::size_t... Index>
+auto static_string_characters(compat::index_sequence<Index...>)
+  -> static_string_value<omni::detail::static_text_view::of<T>()[Index]...>;
+
+} // namespace detail
+
+/** Whether T::str() supplies constant-evaluable character text.
+ * Accepts both null-terminated text and compat::string_view, independently of
+ * the concrete static-string implementation. */
+template <typename T, typename = void>
+struct is_static_string: std::false_type {};
+
+template <typename T>
+struct is_static_string<T, compat::void_t<
+  decltype(compat::string_view{T::str()}),
+  decltype(detail::static_string_characters<T>(compat::make_index_sequence<
+    omni::detail::static_text_view::of<T>().size()>{}))>>: std::true_type {};
+
+#if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
+template <typename T>
+constexpr bool is_static_string_v = is_static_string<T>::value;
+#endif
+
+#if defined(__cpp_concepts) && 201907L <= __cpp_concepts
+template <typename T>
+concept static_string_like = is_static_string<T>::value;
+#endif
+
 namespace detail {
 
 // Detection stays in the defaults so user partial specializations replace the

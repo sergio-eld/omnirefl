@@ -105,7 +105,12 @@ endforeach()
 
 # These targets compile only when CTest requests the expected failure.
 foreach(_standard IN LISTS _supported_cpp_standards)
-    set(_negative_cases missing_mapping ambiguous_variant)
+    set(_negative_cases missing_mapping ambiguous_variant
+        overlapping_enum_aliases duplicate_enum_alias_keys
+        nonstatic_enum_alias_key nonstatic_enum_alias
+        enum_alias_primary_collision enum_alias_override_collision
+        enum_alias_bound_collision enum_alias_unknown_target
+        duplicate_dictionary_lookup)
     if(_standard GREATER_EQUAL 14)
         list(APPEND _negative_cases conflicting_mapping)
     endif()
@@ -117,11 +122,39 @@ foreach(_standard IN LISTS _supported_cpp_standards)
             CXX_STANDARD_REQUIRED YES
             CXX_EXTENSIONS NO)
         target_link_libraries(${_target} PRIVATE omni::serialization)
-        omni_reflected_target(${_target})
+        # Policy-only failures must be checked by the native compiler.
+        if(_case STREQUAL "missing_mapping"
+            OR _case STREQUAL "ambiguous_variant"
+            OR _case STREQUAL "conflicting_mapping"
+            OR _case STREQUAL "enum_alias_bound_collision"
+            OR _case STREQUAL "enum_alias_unknown_target"
+            OR _case STREQUAL "duplicate_dictionary_lookup")
+            omni_reflected_target(${_target})
+        endif()
+        if(_case STREQUAL "enum_alias_bound_collision"
+            OR _case STREQUAL "enum_alias_unknown_target")
+            target_compile_definitions(${_target} PRIVATE NDEBUG)
+        endif()
         if(_case STREQUAL "missing_mapping")
             set(_message "No node mapping: specialize")
         elseif(_case STREQUAL "ambiguous_variant")
             set(_message "Ambiguous variant alternatives")
+        elseif(_case STREQUAL "overlapping_enum_aliases"
+            OR _case STREQUAL "enum_alias_primary_collision"
+            OR _case STREQUAL "enum_alias_override_collision")
+            set(_message "Enum names and aliases must not overlap")
+        elseif(_case STREQUAL "enum_alias_bound_collision"
+            OR _case STREQUAL "enum_alias_unknown_target")
+            set(_message
+                "Enum policy keys or aliases conflict with enumerators")
+        elseif(_case STREQUAL "duplicate_dictionary_lookup")
+            set(_message "Dictionary keys must be unique")
+        elseif(_case STREQUAL "duplicate_enum_alias_keys")
+            set(_message "Enum alias keys must be unique")
+        elseif(_case STREQUAL "nonstatic_enum_alias_key"
+            OR _case STREQUAL "nonstatic_enum_alias")
+            set(_message
+                "Enum aliases require pairs of static-string keys and alias tuples")
         else()
             set(_message "Specialize either cp::to_type_t or cp::to_type, not both")
         endif()

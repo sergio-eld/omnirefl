@@ -116,16 +116,12 @@ struct select_static_writer {
 
 enum class status { idle, busy };
 
-struct status_aliases {
-  auto operator()(const std::tuple<> &) const
-    -> decltype(omni::mapping::aliases_dict(
-      std::make_tuple("busy", "working"))) {
-    return omni::mapping::aliases_dict(std::make_tuple("busy", "working"));
-  }
-};
+const auto status_aliases = omni::mapping::aliases_dict(
+  std::make_pair(OMNI_META_STRING("busy"),
+    std::make_tuple(OMNI_META_STRING("working"))));
 
 const auto status_policy = omni::mapping::enum_policy
-  .tdm_aliases_by_name(status_aliases{});
+  .tdm_aliases_by_name(omni::fn::constant(status_aliases));
 
 struct existing {
   int number;

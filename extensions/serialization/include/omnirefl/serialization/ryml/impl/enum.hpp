@@ -18,7 +18,9 @@ template <typename T, typename Policy>
 auto parse_enum_name(compat::string_view value, const Policy &policy)
   -> compat::optional<T> {
   constexpr auto enumerators = omni::meta_for<T>::enumerators();
-  assert(omni::ryml::reflected_scope::detail::valid_enum_policy<T>(policy));
+  static_assert(omni::ryml::reflected_scope::detail::valid_bound_enum_policy<
+      T, compat::remove_cvref_t<Policy>>::value,
+    "Enum policy keys or aliases conflict with enumerators");
   const auto find_name = [enumerators](compat::string_view name)
     -> compat::optional<T> {
     for (const auto &enumerator : enumerators)

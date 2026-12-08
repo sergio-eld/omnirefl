@@ -34,7 +34,9 @@ const auto enum_policy = omni::mapping::enum_policy
   .tdm_name_overrides(omni::fn::constant(omni::mapping::names_dict(
     std::make_pair(OMNI_META_STRING("busy"), OMNI_META_STRING("running")))))
   .tdm_aliases_by_name(omni::fn::constant(omni::mapping::aliases_dict(
-    std::make_tuple("busy", "working", "busy"))));
+    std::make_pair(OMNI_META_STRING("busy"),
+      std::make_tuple(OMNI_META_STRING("working"),
+        OMNI_META_STRING("busy"))))));
 
 } // namespace name_override_models
 
@@ -202,6 +204,23 @@ TEST(name_overrides, enum_string_alternative) {
   }
 }
 
+TEST(name_overrides, completes_enum_alias_checks_with_declared_names) {
+  const auto aliases = std::make_tuple(std::make_pair(OMNI_META_STRING("idle"),
+    std::make_tuple(OMNI_META_STRING("busy"))));
+  const auto policy = omni::mapping::enum_policy.tdm_aliases_by_name(
+    omni::fn::constant(aliases));
+
+  // The policy alone does not know that busy is another enumerator.
+  const std::array<omni::compat::string_view, 2> names{{"idle", "busy"}};
+  EXPECT_FALSE(omni::mapping::valid_enum_policy(names, policy));
+
+  // Overriding that primary name makes busy available as an alias for idle.
+  const auto renamed = policy.tdm_name_overrides(omni::fn::constant(
+    omni::mapping::names_dict(std::make_pair(OMNI_META_STRING("busy"),
+      OMNI_META_STRING("running")))));
+  EXPECT_TRUE(omni::mapping::valid_enum_policy(names, renamed));
+}
+
 TEST(name_overrides, rejects_colliding_and_unknown_policy_names) {
   const std::array<omni::compat::string_view, 2> names{{"first", "second"}};
   const auto collision =
@@ -216,11 +235,16 @@ TEST(name_overrides, rejects_colliding_and_unknown_policy_names) {
   EXPECT_FALSE(omni::mapping::valid_record_policy(names, collision));
   EXPECT_FALSE(omni::mapping::valid_record_policy(names, unknown));
 
+  // A table's own alias/name overlap is now rejected at policy instantiation;
+  // see negative/overlapping_enum_aliases.cpp. Unknown keys still need binding.
   const std::array<omni::compat::string_view, 2> enum_names{{"idle", "busy"}};
-  const auto alias_collision = name_override_models::enum_policy
-    .tdm_aliases_by_name(omni::fn::constant(omni::mapping::aliases_dict(
-      std::make_tuple("busy", "running"))));
-  EXPECT_FALSE(omni::mapping::valid_enum_policy(enum_names, alias_collision));
+  const auto unknown_enum_alias = omni::mapping::enum_policy
+    .tdm_aliases_by_name(omni::fn::constant(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("missing"),
+        std::make_tuple(OMNI_META_STRING("working"))))));
+  EXPECT_FALSE(omni::mapping::valid_enum_policy(
+    enum_names, unknown_enum_alias));
+
 }
 
 } // namespace name_override_tests

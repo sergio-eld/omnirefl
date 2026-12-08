@@ -366,14 +366,49 @@ auto read_into(State state,
 namespace reflected_scope {
 namespace detail {
 
-template <typename T, typename Policy>
-bool valid_enum_policy(const Policy &policy) {
-  constexpr auto enumerators = omni::meta_for<T>::enumerators();
-  std::array<compat::string_view, enumerators.size()> names{};
-  for (std::size_t index = 0; index < enumerators.size(); ++index)
-    names[index] = enumerators[index].second;
-  return mapping::valid_enum_policy(names, policy);
+// Bind the returned table as const for C++11 constexpr element access.
+template <typename Enum, std::size_t Index>
+struct enum_name_source {
+  using entries = decltype(omni::meta_for<Enum>::enumerators());
+
+  static constexpr const char *pick(const entries &names) {
+    return names[Index].second;
+  }
+
+  static constexpr const char *str() {
+    return pick(omni::meta_for<Enum>::enumerators());
+  }
+};
+
+template <typename Enum, std::size_t... Index>
+constexpr auto enum_names(compat::index_sequence<Index...>)
+  -> omni::detail::dictionary::key_names<sizeof...(Index)> {
+  return {{omni::detail::static_text_view::of<
+    enum_name_source<Enum, Index>>()...}};
 }
+
+template <typename Enum, typename Policy>
+struct valid_bound_enum_policy;
+
+// No configured names means there is nothing to validate against metadata.
+template <typename Enum>
+struct valid_bound_enum_policy<Enum, mapping::enum_policy_t<>>:
+    std::true_type {};
+
+template <typename Enum, typename... Pairs, typename Overrides>
+struct valid_bound_enum_policy<Enum,
+    mapping::enum_policy_t<std::tuple<Pairs...>, Overrides>> {
+  static constexpr bool value = mapping::detail::all_names_known(
+      enum_names<Enum>(compat::make_index_sequence<
+          omni::meta_for<Enum>::enumerators().size()>{}),
+      mapping::detail::enum_policy_names<
+        std::tuple<Pairs...>, Overrides>::get())
+    && mapping::detail::non_overlapping_names(enum_names<Enum>(
+        compat::make_index_sequence<
+          omni::meta_for<Enum>::enumerators().size()>{}),
+      mapping::detail::alias_spellings<
+        mapping::detail::enum_alias_strings<Pairs...>>::get(), Overrides{});
+};
 
 // Select field types from the pack; elements are never accessed by index.
 template <typename Predicate, typename Selected, typename... Field>
