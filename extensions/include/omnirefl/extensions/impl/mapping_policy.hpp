@@ -35,9 +35,11 @@ struct valid_name_table<std::tuple<std::pair<Keys, Values>...>>:
 
 // string-view-lite equality is not constexpr in C++11.
 constexpr bool same_policy_name(compat::string_view left,
-  compat::string_view right) {
-  return !omni::detail::dictionary::less(left, right)
-    && !omni::detail::dictionary::less(right, left);
+  compat::string_view right, std::size_t index = 0) {
+  return left.size() == right.size()
+    && (index == left.size()
+      || (left.data()[index] == right.data()[index]
+        && same_policy_name(left, right, index + 1)));
 }
 
 template <std::size_t Size>
@@ -126,6 +128,58 @@ constexpr bool non_overlapping_names(const Names &names,
   return index == names.size() + Size
     || (distinct_from_previous(names, aliases, overrides, index)
       && non_overlapping_names(names, aliases, overrides, index + 1));
+}
+
+// Fixed-size tables cache spellings below; dynamic name ranges use the
+// on-demand resolution above without introducing allocation.
+template <typename Names, std::size_t Size>
+constexpr bool distinct_resolved_name(const Names &names,
+  const omni::detail::dictionary::key_names<Size> &resolved,
+  std::size_t index, std::size_t previous = 0) {
+  return previous == index
+    || (((index < names.size() && previous < names.size()
+          && same_policy_name(names[index], names[previous]))
+        || !same_policy_name(resolved[index], resolved[previous]))
+      && distinct_resolved_name(names, resolved, index, previous + 1));
+}
+
+template <typename Names, std::size_t Size>
+constexpr bool non_overlapping_resolved_names(const Names &names,
+  const omni::detail::dictionary::key_names<Size> &resolved,
+  std::size_t index = 0) {
+  return index == Size
+    || (distinct_resolved_name(names, resolved, index)
+      && non_overlapping_resolved_names(names, resolved, index + 1));
+}
+
+// Resolve each primary name once. Repeating override lookup for every pair
+// exceeds Clang's constexpr step budget for otherwise modest enum policies.
+template <typename Names, std::size_t Size, typename Overrides,
+  std::size_t... Index>
+constexpr bool non_overlapping_static_names(const Names &names,
+  const omni::detail::dictionary::key_names<Size> &aliases,
+  const Overrides &overrides, compat::index_sequence<Index...>) {
+  return non_overlapping_resolved_names(names,
+    omni::detail::dictionary::key_names<sizeof...(Index)>{{
+      accepted_name(names, aliases, overrides, Index)...}},
+    std::tuple_size<Overrides>::value == 0 ? names.size() : 0);
+}
+
+template <std::size_t Count, std::size_t Size, typename Overrides>
+constexpr bool non_overlapping_names(
+  const omni::detail::dictionary::key_names<Count> &names,
+  const omni::detail::dictionary::key_names<Size> &aliases,
+  const Overrides &overrides) {
+  return non_overlapping_static_names(names, aliases, overrides,
+    compat::make_index_sequence<Count + Size>{});
+}
+
+template <typename Name, std::size_t Count, std::size_t Size, typename Overrides>
+constexpr bool non_overlapping_names(const std::array<Name, Count> &names,
+  const omni::detail::dictionary::key_names<Size> &aliases,
+  const Overrides &overrides) {
+  return non_overlapping_static_names(names, aliases, overrides,
+    compat::make_index_sequence<Count + Size>{});
 }
 
 template <typename Aliases, typename Overrides>
