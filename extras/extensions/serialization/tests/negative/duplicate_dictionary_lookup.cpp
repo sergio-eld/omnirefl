@@ -1,5 +1,5 @@
-// Compilation must fail: the free lookup requires unique keys, just like the
-// owning wrapper. Otherwise summed match positions can select another value.
+// Compilation must fail: free lookup requires unique keys. Otherwise summed
+// match positions can select another value.
 #include <omnirefl/extensions/dictionary.hpp>
 
 struct settings { int host; };

@@ -3,7 +3,7 @@
 /** Policy alias resolution and table checks. */
 
 #include <omnirefl/extensions/compat.hpp>
-#include <omnirefl/extensions/dictionary_keys.hpp>
+#include <omnirefl/extensions/dictionary.hpp>
 #include <omnirefl/extensions/static_string.hpp>
 #include <omnirefl/functional.hpp>
 
