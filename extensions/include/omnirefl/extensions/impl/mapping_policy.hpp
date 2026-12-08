@@ -20,8 +20,8 @@ namespace detail {
 using compat::get;
 
 // FIXME: [high] Apply traits::is_static_string to remaining name-provider
-// checks instead of concrete string types or member existence. Audit overrides,
-// validator/default keys, and the Protobuf, CLI, and CBOR branches.
+// checks instead of concrete string types or member existence. Audit record
+// overrides, validator/default keys, and the Protobuf, CLI, and CBOR branches.
 // TODO: [high] Reassess runtime-string acceptance in other name APIs and
 // whether their referenced lifetime requirements are intentional.
 template <typename Names>
@@ -401,12 +401,6 @@ OMNI_CPP14_CONSTEXPR bool check_names(const Names &names,
       policy.name_overrides);
 }
 
-template <typename Names, typename Policy>
-constexpr bool
-  check_enum_policy_names(const Names &, const Policy &, std::false_type) {
-  return false;
-}
-
 template <typename Names, typename... Pairs, typename Overrides>
 OMNI_CPP14_CONSTEXPR bool enum_aliases_match_names(const Names &names,
   const std::tuple<Pairs...> &, const Overrides &overrides) {
@@ -422,11 +416,12 @@ OMNI_CPP14_CONSTEXPR bool enum_aliases_match_names(const Names &names,
 
 template <typename Names, typename Policy>
 OMNI_CPP14_CONSTEXPR bool check_enum_policy_names(const Names &names,
-  const Policy &policy, std::true_type) {
+  const Policy &policy) {
   // C++ guarantees distinct enumerator names; the empty policy adds no names.
   return (std::tuple_size<decltype(policy.aliases_by_name)>::value == 0
       && std::tuple_size<decltype(policy.name_overrides)>::value == 0)
-    || (valid_name_overrides(names, policy.name_overrides)
+    || (all_names_known(names, enum_policy_names<std::tuple<>,
+          decltype(policy.name_overrides)>::get())
       && enum_aliases_match_names(names,
         policy.aliases_by_name, policy.name_overrides));
 }
