@@ -932,7 +932,8 @@ struct meta_t<_M, reflected_entity::enumeration> {
 
   /**
    * Returns std::pair-like entries in declaration order, containing
-   * `{value, name}`. Names point to string literals.
+   * `{value, name}` in a `compat::array`. Names point to string literals.
+   * C++11 supports constexpr const access; C++14 and later use `std::array`.
    *
    * Given this enum:
    * ```cpp

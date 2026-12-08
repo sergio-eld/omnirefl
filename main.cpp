@@ -7120,7 +7120,7 @@ std::string reflectable_body(const meta::enum_data &d) {
     "\n  static constexpr bool has_fixed_underlying_type() noexcept {{"
     " return {}; }}"
     "\n  constexpr static auto enumerators() noexcept"
-    "\n    -> std::array<::omni::compat::pair<type, const char*>, {}> {{"
+    "\n    -> ::omni::compat::array<::omni::compat::pair<type, const char*>, {}> {{"
     "\n      return {{{{"
     "\n        {},"
     "\n      }}}};"
