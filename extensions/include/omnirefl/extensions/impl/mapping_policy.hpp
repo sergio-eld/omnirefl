@@ -148,17 +148,20 @@ constexpr bool distinct_resolved_name(const Names &names,
         previous + count / 2, count - count / 2);
 }
 
-// Split comparisons to keep C++11 constexpr call depth logarithmic.
+// Unchanged primary names are already distinct. Compare renamed primaries
+// against all primaries, then aliases against earlier accepted names. Splitting
+// comparisons keeps C++11 constexpr call depth logarithmic.
 template <typename Names, std::size_t Size>
 constexpr bool non_overlapping_resolved_names(const Names &names,
   const omni::detail::dictionary::key_names<Size> &resolved,
-  bool compare_primary_names, std::size_t begin = 0, std::size_t count = Size) {
+  std::size_t begin = 0, std::size_t count = Size) {
   return count == 0 ? true
-    : count == 1 ? ((!compare_primary_names && begin < names.size())
-      || distinct_resolved_name(names, resolved, begin, 0, begin))
-    : non_overlapping_resolved_names(names, resolved, compare_primary_names,
-        begin, count / 2)
-      && non_overlapping_resolved_names(names, resolved, compare_primary_names,
+    : count == 1 ? ((begin < names.size()
+          && same_policy_name(names[begin], resolved[begin]))
+      || distinct_resolved_name(names, resolved, begin, 0,
+        begin < names.size() ? names.size() : begin))
+    : non_overlapping_resolved_names(names, resolved, begin, count / 2)
+      && non_overlapping_resolved_names(names, resolved,
         begin + count / 2, count - count / 2);
 }
 
@@ -171,8 +174,7 @@ constexpr bool non_overlapping_static_names(const Names &names,
   type_t<Overrides> overrides, compat::index_sequence<Index...>) {
   return non_overlapping_resolved_names(names,
     omni::detail::dictionary::key_names<sizeof...(Index)>{{
-      accepted_name(names, aliases, overrides, Index)...}},
-    std::tuple_size<Overrides>::value != 0);
+      accepted_name(names, aliases, overrides, Index)...}});
 }
 
 template <std::size_t Count, std::size_t Size, typename Overrides>
