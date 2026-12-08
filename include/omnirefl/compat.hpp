@@ -10,6 +10,7 @@
 // use their standard implementation when available and a local drop-in
 // otherwise.
 
+#include <omnirefl/compat/array.hpp>
 #include <omnirefl/compat/pair.hpp>
 
 #include <functional>
