@@ -116,38 +116,48 @@ inline variant_kind variant_input_kind(::ryml::ConstNodeRef node) {
   return variant_kind::unknown;
 }
 
-// Scores: recognized narrow value (3), matching shape (2), or a matching
-// shape whose value is invalid (1), retained for its specific diagnostic.
+// Ordered by specificity. Invalid restricted values retain their mapper's
+// diagnostic when no broader alternative matches; recognized values beat a
+// shape-only match (enum over string, or integer over floating-point).
+// REFACTORME: [medium] Move this fixed precedence into the planned variant
+// policy when representation and discriminator rules become configurable.
+enum class variant_match_quality {
+  none, invalid_value, shape, recognized_value
+};
+
 template <typename T, typename Mapping,
   variant_kind Kind = variant_representation<T, Mapping>::value>
 struct variant_match {
-  static int score(::ryml::ConstNodeRef, variant_kind input, const Mapping &) {
+  static variant_match_quality score(::ryml::ConstNodeRef, variant_kind input,
+    const Mapping &) {
     return Kind == variant_kind::unknown || Kind == input
       || (Kind == variant_kind::number && input == variant_kind::integer)
-      ? 2 : 0;
+      ? variant_match_quality::shape : variant_match_quality::none;
   }
 };
 
 template <typename T, typename Mapping>
 struct variant_match<T, Mapping, variant_kind::integer> {
-  static int score(::ryml::ConstNodeRef node, variant_kind input,
-    const Mapping &) {
-    return input != variant_kind::integer ? 0
-      : omni::ryml::detail::from_chars<T>(node.val()) ? 3 : 1;
+  static variant_match_quality score(::ryml::ConstNodeRef node,
+    variant_kind input, const Mapping &) {
+    return input != variant_kind::integer ? variant_match_quality::none
+      : omni::ryml::detail::from_chars<T>(node.val())
+        ? variant_match_quality::recognized_value
+        : variant_match_quality::invalid_value;
   }
 };
 
 template <typename T, typename Mapping>
 struct variant_match<T, Mapping, variant_kind::enumeration> {
-  static int score(::ryml::ConstNodeRef node, variant_kind input,
-    const Mapping &mapping) {
+  static variant_match_quality score(::ryml::ConstNodeRef node,
+    variant_kind input, const Mapping &mapping) {
     if (input != variant_kind::string)
-      return 0;
+      return variant_match_quality::none;
     return core::reflected_scope::detail::parse_enum_name<T>(
              {node.val().str, node.val().len},
              mapping.policy)
-      ? 3
-      : 1;
+      ? variant_match_quality::recognized_value
+      : variant_match_quality::invalid_value;
   }
 };
 
@@ -207,8 +217,8 @@ auto read_variant(State state, ::ryml::ConstNodeRef node,
     "discriminator policy is not implemented yet");
 
   const auto input = variant_input_kind(node);
-  const std::array<int, sizeof...(Index)> scores{{variant_match<
-    typename std::tuple_element<Index, alternatives>::type,
+  const std::array<variant_match_quality, sizeof...(Index)> scores{{
+    variant_match<typename std::tuple_element<Index, alternatives>::type,
     variant_selected_mapping_t<
       typename std::tuple_element<Index, alternatives>::type, State>>::score(
         node, input, compat::invoke(state.select_mapping, state.path(),
@@ -216,7 +226,8 @@ auto read_variant(State state, ::ryml::ConstNodeRef node,
             alternatives>::type>{}))...}};
   const auto best = std::max_element(scores.begin(), scores.end());
   return read_variant_alternative<0, sizeof...(Index)>::template apply<T>(
-    *best ? static_cast<std::size_t>(best - scores.begin()) : scores.size(),
+    *best != variant_match_quality::none
+      ? static_cast<std::size_t>(best - scores.begin()) : scores.size(),
     state, node);
 }
 
