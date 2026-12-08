@@ -5,7 +5,6 @@
 // costs before introducing a T* overload.
 
 #include <omnirefl/extensions/compat.hpp>
-#include <omnirefl/extensions/impl/traits.hpp>
 #include <omnirefl/extensions/static_string.hpp>
 #include <omnirefl/functional.hpp>
 
@@ -27,7 +26,7 @@ struct is_static_string: std::false_type {};
 template <typename T>
 struct is_static_string<T, compat::void_t<
   decltype(compat::string_view{T::str()}),
-  decltype(detail::static_string_characters<T>(compat::make_index_sequence<
+  decltype(omni::detail::static_string_characters<T>(compat::make_index_sequence<
     omni::detail::static_text_view::of<T>().size()>{}))>>: std::true_type {};
 
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates

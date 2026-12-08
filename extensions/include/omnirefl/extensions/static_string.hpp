@@ -87,6 +87,15 @@ private:
   }
 };
 
+// A constexpr view can still point into mutable storage. Require each
+// character to be a constant expression as well as the pointer and size.
+template <char...>
+struct static_string_value {};
+
+template <typename T, std::size_t... Index>
+auto static_string_characters(compat::index_sequence<Index...>)
+  -> static_string_value<static_text_view::of<T>()[Index]...>;
+
 // Function templates cannot be partially specialized. Callers still use the
 // value-returning string_length<String>(); representations select its source.
 template <typename Meta>
