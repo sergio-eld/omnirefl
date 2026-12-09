@@ -5724,6 +5724,7 @@ struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
     assert(cache);
   }
 
+  // Clang makes all four callbacks pure virtual; only completion matters here.
   void initialize(const clang::Sema &) override {}
   void finalize(const clang::Sema &) override {}
   void atTemplateBegin(const clang::Sema &,
