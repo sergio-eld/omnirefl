@@ -398,17 +398,17 @@ struct valid_bound_enum_policy<Enum, mapping::enum_policy_t<>>:
 template <typename Enum, typename... Pairs, typename Overrides>
 struct valid_bound_enum_policy<Enum,
     mapping::enum_policy_t<Overrides, std::tuple<Pairs...>>> {
+  using table = mapping::detail::policy_names<std::tuple<Pairs...>, Overrides>;
   static constexpr bool value =
     mapping::detail::all_names_known(
       enum_names<Enum>(compat::make_index_sequence<
         omni::meta_for<Enum>::enumerators().size()>{}),
-      mapping::detail::policy_names<std::tuple<Pairs...>, Overrides>::get())
-    && mapping::detail::non_overlapping_names(
+      table::get())
+    && mapping::detail::unoverridden_names_clear(
       enum_names<Enum>(compat::make_index_sequence<
         omni::meta_for<Enum>::enumerators().size()>{}),
-      mapping::detail::alias_spellings<
-        mapping::detail::alias_strings<Pairs...>>::get(),
-      type_t<Overrides>{});
+      table::override_keys(),
+      table::external_names());
 };
 
 // Names depend only on token and metadata types. Do not construct policy
@@ -427,17 +427,17 @@ struct valid_bound_record_names<std::tuple<omni::data_member_meta_t<Meta>...>,
   Names,
   std::tuple<Pair...>,
   false> {
+  using table = mapping::detail::policy_names<std::tuple<Pair...>, Names>;
   static constexpr bool value =
     mapping::detail::all_names_known(
       omni::detail::dictionary::key_names<sizeof...(Meta)>{
         {omni::data_member_meta_t<Meta>::name()...}},
-      mapping::detail::policy_names<std::tuple<Pair...>, Names>::get())
-    && mapping::detail::non_overlapping_names(
+      table::get())
+    && mapping::detail::unoverridden_names_clear(
       omni::detail::dictionary::key_names<sizeof...(Meta)>{
         {omni::data_member_meta_t<Meta>::name()...}},
-      mapping::detail::alias_spellings<
-        mapping::detail::alias_strings<Pair...>>::get(),
-      type_t<Names>{});
+      table::override_keys(),
+      table::external_names());
 };
 
 // The ordinary policy needs no name checks or per-field instantiation.

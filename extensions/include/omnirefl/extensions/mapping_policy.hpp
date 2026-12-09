@@ -58,10 +58,12 @@ struct non_overlapping_aliases;
 
 template <typename... Pairs, typename Overrides>
 struct non_overlapping_aliases<std::tuple<Pairs...>, Overrides> {
-  static constexpr bool value = detail::non_overlapping_names(
-    detail::policy_names<std::tuple<Pairs...>, Overrides>::get(),
-    detail::alias_spellings<detail::alias_strings<Pairs...>>::get(),
-    type_t<Overrides>{});
+  using table = detail::policy_names<std::tuple<Pairs...>, Overrides>;
+  static constexpr bool value =
+    omni::detail::dictionary::unique_keys(table::external_names())
+    && detail::unoverridden_names_clear(table::get(),
+      table::override_keys(),
+      table::external_names());
 };
 
 /** Enum names and their accepted aliases. */
@@ -198,7 +200,8 @@ struct record_policy_t:
       || std::is_same<bool, KeepNulls>::value
       || std::is_same<std::false_type, KeepNulls>::value
       || std::is_same<std::true_type, KeepNulls>::value,
-    "record_policy_t keep_nulls must be compat::monostate, bool, " "or compat::bool_constant");
+    "record_policy_t keep_nulls must be compat::monostate, bool, "
+    "or compat::bool_constant");
 
   /** Output policy for empty optional fields; ignored by input mappings.
    * `compat::monostate` inherits the output configuration. A `bool` or
@@ -387,10 +390,9 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
     && !valid_alias_strings<Aliases>::value))
 OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
   const Aliases &aliases) {
-  return detail::check_aliases(names,
+  return detail::valid_alias_groups(names,
     aliases,
-    std::false_type{},
-    std::tuple<>{});
+    compat::make_index_sequence<std::tuple_size<Aliases>::value>{});
 }
 
 /** Check static alias tables against the declared C++ names. */
@@ -398,7 +400,7 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
   (valid_alias_strings<Aliases>::value))
 OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
   const Aliases &aliases) {
-  return unique_keys<Aliases>::value
+  return unique_keys<Aliases>::value && non_overlapping_aliases<Aliases>::value
     && detail::aliases_match_names(names, aliases, std::tuple<>{});
 }
 

@@ -22,6 +22,21 @@ struct interval {
 
 int interval::revision = 4;
 
+struct dictionary_values {
+  template <typename _M>
+  auto operator()(omni::record_meta_t<_M> record) const
+    -> std::tuple<int, std::string, int> {
+    const auto entries = std::make_tuple(
+      std::make_pair(OMNI_META_STRING("begin"), 7),
+      std::make_pair(OMNI_META_STRING("label"), std::string{"public"}));
+    const auto fields = record.accessible_data_members();
+    return std::make_tuple(
+      omni::lookup_dict(entries, std::get<0>(fields), 0),
+      omni::lookup_dict(entries, std::get<2>(fields), std::string{}),
+      omni::lookup_dict(entries, std::get<1>(fields), 11));
+  }
+};
+
 struct schedule { std::vector<interval> intervals; };
 
 struct connection {
@@ -380,6 +395,15 @@ struct to_type_t<policy_examples::existing> {
 } // namespace cp
 } // namespace ryml
 } // namespace omni
+
+TEST(mapping_policy, dictionary_lookup_uses_the_field_name) {
+  const auto result = omni::reflected_call(policy_examples::dictionary_values{},
+    omni::type_t<policy_examples::interval>{});
+
+  EXPECT_EQ(7, std::get<0>(result));
+  EXPECT_EQ("public", std::get<1>(result));
+  EXPECT_EQ(11, std::get<2>(result));
+}
 
 TEST(mapping_policy, aliases_and_field_validation_keep_canonical_output) {
   const auto result = serialization_test::deserialize(

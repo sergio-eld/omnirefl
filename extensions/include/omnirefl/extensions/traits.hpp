@@ -18,7 +18,7 @@ namespace omni {
 namespace traits {
 
 /** Whether T is a library compile-time string token. */
-template <typename T, typename = void>
+template <typename T>
 struct is_static_string: std::false_type {};
 
 // The C++20 nttp_string spelling uses the same static string storage.

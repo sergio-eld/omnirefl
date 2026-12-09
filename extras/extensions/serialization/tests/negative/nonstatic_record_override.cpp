@@ -1,4 +1,4 @@
-// Compilation must fail: an override name must be constant-evaluable text.
+// Compilation must fail: policy names require library static-string tokens.
 #include <omnirefl/extensions/mapping_policy.hpp>
 
 struct runtime_name {
