@@ -5719,7 +5719,8 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
   const clang::CXXRecordDecl *record,
   ast::caller_cache *callers) {
-  // Example: nested generic reads of these two roots:
+  // Replacing the tuple/variant-by-name ad hoc with trait lookup means ordinary
+  // class dependencies are probed too. Example: nested generic reads of:
   //   struct first { std::string name; };
   //   struct second { std::string name; };
   // Both probe `std::tuple_size<std::string>`, which has no definition.
