@@ -5715,6 +5715,9 @@ struct compound_protocol {
   std::vector<const clang::Type *> elements;
 };
 
+// TODO: [medium] Reduce protocol probes: consider a type registration macro,
+// or a `tuple`/`variant` name prefilter followed by protocol validation.
+// Preserve discovery for custom types whose names differ.
 std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
   const clang::CXXRecordDecl *record,
