@@ -5987,7 +5987,8 @@ collected_dependencies recursively_collect_dependency_types(
     -> const std::optional<compound_protocol> & {
     // TODO: [medium] Consider explicit type registration to admit custom
     // tuple/variant types whose declared names do not pass this prefilter.
-    // Matching traits still determine the elements; names only narrow candidates.
+    // Matching traits still determine the elements; names only narrow
+    // candidates.
     const auto name = record->getName();
     if (name != "tuple" && name != "variant" && name != "pair") {
       static const std::optional<compound_protocol> no_protocol;
@@ -6002,7 +6003,9 @@ collected_dependencies recursively_collect_dependency_types(
     return compound_protocols
       .emplace(key,
         lookup_compound_protocol(sema,
-          point_of_instantiation, record, &callers))
+          point_of_instantiation,
+          record,
+          &callers))
       .first->second;
   };
 
