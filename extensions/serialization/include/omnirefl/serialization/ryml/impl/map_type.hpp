@@ -196,6 +196,12 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename T, typename State),
     is_write_state<State>>::value))
 auto map_record_t<Policy>::operator()(State context,
   const T &value) const -> ::ryml::NodeRef {
+  static_assert(
+    detail::valid_bound_record_names<
+      typename omni::meta_for<T>::accessible_data_members_t,
+      decltype(this->policy.name_overrides),
+      decltype(this->policy.aliases_by_name)>::value,
+    "Record policy keys or aliases conflict with members");
   auto node = context.node();
   assert((mapping::reflected_scope::detail::record_policy_check<Policy>{
     this->policy}(omni::reflected(omni::type_t<T>{}))));

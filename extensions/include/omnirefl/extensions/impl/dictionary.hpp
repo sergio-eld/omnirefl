@@ -112,14 +112,14 @@ constexpr std::size_t sum(const static_array<std::size_t, Size> &indices,
 
 template <typename Field, typename... Pairs, std::size_t... Index>
 constexpr std::size_t index(compat::index_sequence<Index...>) {
-  return sum(static_array<std::size_t, sizeof...(Pairs)>{{
-    (!less(
-        detail::static_text_view::of<key_type<Pairs>>(),
-        compat::string_view{Field::name()})
-      && !less(compat::string_view{Field::name()},
-        detail::static_text_view::of<key_type<Pairs>>())
-      ? Index + 1 : 0)...}},
-    0, sizeof...(Pairs));
+  return sum(
+    static_array<std::size_t, sizeof...(Pairs)>{{(
+      !less(key_type<Pairs>::view(), compat::string_view{Field::name()})
+          && !less(compat::string_view{Field::name()}, key_type<Pairs>::view())
+        ? Index + 1
+        : 0)...}},
+    0,
+    sizeof...(Pairs));
 }
 
 // Specializing the missing case avoids instantiating get<-1> in C++11.
@@ -146,11 +146,11 @@ struct selected_value<0, Tuple, Default> {
 // the fallback for duplicate keys rather than instantiating an invalid index.
 template <typename Field, typename DefaultValue, typename... Pairs>
 using selected_value_for = selected_value<
-  unique_keys(key_names<sizeof...(Pairs)>{{
-    detail::static_text_view::of<key_type<Pairs>>()...}})
-    ? index<Field, Pairs...>(
-      compat::make_index_sequence<sizeof...(Pairs)>{}) : 0,
-  std::tuple<Pairs...>, DefaultValue>;
+  unique_keys(key_names<sizeof...(Pairs)>{{key_type<Pairs>::view()...}})
+    ? index<Field, Pairs...>(compat::make_index_sequence<sizeof...(Pairs)>{})
+    : 0,
+  std::tuple<Pairs...>,
+  DefaultValue>;
 
 } // namespace dictionary
 } // namespace detail

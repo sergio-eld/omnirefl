@@ -59,8 +59,8 @@ struct non_overlapping_aliases;
 template <typename... Pairs, typename Overrides>
 struct non_overlapping_aliases<std::tuple<Pairs...>, Overrides> {
   static constexpr bool value = detail::non_overlapping_names(
-    detail::enum_policy_names<std::tuple<Pairs...>, Overrides>::get(),
-    detail::alias_spellings<detail::enum_alias_strings<Pairs...>>::get(),
+    detail::policy_names<std::tuple<Pairs...>, Overrides>::get(),
+    detail::alias_spellings<detail::alias_strings<Pairs...>>::get(),
     type_t<Overrides>{});
 };
 
@@ -79,7 +79,7 @@ struct enum_policy_t:
 
   /** Replacement input/output names; unspecified enumerators keep their names.
    * An overridden C++ name is accepted only if explicitly listed as an alias.
-   * Keys and replacements must provide constant-evaluable static `str()` text;
+   * Keys and replacements are compile-time string tokens;
    * `OMNI_META_STRING` supplies compatible tokens. Keys must be unique, and
    * replacements must not overlap other effective names or aliases. */
   // name_overrides :: {enumerator_name: external_name}
@@ -158,20 +158,26 @@ struct record_policy_t:
     "Record name overrides require static-string keys and values");
   static_assert(unique_keys<NameOverrides>::value,
     "Record override keys must be unique");
-  static_assert(non_overlapping_aliases<std::tuple<>, NameOverrides>::value,
-    "Record override names must not overlap");
 
   /** Replacement input/output names; all policy tables retain C++ name keys.
    * An overridden C++ name is accepted only if explicitly listed as an alias.
-   * Both names are `OMNI_META_STRING` tokens. */
+   * Both names are compile-time string tokens;
+   * `OMNI_META_STRING` supplies compatible tokens. */
   // name_overrides :: {field_name: external_name}
   NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_name_overrides;
 
+  static_assert(valid_alias_strings<AliasesByName>::value,
+    "Record aliases require pairs of static-string keys and alias tuples");
+  static_assert(unique_keys<AliasesByName>::value,
+    "Record alias keys must be unique");
+  static_assert(non_overlapping_aliases<AliasesByName, NameOverrides>::value,
+    "Record names and aliases must not overlap");
+
   /** Additional input names for each C++ field name.
-   * Each tuple starts with its C++ name, followed by aliases.
-   * Aliases must not overlap effective primary names or one another.
-   * Referenced names must outlive uses of the policy. */
+   * Entries pair a static-string C++ name with a tuple of static-string
+   * aliases. Aliases must not overlap effective primary names or one another.
+   */
   // aliases_by_name :: {field_name: [alias]}
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_aliases_by_name;
@@ -329,8 +335,8 @@ static constexpr const range_policy_t<> &range_policy =
 
 /** (QoL) Compile-time C++-name/replacement-name pairs.
  * names_dict :: (pair, ...) -> {cpp_name: external_name}
- * Both sides must provide constant-evaluable static `str()` text.
- * Record policies currently require the tokens supplied by OMNI_META_STRING. */
+ * Both sides must be compile-time string tokens.
+ */
 OMNI_CONSTRAINED_TEMPLATE((typename... Keys, typename... Values),
   (valid_override_strings<std::tuple<std::pair<Keys, Values>...>>::value))
 constexpr auto names_dict(const std::pair<Keys, Values> &...pairs)
@@ -365,8 +371,8 @@ constexpr auto defaults_dict(Pairs &&...pairs)
 }
 
 /** Alias-to-canonical-name lookup.
- * Opaque record alias resolvers are also accepted; their configuration cannot
- * be inspected by schema generation. Enum policies require static tables. */
+ * Standalone callable resolvers and flat groups are also accepted.
+ * Record and enum policy members require static tables. */
 template <typename Aliases>
 auto resolve_alias(const Aliases &aliases, compat::string_view alias)
   -> decltype(detail::resolve_alias(aliases, alias, 0)) {
@@ -387,13 +393,13 @@ OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
     std::tuple<>{});
 }
 
-/** Check static enum alias tables against the declared enumerator names. */
+/** Check static alias tables against the declared C++ names. */
 OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
   (valid_alias_strings<Aliases>::value))
 OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
   const Aliases &aliases) {
   return unique_keys<Aliases>::value
-    && detail::enum_aliases_match_names(names, aliases, std::tuple<>{});
+    && detail::aliases_match_names(names, aliases, std::tuple<>{});
 }
 
 /** Opaque resolvers retain responsibility for valid, unambiguous aliases. */
@@ -406,7 +412,7 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Policy),
   (is_enum_policy<Policy>::value))
 OMNI_CPP14_CONSTEXPR bool valid_enum_policy(const Names &names,
   const Policy &policy) {
-  return detail::check_enum_policy_names(names, policy);
+  return detail::check_policy_names(names, policy);
 }
 
 /** Check dictionary names and aliases against known field names.
@@ -459,8 +465,7 @@ namespace mapping {
 
 /** (QoL) Check policy names and callback contracts against a record.
  * Does not invoke validators or the finalizer. Typed dictionary keys avoid
- * probing a generic validator against unrelated fields. Opaque alias resolvers
- * retain responsibility for their returned names.
+ * probing a generic validator against unrelated fields.
  * Use with `static_assert` from C++14 when the policy is constant-evaluable;
  * C++11 and runtime policies can use the Boolean result at runtime. */
 OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Policy),

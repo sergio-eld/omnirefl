@@ -17,14 +17,10 @@ namespace {
 template <typename T>
 struct endpoint { T port; };
 
-struct endpoint_names {
-  omni::compat::optional<omni::compat::string_view> operator()(
-    omni::compat::string_view alias) const {
-    return alias == "service_port"
-      ? omni::compat::optional<omni::compat::string_view>{"port"}
-      : omni::compat::nullopt;
-  }
-};
+const auto endpoint_aliases =
+  std::make_tuple(std::make_pair(OMNI_META_STRING("port"),
+    std::make_tuple(OMNI_META_STRING("service_port"))));
+using endpoint_names = omni::compat::decay_t<decltype(endpoint_aliases)>;
 
 struct shifted_integer { int value; };
 

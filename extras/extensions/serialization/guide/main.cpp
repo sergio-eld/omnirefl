@@ -1875,7 +1875,8 @@ constexpr auto configure_record =
           OMNI_META_STRING("title"), OMNI_META_STRING("label")});
       })
       .tdm_aliases_by_name([](auto /*previous*/) {
-        return std::make_tuple(std::tuple{"title", "legacy"});
+        return std::make_tuple(std::pair{OMNI_META_STRING("title"),
+          std::tuple{OMNI_META_STRING("legacy")}});
       });
   };
 
@@ -1944,7 +1945,8 @@ const auto omni::ryml::cp::to_type<policy_aliases::task> =
   omni::ryml::reflected_scope::map_object_node.tdm_policy(
     [](omni::mapping::record_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return std::make_tuple(std::tuple{"title", "name"});
+        return std::make_tuple(std::pair{OMNI_META_STRING("title"),
+          std::tuple{OMNI_META_STRING("name")}});
       });
     });
 
@@ -1960,11 +1962,10 @@ const auto omni::ryml::cp::to_type<policy_aliases::status> =
     });
 
 /** Record and enum policies accept aliases through `.aliases_by_name`.
- * Enum aliases use pairs of a compile-time C++ name and an alias tuple;
+ * Entries pair a compile-time C++ name with an alias tuple;
  * overlapping names are rejected when the policy is instantiated.
  * `OMNI_META_STRING("busy")` works across standards; where class NTTPs are
  * supported, C++20 can spell it directly as `omni::nttp_string<"busy">{}`.
- * Record alias groups still start with the C++ name and aliases.
  * Here `name` supplies `title`, and `working` selects `status::busy`.
  * Aliases do not change output names. */
 TEST(advanced, policy_aliases) {
@@ -2349,7 +2350,8 @@ const auto to_type<customization_mapping::record> =
   reflected_scope::map_object_node.tdm_policy(
     [](omni::mapping::record_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return std::make_tuple(std::tuple{"count", "legacy_count"});
+        return std::make_tuple(std::pair{OMNI_META_STRING("count"),
+          std::tuple{OMNI_META_STRING("legacy_count")}});
       });
     });
 
@@ -2539,11 +2541,11 @@ TEST(customization_mapping, standard_range_insertion) {
 }
 
 /** Field aliases accept legacy documents while serialization keeps canonical
- * member names. Each tuple groups a canonical name with its aliases.
+ * member names. Each entry pairs a canonical name with its alias tuple.
  * A present canonical name takes precedence; duplicate policies apply
  * among aliases when the canonical name is absent.
- * Alias sets must not overlap other members' names or aliases. The dictionary
- * borrows its names; these literals have static storage. */
+ * Alias sets must not overlap other members' names or aliases; policies reject
+ * these collisions at compile time. */
 TEST(customization_mapping, field_aliases) {
   const omni::ryml::with_diagnostics_t result = omni::ryml::deserialize(
     omni::type<customization_mapping::record>,

@@ -437,6 +437,12 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
   auto result = omni::ryml::detail::make_node_accumulator(
     omni::ryml::detail::state_schema<T>::bind(context));
   assert(node.is_map());
+  static_assert(
+    valid_bound_record_names<
+      typename omni::meta_for<T>::accessible_data_members_t,
+      decltype(policy.name_overrides),
+      decltype(policy.aliases_by_name)>::value,
+    "Record policy keys or aliases conflict with members");
   assert((mapping::reflected_scope::detail::record_policy_check<Policy>{policy}(
     omni::reflected(omni::type_t<T>{}))));
 

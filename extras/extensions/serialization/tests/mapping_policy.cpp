@@ -52,14 +52,11 @@ struct increasing_interval {
   }
 };
 
-struct interval_aliases {
-  auto operator()(const std::tuple<> &) const
-    -> decltype(std::make_tuple(
-      std::make_tuple("begin", "start"), std::make_tuple("end", "finish"))) {
-    return std::make_tuple(
-      std::make_tuple("begin", "start"), std::make_tuple("end", "finish"));
-  }
-};
+const auto interval_aliases = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("begin"),
+    std::make_tuple(OMNI_META_STRING("start"))),
+  std::make_pair(OMNI_META_STRING("end"),
+    std::make_tuple(OMNI_META_STRING("finish"))));
 
 struct interval_validators {
   auto operator()(const std::tuple<> &) const
@@ -74,10 +71,11 @@ struct interval_validators {
   }
 };
 
-const auto interval_policy = omni::mapping::record_policy
-  .tdm_aliases_by_name(interval_aliases{})
-  .tdm_validate_fields(interval_validators{})
-  .tdm_finalize(omni::fn::default_value<increasing_interval>{});
+const auto interval_policy =
+  omni::mapping::record_policy
+    .tdm_aliases_by_name(omni::fn::constant(interval_aliases))
+    .tdm_validate_fields(interval_validators{})
+    .tdm_finalize(omni::fn::default_value<increasing_interval>{});
 
 struct include_statics {
   template <typename Policy>
@@ -142,17 +140,6 @@ struct positive_existing {
 
 const auto existing_policy = omni::mapping::record_policy
   .tdm_finalize(omni::fn::default_value<positive_existing>{});
-
-struct copy_only_aliases {
-  copy_only_aliases() = default;
-  copy_only_aliases(const copy_only_aliases &) = default;
-  copy_only_aliases(copy_only_aliases &&) = delete;
-
-  omni::compat::optional<string_view> operator()(string_view name) const {
-    return name == "legacy" ? omni::compat::make_optional(string_view{"name"})
-                            : omni::compat::nullopt;
-  }
-};
 
 struct owning_check {
   std::unique_ptr<int> limit;
@@ -703,11 +690,9 @@ INSTANTIATE_TEST_SUITE_P(fields, typed_key_policy_validation,
   });
 
 TEST(mapping_policy, functional_updates_preserve_other_properties) {
-  const omni::mapping::record_policy_t<
-    decltype(omni::mapping::record_policy.filter_fields),
-    std::tuple<>,
-    policy_examples::copy_only_aliases>
-    original{};
+  const auto original = omni::mapping::record_policy.tdm_aliases_by_name(
+    omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("name"),
+      std::make_tuple(OMNI_META_STRING("legacy"))))));
   const auto updated = original.tdm_filter_fields(omni::fn::identity{});
   EXPECT_EQ(omni::compat::string_view{"name"},
     omni::mapping::resolve_alias(updated.aliases_by_name, "legacy"));
