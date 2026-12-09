@@ -30,7 +30,6 @@ set_target_properties(benchmark.dependency_discovery PROPERTIES
     CXX_EXTENSIONS NO)
 omni_reflected_target(benchmark.dependency_discovery TIMINGS LOG_LEVEL silent)
 
-
 # Measure fresh instrumentation and compilation, rather than a prebuilt target.
 if(UNIX)
     enable_testing()

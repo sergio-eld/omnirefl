@@ -6002,7 +6002,8 @@ collected_dependencies recursively_collect_dependency_types(
 
     return compound_protocols
       .emplace(key,
-        lookup_compound_protocol(sema, point_of_instantiation, record, &callers))
+        lookup_compound_protocol(sema,
+          point_of_instantiation, record, &callers))
       .first->second;
   };
 
