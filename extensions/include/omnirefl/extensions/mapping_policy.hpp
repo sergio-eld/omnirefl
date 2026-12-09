@@ -126,24 +126,47 @@ struct enum_policy_t:
  */
 template <typename FilterFields =
             decltype(omni::fn::is_non_static && omni::fn::is_non_functional),
+  typename NameOverrides = std::tuple<>,
   typename AliasesByName = std::tuple<>,
   typename ValidateFields = std::tuple<>,
   typename Finalize = omni::fn::identity,
   typename KeepNulls = compat::monostate,
-  typename DefaultsByName = std::tuple<>,
-  typename NameOverrides = std::tuple<>>
+  typename DefaultsByName = std::tuple<>>
 struct record_policy_t:
-    detail::record_policy_updates<FilterFields, AliasesByName, ValidateFields,
-      Finalize, KeepNulls, DefaultsByName, NameOverrides> {
+    detail::record_policy_updates<FilterFields,
+      NameOverrides,
+      AliasesByName,
+      ValidateFields,
+      Finalize,
+      KeepNulls,
+      DefaultsByName> {
   using tdm_provider = detail::record_policy_updates<FilterFields,
-    AliasesByName, ValidateFields, Finalize, KeepNulls, DefaultsByName,
-    NameOverrides>;
+    NameOverrides,
+    AliasesByName,
+    ValidateFields,
+    Finalize,
+    KeepNulls,
+    DefaultsByName>;
 
   /** Unary predicate selecting fields to map; defaults to
    * `fn::is_non_static && fn::is_non_functional`. */
   // filter_fields :: field_meta_like -> bool_constant
   FilterFields filter_fields OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_filter_fields;
+
+  static_assert(valid_override_strings<NameOverrides>::value,
+    "Record name overrides require static-string keys and values");
+  static_assert(unique_keys<NameOverrides>::value,
+    "Record override keys must be unique");
+  static_assert(non_overlapping_aliases<std::tuple<>, NameOverrides>::value,
+    "Record override names must not overlap");
+
+  /** Replacement input/output names; all policy tables retain C++ name keys.
+   * An overridden C++ name is accepted only if explicitly listed as an alias.
+   * Both names are `OMNI_META_STRING` tokens. */
+  // name_overrides :: {field_name: external_name}
+  NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_name_overrides;
 
   /** Additional input names for each C++ field name.
    * Each tuple starts with its C++ name, followed by aliases.
@@ -165,6 +188,12 @@ struct record_policy_t:
   Finalize finalize OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_finalize;
 
+  static_assert(std::is_same<compat::monostate, KeepNulls>::value
+      || std::is_same<bool, KeepNulls>::value
+      || std::is_same<std::false_type, KeepNulls>::value
+      || std::is_same<std::true_type, KeepNulls>::value,
+    "record_policy_t keep_nulls must be compat::monostate, bool, " "or compat::bool_constant");
+
   /** Output policy for empty optional fields; ignored by input mappings.
    * `compat::monostate` inherits the output configuration. A `bool` or
    * `compat::bool_constant` overrides it: true keeps nulls, false omits. */
@@ -178,52 +207,38 @@ struct record_policy_t:
   DefaultsByName defaults_by_name OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_defaults_by_name;
 
-  /** Replacement input/output names; all policy tables retain C++ name keys.
-   * An overridden C++ name is accepted only if explicitly listed as an alias.
-   * Both names are `OMNI_META_STRING` tokens. */
-  // name_overrides :: {field_name: external_name}
-  NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_name_overrides;
-
-  static_assert(std::is_same<compat::monostate, KeepNulls>::value
-      || std::is_same<bool, KeepNulls>::value
-      || std::is_same<std::false_type, KeepNulls>::value
-      || std::is_same<std::true_type, KeepNulls>::value,
-    "record_policy_t keep_nulls must be compat::monostate, bool, "
-    "or compat::bool_constant");
-
 // Before C++17, aggregate bases need constructors for constexpr tdm_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr record_policy_t()
       : filter_fields{}
+      , name_overrides{}
       , aliases_by_name{}
       , validate_fields{}
       , finalize{}
       , keep_nulls{}
-      , defaults_by_name{}
-      , name_overrides{} {}
+      , defaults_by_name{} {}
 
   template <typename Filter,
+    typename Names,
     typename Aliases,
     typename Validators,
     typename Finish,
     typename Nulls,
-    typename Defaults,
-    typename Names = NameOverrides>
+    typename Defaults>
   constexpr record_policy_t(Filter &&filter,
+    Names &&names,
     Aliases &&aliases,
     Validators &&validators,
     Finish &&finish,
     Nulls &&nulls,
-    Defaults &&defaults,
-    Names &&names = Names{})
+    Defaults &&defaults)
       : filter_fields(std::forward<Filter>(filter))
+      , name_overrides(std::forward<Names>(names))
       , aliases_by_name(std::forward<Aliases>(aliases))
       , validate_fields(std::forward<Validators>(validators))
       , finalize(std::forward<Finish>(finish))
       , keep_nulls(std::forward<Nulls>(nulls))
-      , defaults_by_name(std::forward<Defaults>(defaults))
-      , name_overrides(std::forward<Names>(names)) {}
+      , defaults_by_name(std::forward<Defaults>(defaults)) {}
 #endif
 };
 

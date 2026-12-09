@@ -45,10 +45,11 @@ const auto from_type<endpoint<T>> = [](auto state,
 };
 
 template <typename T>
-const auto to_type<endpoint<T>> =
-  compose::with_node_check<core::expect_object_node>(
-    reflected_scope::map_object_node_t<mapping::record_policy_t<
-        decltype(mapping::record_policy.filter_fields), endpoint_names>>{});
+const auto to_type<endpoint<T>> = compose::with_node_check<
+  core::expect_object_node>(reflected_scope::map_object_node_t<
+  mapping::record_policy_t<decltype(mapping::record_policy.filter_fields),
+    std::tuple<>,
+    endpoint_names>>{});
 #else
 template <typename T>
 struct from_type_t<endpoint<T>> {
@@ -66,15 +67,16 @@ template <typename T>
 struct to_type_t<endpoint<T>> {
   // Delegate because the mapper is final: `.tdm_` updates return its own type
   // and cannot preserve members added by derived registrations.
-  static constexpr auto composed_mapping()
-    -> decltype(compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<mapping::record_policy_t<
-        decltype(mapping::record_policy.filter_fields),
-        endpoint_names>>{})) {
+  static constexpr auto composed_mapping() -> decltype(compose::with_node_check<
+    core::expect_object_node>(reflected_scope::map_object_node_t<
+    mapping::record_policy_t<decltype(mapping::record_policy.filter_fields),
+      std::tuple<>,
+      endpoint_names>>{})) {
     return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<mapping::record_policy_t<
-        decltype(mapping::record_policy.filter_fields),
-        endpoint_names>>{});
+      reflected_scope::map_object_node_t<
+        mapping::record_policy_t<decltype(mapping::record_policy.filter_fields),
+          std::tuple<>,
+          endpoint_names>>{});
   }
 
   template <typename... Args>
