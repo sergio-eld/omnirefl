@@ -5770,10 +5770,6 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
     callbacks.pop_back();
   }};
 
-  auto *std_namespace = sema.getStdNamespace();
-  if (!std_namespace)
-    return std::nullopt;
-
   clang::EnterExpressionEvaluationContext evaluation(sema,
     clang::Sema::ExpressionEvaluationContext::ConstantEvaluated);
   clang::Sema::ContextRAII context(sema, sema.Context.getTranslationUnitDecl());
@@ -5806,18 +5802,6 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
     lookup(sema.Context.getTranslationUnitDecl(), "omni"));
   if (!omni_namespace)
     return std::nullopt;
-
-  // std::array is homogeneous: its existing value_type route is constant
-  // cost. Enumerating tuple_element would scale with the buffer's length.
-  if (const auto *specialization =
-        llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(record)) {
-    const auto *array = llvm::dyn_cast_or_null<clang::ClassTemplateDecl>(
-      lookup(std_namespace, "array"));
-    if (array
-      && array->getCanonicalDecl()
-        == specialization->getSpecializedTemplate()->getCanonicalDecl())
-      return std::nullopt;
-  }
 
   for (const auto &[size_name, element_name] :
     std::array{std::pair{"tuple_size"sv, "tuple_element"sv},

@@ -19,16 +19,23 @@ int outer(omni::type_t<T> type) {
   return inner(type);
 }
 
-struct first_record {
+// These names pass the candidate filter but have no tuple protocol. A missed
+// probe must preserve the caller index for the next reflected root.
+namespace first {
+struct tuple {
   int value;
 };
-struct second_record {
+} // namespace first
+
+namespace second {
+struct tuple {
   int value;
 };
+} // namespace second
 
 } // namespace
 
 int main() {
-  return outer(omni::type_t<first_record>{})
-    + outer(omni::type_t<second_record>{});
+  return outer(omni::type_t<first::tuple>{})
+    + outer(omni::type_t<second::tuple>{});
 }
