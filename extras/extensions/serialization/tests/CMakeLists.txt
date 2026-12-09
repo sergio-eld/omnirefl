@@ -111,7 +111,9 @@ foreach(_standard IN LISTS _supported_cpp_standards)
         enum_alias_primary_collision enum_alias_override_collision
         enum_alias_bound_collision enum_alias_unknown_target
         duplicate_dictionary_lookup nonstatic_record_override
-        duplicate_record_override_keys overlapping_record_overrides)
+        duplicate_record_override_keys overlapping_record_overrides
+        nonstatic_record_alias record_alias_primary_collision
+        record_alias_bound_collision)
     if(_standard GREATER_EQUAL 14)
         list(APPEND _negative_cases conflicting_mapping)
     endif()
@@ -129,11 +131,13 @@ foreach(_standard IN LISTS _supported_cpp_standards)
             OR _case STREQUAL "conflicting_mapping"
             OR _case STREQUAL "enum_alias_bound_collision"
             OR _case STREQUAL "enum_alias_unknown_target"
+            OR _case STREQUAL "record_alias_bound_collision"
             OR _case STREQUAL "duplicate_dictionary_lookup")
             omni_reflected_target(${_target})
         endif()
         if(_case STREQUAL "enum_alias_bound_collision"
-            OR _case STREQUAL "enum_alias_unknown_target")
+            OR _case STREQUAL "enum_alias_unknown_target"
+            OR _case STREQUAL "record_alias_bound_collision")
             target_compile_definitions(${_target} PRIVATE NDEBUG)
         endif()
         if(_case STREQUAL "missing_mapping")
@@ -158,7 +162,14 @@ foreach(_standard IN LISTS _supported_cpp_standards)
         elseif(_case STREQUAL "duplicate_record_override_keys")
             set(_message "Record override keys must be unique")
         elseif(_case STREQUAL "overlapping_record_overrides")
-            set(_message "Record override names must not overlap")
+            set(_message "Record names and aliases must not overlap")
+        elseif(_case STREQUAL "record_alias_primary_collision")
+            set(_message "Record names and aliases must not overlap")
+        elseif(_case STREQUAL "nonstatic_record_alias")
+            set(_message
+                "Record aliases require pairs of static-string keys and alias tuples")
+        elseif(_case STREQUAL "record_alias_bound_collision")
+            set(_message "Record policy keys or aliases conflict with members")
         elseif(_case STREQUAL "nonstatic_enum_alias_key"
             OR _case STREQUAL "nonstatic_enum_alias")
             set(_message

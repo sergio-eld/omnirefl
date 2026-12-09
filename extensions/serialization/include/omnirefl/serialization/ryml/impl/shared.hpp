@@ -383,8 +383,8 @@ struct enum_name_source {
 template <typename Enum, std::size_t... Index>
 constexpr auto enum_names(compat::index_sequence<Index...>)
   -> omni::detail::dictionary::key_names<sizeof...(Index)> {
-  return {{omni::detail::static_text_view::of<
-    enum_name_source<Enum, Index>>()...}};
+  return {
+    {omni::detail::static_text_view::of<enum_name_source<Enum, Index>>()...}};
 }
 
 template <typename Enum, typename Policy>
@@ -398,18 +398,52 @@ struct valid_bound_enum_policy<Enum, mapping::enum_policy_t<>>:
 template <typename Enum, typename... Pairs, typename Overrides>
 struct valid_bound_enum_policy<Enum,
     mapping::enum_policy_t<Overrides, std::tuple<Pairs...>>> {
-  static constexpr bool value = mapping::detail::all_names_known(
+  static constexpr bool value =
+    mapping::detail::all_names_known(
       enum_names<Enum>(compat::make_index_sequence<
-          omni::meta_for<Enum>::enumerators().size()>{}),
-      mapping::detail::enum_policy_names<
-        std::tuple<Pairs...>, Overrides>::get())
-    && mapping::detail::non_overlapping_names(enum_names<Enum>(
-        compat::make_index_sequence<
-          omni::meta_for<Enum>::enumerators().size()>{}),
+        omni::meta_for<Enum>::enumerators().size()>{}),
+      mapping::detail::policy_names<std::tuple<Pairs...>, Overrides>::get())
+    && mapping::detail::non_overlapping_names(
+      enum_names<Enum>(compat::make_index_sequence<
+        omni::meta_for<Enum>::enumerators().size()>{}),
       mapping::detail::alias_spellings<
-        mapping::detail::enum_alias_strings<Pairs...>>::get(),
+        mapping::detail::alias_strings<Pairs...>>::get(),
       type_t<Overrides>{});
 };
+
+// Names depend only on token and metadata types. Do not construct policy
+// callbacks merely to validate their tables, especially in C++11.
+// Select the empty case before expanding metadata. The Boolean also avoids
+// competing variadic partial specializations in C++11.
+template <typename Fields,
+  typename Names,
+  typename Aliases,
+  bool Empty = (std::tuple_size<Names>::value == 0
+    && std::tuple_size<Aliases>::value == 0)>
+struct valid_bound_record_names;
+
+template <typename... Meta, typename Names, typename... Pair>
+struct valid_bound_record_names<std::tuple<omni::data_member_meta_t<Meta>...>,
+  Names,
+  std::tuple<Pair...>,
+  false> {
+  static constexpr bool value =
+    mapping::detail::all_names_known(
+      omni::detail::dictionary::key_names<sizeof...(Meta)>{
+        {omni::data_member_meta_t<Meta>::name()...}},
+      mapping::detail::policy_names<std::tuple<Pair...>, Names>::get())
+    && mapping::detail::non_overlapping_names(
+      omni::detail::dictionary::key_names<sizeof...(Meta)>{
+        {omni::data_member_meta_t<Meta>::name()...}},
+      mapping::detail::alias_spellings<
+        mapping::detail::alias_strings<Pair...>>::get(),
+      type_t<Names>{});
+};
+
+// The ordinary policy needs no name checks or per-field instantiation.
+template <typename Fields, typename Names, typename Aliases>
+struct valid_bound_record_names<Fields, Names, Aliases, true>:
+    std::true_type {};
 
 // Select field types from the pack; elements are never accessed by index.
 template <typename Predicate, typename Selected, typename... Field>

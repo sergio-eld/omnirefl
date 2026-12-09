@@ -51,22 +51,10 @@ constexpr std::size_t static_string_find(std::size_t position) {
 struct static_text_view {
   template <typename String>
   static constexpr compat::string_view of() {
-    return source(static_cast<compat::remove_cv_t<String> *>(nullptr));
-  }
-
-private:
-  template <typename String>
-  static constexpr compat::string_view source(String *) {
     return make(String::str());
   }
 
-  // Library tokens expose NTS through str(); view() retains embedded NULs.
-  template <typename... Strings>
-  static constexpr compat::string_view source(
-    cpp11_static_string<Strings...> *) {
-    return cpp11_static_string<Strings...>::view();
-  }
-
+private:
   static constexpr std::size_t length(const char *text) {
 #if 201402L <= OMNI_CPLUSPLUS
     std::size_t size = 0;
@@ -86,19 +74,6 @@ private:
     return text;
   }
 };
-
-// A constexpr view can still point into mutable storage. Require each
-// character to be a constant expression as well as the pointer and size.
-template <char...>
-struct static_string_value {};
-
-template <typename T, std::size_t... Index>
-auto static_string_characters(compat::index_sequence<Index...>)
-  -> static_string_value<static_text_view::of<T>()[Index]...>;
-
-template <typename T>
-using static_string_characters_t = decltype(static_string_characters<T>(
-  compat::make_index_sequence<static_text_view::of<T>().size()>{}));
 
 // Function templates cannot be partially specialized. Callers still use the
 // value-returning string_length<String>(); representations select its source.

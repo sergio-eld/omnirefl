@@ -17,31 +17,6 @@ namespace {
 
 using string_view = omni::compat::string_view;
 
-namespace examples {
-
-struct runtime_endpoint { std::string host; };
-
-struct runtime_aliases {
-  bool legacy;
-
-  omni::compat::optional<string_view> operator()(string_view alias) const {
-    return this->legacy && alias == "hostname"
-      ? omni::compat::optional<string_view>{"host"}
-      : omni::compat::nullopt;
-  }
-};
-
-struct copy_only_name_by_alias {
-  copy_only_name_by_alias() = default;
-  copy_only_name_by_alias(const copy_only_name_by_alias &) = default;
-
-  omni::compat::optional<string_view> operator()(string_view) const {
-    return string_view{"host"};
-  }
-};
-
-} // namespace examples
-
 namespace tests {
 
 TEST(alias_lookup, resolves_aliases_from_unsorted_groups_and_a_copy) {
@@ -216,165 +191,6 @@ TEST(to_record_aliases, default_has_no_alias_mapping) {
 }
 #endif
 
-#if 0
-// TODO: [high] Migrate alias configuration to the model customization API.
-TEST(to_record_aliases, dictionary_replaces_the_previous_resolver) {
-  const auto original =
-    map_object_node.tdm_name_by_alias(
-      [](const decltype(map_object_node.name_by_alias) &) {
-        return omni::ryml::aliases_dict(std::make_tuple("host", "hostname"));
-      });
-
-  const auto retained = original.tdm_name_by_alias(omni::fn::identity{});
-  EXPECT_EQ(original.name_by_alias("hostname"),
-    retained.name_by_alias("hostname"));
-
-  const auto replacement = original.tdm_name_by_alias(
-    [](const decltype(original.name_by_alias) &) {
-      return omni::ryml::aliases_dict(std::make_tuple("port", "service_port"));
-    });
-
-  const auto hostname = original.name_by_alias("hostname");
-  EXPECT_TRUE(hostname);
-  if (hostname)
-    EXPECT_EQ("host", *hostname);
-
-  EXPECT_FALSE(original.name_by_alias("service_port"));
-  const auto service_port = replacement.name_by_alias("service_port");
-  EXPECT_TRUE(service_port);
-  if (service_port)
-    EXPECT_EQ("port", *service_port);
-
-  EXPECT_FALSE(replacement.name_by_alias("hostname"));
-}
-#endif
-
-#if 0
-// TODO: [high] Migrate alias configuration to the model customization API.
-TEST(to_record_aliases, supports_runtime_configuration_per_instance) {
-  const auto legacy =
-    map_object_node.tdm_name_by_alias(
-      [](const decltype(map_object_node.name_by_alias) &) {
-        return examples::runtime_aliases{/*legacy=*/true};
-      });
-
-  const auto current =
-    map_object_node.tdm_name_by_alias(
-      [](const decltype(map_object_node.name_by_alias) &) {
-        return examples::runtime_aliases{/*legacy=*/false};
-      });
-
-  const auto hostname = legacy.name_by_alias("hostname");
-
-  EXPECT_TRUE(hostname);
-  if (hostname)
-    EXPECT_EQ("host", *hostname);
-
-  EXPECT_FALSE(current.name_by_alias("hostname"));
-}
-#endif
-
-class runtime_record_aliases: public testing::TestWithParam<bool> {};
-
-TEST_P(runtime_record_aliases, maps_using_the_resolvers_runtime_state) {
-  // The same resolver type accepts the alias only in legacy mode.
-  const bool legacy = GetParam();
-  const auto policy = omni::mapping::record_policy
-    .tdm_aliases_by_name([legacy](const std::tuple<> &) {
-      return examples::runtime_aliases{legacy};
-    });
-  const auto compositor = omni::ryml::reflected_scope::map_object_node
-    .tdm_policy([&policy](const omni::mapping::record_policy_t<> &) {
-      return policy;
-    });
-
-  for (const std::string document : {R"({"hostname": "localhost"})",
-         "hostname: localhost\n"}) {
-    SCOPED_TRACE(document);
-
-    auto tree = omni::ryml::core::parse(document);
-    EXPECT_TRUE(tree);
-    if (!tree)
-      continue;
-
-    const omni::ryml::config_t<> options{};
-    examples::runtime_endpoint into{/*host=*/"unchanged"};
-    const auto mapped = serialization_test::map_using(options, compositor,
-      &into, tree->crootref());
-
-    EXPECT_EQ(legacy, bool(mapped.value));
-    EXPECT_EQ(legacy ? "localhost" : "unchanged", into.host);
-    EXPECT_EQ(legacy ? 0u : 1u, mapped.diagnostics.issues.size());
-    for (const auto &issue : mapped.diagnostics.issues) {
-      EXPECT_EQ(omni::json::issue_code::unknown_field, issue.reason);
-      EXPECT_EQ("/hostname", omni::ryml::detail::render_path(issue.path));
-      EXPECT_FALSE(issue.warning);
-    }
-  }
-}
-
-INSTANTIATE_TEST_SUITE_P(configuration,
-  runtime_record_aliases,
-  testing::Bool(),
-  [](const testing::TestParamInfo<bool> &info) {
-    return info.param ? "legacy" : "current";
-  });
-
-#if 0
-// TODO: [high] Migrate alias configuration to the model customization API.
-TEST(to_record_aliases, accepts_a_callable_with_only_a_copy_constructor) {
-  const examples::copy_only_name_by_alias resolver{};
-  const auto compositor =
-    map_object_node.tdm_name_by_alias(
-      [&resolver](const decltype(map_object_node.name_by_alias) &) {
-        return resolver;
-      });
-
-  const auto hostname = compositor.name_by_alias("hostname");
-  EXPECT_TRUE(hostname);
-  if (hostname)
-    EXPECT_EQ("host", *hostname);
-}
-#endif
-
-#if 0
-// TODO: [high] Migrate alias configuration to the model customization API.
-TEST(to_record_aliases, checks_the_callable_when_configured) {
-  const auto compositor =
-    map_object_node.tdm_name_by_alias(
-      [](const decltype(map_object_node.name_by_alias) &) {
-        return [](string_view alias) -> omni::compat::optional<string_view> {
-          return alias == "hostname"
-            ? omni::compat::optional<string_view>{"host"}
-            : omni::compat::nullopt;
-        };
-      });
-
-  const auto hostname = compositor.name_by_alias("hostname");
-
-  EXPECT_TRUE(hostname);
-  if (hostname)
-    EXPECT_EQ("host", *hostname);
-
-  // Enable independently to inspect an invalid argument or return type.
-#if 0
-  (void)map_object_node.tdm_name_by_alias(
-    [](const decltype(map_object_node.name_by_alias) &) {
-      return [](int) -> omni::compat::optional<string_view> {
-        return omni::compat::nullopt;
-      };
-    });
-#endif
-
-#if 0
-  (void)map_object_node.tdm_name_by_alias(
-    [](const decltype(map_object_node.name_by_alias) &) {
-      return [](string_view) -> string_view { return "host"; };
-    });
-#endif
-}
-#endif
-
 } // namespace tests
 } // namespace
 
@@ -388,29 +204,17 @@ struct endpoint_with_retries {
 };
 
 struct optional_endpoint { omni::compat::optional<int> port; };
-struct endpoint_with_owned_alias { int default_service_port; };
 struct cluster {
   endpoint primary;
   std::vector<endpoint> peers;
 };
 
-struct endpoint_names {
-  omni::compat::optional<string_view> operator()(string_view alias) const {
-    static const auto names = omni::ryml::aliases_dict(
-      std::make_tuple("port", "service_port", "listen_port", "legacy/port"),
-      std::make_tuple("absent", "not_a_member"));
-
-    return names(alias);
-  }
-};
-
-struct owned_endpoint_names {
-  omni::compat::optional<std::string> operator()(string_view alias) const {
-    return alias == "service_port"
-      ? omni::compat::optional<std::string>{"default_service_port"}
-      : omni::compat::nullopt;
-  }
-};
+const auto endpoint_aliases = std::make_tuple(std::make_pair(
+  OMNI_META_STRING("port"),
+  std::make_tuple(OMNI_META_STRING("service_port"),
+    OMNI_META_STRING("listen_port"),
+    OMNI_META_STRING("legacy/port"))));
+using endpoint_names = omni::compat::decay_t<decltype(endpoint_aliases)>;
 
 } // namespace alias_models
 } // namespace
@@ -464,21 +268,6 @@ struct to_type_t<alias_models::optional_endpoint> {
   }
 };
 
-template <>
-struct to_type_t<alias_models::endpoint_with_owned_alias> {
-  template <typename State>
-  auto operator()(State state,
-    ::ryml::ConstNodeRef node,
-    alias_models::endpoint_with_owned_alias *into) const
-    -> with_diagnostics_t<compat::monostate> {
-    return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<omni::mapping::record_policy_t<
-        decltype(omni::mapping::record_policy.filter_fields),
-        std::tuple<>,
-        alias_models::owned_endpoint_names>>{})(std::move(state), node, into);
-  }
-};
-
 } // namespace cp
 } // namespace ryml
 } // namespace omni
@@ -488,18 +277,6 @@ namespace {
 using omni::json::duplicate_policy;
 using omni::json::unknown_policy;
 using omni::json::issue_code;
-
-TEST(record_aliases, accepts_owned_canonical_names) {
-  const auto result = serialization_test::deserialize(
-    omni::type_t<alias_models::endpoint_with_owned_alias>{},
-    R"({"service_port": 7})");
-
-  EXPECT_TRUE(result.value);
-  if (result.value) {
-    EXPECT_EQ(7, result.value->default_service_port);
-  }
-  EXPECT_TRUE(result.diagnostics.issues.empty());
-}
 
 struct alias_issue {
   issue_code reason;
@@ -555,9 +332,6 @@ const alias_case alias_cases[]{
   {"warn_unknown", R"({"service_port": 7, "other": 8})",
     duplicate_policy::reject, unknown_policy::allow | unknown_policy::warn,
     7, {{issue_code::unknown_field, "/other", true}}},
-  {"unmatched_target", R"({"not_a_member": 8, "port": 7})",
-    duplicate_policy::reject, unknown_policy::reject, omni::compat::nullopt,
-    {{issue_code::unknown_field, "/not_a_member", false}}},
   {"invalid_alias_value", R"({"service_port": "wrong"})",
     duplicate_policy::reject, unknown_policy::reject, omni::compat::nullopt,
     {{issue_code::unexpected_kind, "/service_port", false}}},

@@ -17,16 +17,13 @@
 namespace omni {
 namespace traits {
 
-/** Whether T::str() supplies constant-evaluable character text.
- * Accepts both null-terminated text and compat::string_view, independently of
- * the concrete static-string implementation. */
+/** Whether T is a library compile-time string token. */
 template <typename T, typename = void>
 struct is_static_string: std::false_type {};
 
-template <typename T>
-struct is_static_string<T, compat::void_t<
-  decltype(compat::string_view{T::str()}),
-  omni::detail::static_string_characters_t<T>>>: std::true_type {};
+// The C++20 nttp_string spelling uses the same static string storage.
+template <typename... Strings>
+struct is_static_string<cpp11_static_string<Strings...>>: std::true_type {};
 
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
 template <typename T>

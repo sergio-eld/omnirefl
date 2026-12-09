@@ -18,17 +18,20 @@ struct settings {
   status current_state;
 };
 
-const auto record_policy = omni::mapping::record_policy
-  .tdm_name_overrides(omni::fn::constant(omni::mapping::names_dict(
-    std::make_pair(OMNI_META_STRING("retry_count"),
-      OMNI_META_STRING("retry-count")),
-    std::make_pair(OMNI_META_STRING("current_state"), OMNI_META_STRING("state")))))
-  .tdm_aliases_by_name(omni::fn::constant(std::make_tuple(
-    std::make_tuple("retry_count", "retries"))))
-  .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
-    std::make_pair("retry_count", omni::fn::constant(3)))))
-  .tdm_validate_fields(omni::fn::constant(omni::mapping::validators_dict(
-    std::make_pair("retry_count", omni::fn::expect::non_negative))));
+const auto record_policy =
+  omni::mapping::record_policy
+    .tdm_name_overrides(omni::fn::constant(omni::mapping::names_dict(
+      std::make_pair(OMNI_META_STRING("retry_count"),
+        OMNI_META_STRING("retry-count")),
+      std::make_pair(OMNI_META_STRING("current_state"),
+        OMNI_META_STRING("state")))))
+    .tdm_aliases_by_name(omni::fn::constant(
+      std::make_tuple(std::make_pair(OMNI_META_STRING("retry_count"),
+        std::make_tuple(OMNI_META_STRING("retries"))))))
+    .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
+      std::make_pair("retry_count", omni::fn::constant(3)))))
+    .tdm_validate_fields(omni::fn::constant(omni::mapping::validators_dict(
+      std::make_pair("retry_count", omni::fn::expect::non_negative))));
 
 const auto enum_policy = omni::mapping::enum_policy
   .tdm_name_overrides(omni::fn::constant(omni::mapping::names_dict(
