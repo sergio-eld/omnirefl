@@ -5715,13 +5715,17 @@ struct compound_protocol {
   std::vector<const clang::Type *> elements;
 };
 
-// TODO: [medium] Reduce protocol probes: consider a type registration macro,
-// or a `tuple`/`variant` name prefilter followed by protocol validation.
-// Preserve discovery for custom types whose names differ.
+// TODO: [medium] Consider explicit type registration to admit custom
+// tuple/variant types whose names do not pass the name prefilter.
 std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
   const clang::CXXRecordDecl *record,
   ast::caller_cache *callers) {
+  // Names only narrow candidates; the registered protocol must still match.
+  const auto name = record->getName();
+  if (name != "tuple" && name != "variant" && name != "pair")
+    return std::nullopt;
+
   // Replacing the tuple/variant-by-name ad hoc with trait lookup means ordinary
   // class dependencies are probed too. Example: nested generic reads of:
   //   struct first { std::string name; };
