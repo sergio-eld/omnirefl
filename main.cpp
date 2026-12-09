@@ -5715,17 +5715,10 @@ struct compound_protocol {
   std::vector<const clang::Type *> elements;
 };
 
-// TODO: [medium] Consider explicit type registration to admit custom
-// tuple/variant types whose names do not pass the name prefilter.
 std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
   const clang::CXXRecordDecl *record,
   ast::caller_cache *callers) {
-  // Names only narrow candidates; the registered protocol must still match.
-  const auto name = record->getName();
-  if (name != "tuple" && name != "variant" && name != "pair")
-    return std::nullopt;
-
   // Trait discovery replaced the tuple/variant-by-name ad hoc. Without the
   // prefilter, two roots containing std::string both probe its undefined
   // tuple_size. The same miss is possible for admitted names, e.g. a user
@@ -5992,6 +5985,15 @@ collected_dependencies recursively_collect_dependency_types(
         std::optional<compound_protocol>>{}](
       const clang::CXXRecordDecl *record) mutable
     -> const std::optional<compound_protocol> & {
+    // TODO: [medium] Consider explicit type registration to admit custom
+    // tuple/variant types whose declared names do not pass this prefilter.
+    // Matching traits still determine the elements; names only narrow candidates.
+    const auto name = record->getName();
+    if (name != "tuple" && name != "variant" && name != "pair") {
+      static const std::optional<compound_protocol> no_protocol;
+      return no_protocol;
+    }
+
     const auto key = record->getCanonicalDecl();
     if (const auto found = compound_protocols.find(key);
       found != compound_protocols.end())

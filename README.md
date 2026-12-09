@@ -754,9 +754,9 @@ Additional reflected types are discovered through:
 - variant alternatives exposed by `omni::variant_alternative<I, T>::type`,
   enumerated using `omni::variant_size<T>::value`
 
-Tuple/variant discovery considers types named `pair`, `tuple`, or `variant`
-(unqualified, in any namespace), and requires the corresponding traits. Other
-names can still expose dependencies through the public member aliases above.
+Tuple/variant discovery considers declared class names `pair`, `tuple`, or
+`variant` (unqualified, in any namespace), and requires the corresponding traits.
+Other names can still expose dependencies through the public member aliases above.
 
 The traits in `<omnirefl/traits.hpp>` use the standard tuple/variant protocols
 by default and can be specialized for custom types. Extensions register their
