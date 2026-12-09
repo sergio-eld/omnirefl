@@ -1518,27 +1518,28 @@ namespace custom_variant {
 
 // The variant implementation need not expose its storage to reflection.
 template <typename... Alternative>
-class choice;
+class variant;
 
 struct message { std::string text; };
-struct root { using type = choice<message, int>; };
+struct root { using type = variant<message, int>; };
 
 } // namespace custom_variant
 
 // Qualified specializations also work when the names import standard traits.
 template <typename... Alternative>
-struct omni::variant_size<custom_variant::choice<Alternative...>>:
+struct omni::variant_size<custom_variant::variant<Alternative...>>:
     std::integral_constant<std::size_t, sizeof...(Alternative)> {};
 
 template <std::size_t Index, typename... Alternative>
 struct omni::variant_alternative<Index,
-  custom_variant::choice<Alternative...>>:
+  custom_variant::variant<Alternative...>>:
     std::tuple_element<Index, std::tuple<Alternative...>> {};
 
 /** Specialize `omni::variant_alternative` to expose alternative types;
  * `omni::variant_size` supplies their count. Custom tuples use
  * `omni::tuple_element` and `omni::tuple_size` instead. Existing standard
- * protocols work by default.
+ * protocols work by default. Candidate types must be named `pair`, `tuple`,
+ * or `variant`, in any namespace.
  * These traits enable dependency discovery; they do not provide visitation or
  * serialization.
  */

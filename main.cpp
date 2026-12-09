@@ -5726,14 +5726,12 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   if (name != "tuple" && name != "variant" && name != "pair")
     return std::nullopt;
 
-  // Replacing the tuple/variant-by-name ad hoc with trait lookup means ordinary
-  // class dependencies are probed too. Example: nested generic reads of:
-  //   struct first { std::string name; };
-  //   struct second { std::string name; };
-  // Both probe `std::tuple_size<std::string>`, which has no definition.
-  // Clearing the caller index on that miss forces another whole-AST scan for
-  // the second root. Observe synthesis so new definitions still invalidate the
-  // index.
+  // Trait discovery replaced the tuple/variant-by-name ad hoc. Without the
+  // prefilter, two roots containing std::string both probe its undefined
+  // tuple_size. The same miss is possible for admitted names, e.g. a user
+  // record named tuple with no tuple_size specialization. Clearing the caller
+  // index on each miss forces another whole-AST scan for the next root.
+  // Observe synthesis so only potentially new definitions invalidate the index.
   struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
     ast::caller_cache *cache;
 
