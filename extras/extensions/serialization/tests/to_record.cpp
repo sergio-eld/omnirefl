@@ -427,13 +427,10 @@ struct to_type_t<alias_models::endpoint> {
     alias_models::endpoint *into) const
     -> with_diagnostics_t<compat::monostate> {
     return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<
-        omni::mapping::record_policy_t<
-          decltype(omni::mapping::record_policy.filter_fields),
-          alias_models::endpoint_names>>{})(
-        std::move(state),
-        node,
-        into);
+      reflected_scope::map_object_node_t<omni::mapping::record_policy_t<
+        decltype(omni::mapping::record_policy.filter_fields),
+        std::tuple<>,
+        alias_models::endpoint_names>>{})(std::move(state), node, into);
   }
 };
 
@@ -445,13 +442,10 @@ struct to_type_t<alias_models::endpoint_with_retries> {
     alias_models::endpoint_with_retries *into) const
     -> with_diagnostics_t<compat::monostate> {
     return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<
-        omni::mapping::record_policy_t<
-          decltype(omni::mapping::record_policy.filter_fields),
-          alias_models::endpoint_names>>{})(
-        std::move(state),
-        node,
-        into);
+      reflected_scope::map_object_node_t<omni::mapping::record_policy_t<
+        decltype(omni::mapping::record_policy.filter_fields),
+        std::tuple<>,
+        alias_models::endpoint_names>>{})(std::move(state), node, into);
   }
 };
 
@@ -463,13 +457,10 @@ struct to_type_t<alias_models::optional_endpoint> {
     alias_models::optional_endpoint *into) const
     -> with_diagnostics_t<compat::monostate> {
     return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<
-        omni::mapping::record_policy_t<
-          decltype(omni::mapping::record_policy.filter_fields),
-          alias_models::endpoint_names>>{})(
-        std::move(state),
-        node,
-        into);
+      reflected_scope::map_object_node_t<omni::mapping::record_policy_t<
+        decltype(omni::mapping::record_policy.filter_fields),
+        std::tuple<>,
+        alias_models::endpoint_names>>{})(std::move(state), node, into);
   }
 };
 
@@ -481,13 +472,10 @@ struct to_type_t<alias_models::endpoint_with_owned_alias> {
     alias_models::endpoint_with_owned_alias *into) const
     -> with_diagnostics_t<compat::monostate> {
     return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<
-        omni::mapping::record_policy_t<
-          decltype(omni::mapping::record_policy.filter_fields),
-          alias_models::owned_endpoint_names>>{})(
-        std::move(state),
-        node,
-        into);
+      reflected_scope::map_object_node_t<omni::mapping::record_policy_t<
+        decltype(omni::mapping::record_policy.filter_fields),
+        std::tuple<>,
+        alias_models::owned_endpoint_names>>{})(std::move(state), node, into);
   }
 };
 

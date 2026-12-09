@@ -110,7 +110,8 @@ foreach(_standard IN LISTS _supported_cpp_standards)
         nonstatic_enum_alias_key nonstatic_enum_alias
         enum_alias_primary_collision enum_alias_override_collision
         enum_alias_bound_collision enum_alias_unknown_target
-        duplicate_dictionary_lookup)
+        duplicate_dictionary_lookup nonstatic_record_override
+        duplicate_record_override_keys overlapping_record_overrides)
     if(_standard GREATER_EQUAL 14)
         list(APPEND _negative_cases conflicting_mapping)
     endif()
@@ -151,6 +152,13 @@ foreach(_standard IN LISTS _supported_cpp_standards)
             set(_message "Dictionary keys must be unique")
         elseif(_case STREQUAL "duplicate_enum_alias_keys")
             set(_message "Enum alias keys must be unique")
+        elseif(_case STREQUAL "nonstatic_record_override")
+            set(_message
+                "Record name overrides require static-string keys and values")
+        elseif(_case STREQUAL "duplicate_record_override_keys")
+            set(_message "Record override keys must be unique")
+        elseif(_case STREQUAL "overlapping_record_overrides")
+            set(_message "Record override names must not overlap")
         elseif(_case STREQUAL "nonstatic_enum_alias_key"
             OR _case STREQUAL "nonstatic_enum_alias")
             set(_message

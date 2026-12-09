@@ -705,14 +705,19 @@ INSTANTIATE_TEST_SUITE_P(fields, typed_key_policy_validation,
 TEST(mapping_policy, functional_updates_preserve_other_properties) {
   const omni::mapping::record_policy_t<
     decltype(omni::mapping::record_policy.filter_fields),
-    policy_examples::copy_only_aliases> original{};
+    std::tuple<>,
+    policy_examples::copy_only_aliases>
+    original{};
   const auto updated = original.tdm_filter_fields(omni::fn::identity{});
   EXPECT_EQ(omni::compat::string_view{"name"},
     omni::mapping::resolve_alias(updated.aliases_by_name, "legacy"));
 
   using owning_policy = omni::mapping::record_policy_t<
-    decltype(omni::mapping::record_policy.filter_fields), std::tuple<>,
-    std::tuple<>, policy_examples::owning_check>;
+    decltype(omni::mapping::record_policy.filter_fields),
+    std::tuple<>,
+    std::tuple<>,
+    std::tuple<>,
+    policy_examples::owning_check>;
   static_assert(!omni::compat::is_invocable<policy_examples::update_aliases,
     const owning_policy &>::value,
     "A const update cannot copy a move-only property");
