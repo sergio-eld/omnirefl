@@ -6,6 +6,9 @@
 
 namespace {
 
+// Both wrappers precede the records so completeness checks must follow callers
+// through two instantiation sites to reach main.
+
 template <typename T>
 int inner(omni::type_t<T> type) {
   return omni::reflected_call(omni::fn::constant(0), type);

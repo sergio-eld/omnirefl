@@ -331,11 +331,12 @@ struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
     if (context.Kind == clang::Sema::CodeSynthesisContext::Memoization)
       return;
 
-    // isCompleteType can enter synthesis for an undefined trait without
-    // adding a definition. Nested successful synthesis notifies us separately.
+    // Pattern selection can enter class instantiation for an undefined trait
+    // without adding a definition. Nested synthesis notifies us separately.
     const auto *record =
       llvm::dyn_cast_or_null<clang::CXXRecordDecl>(context.Entity);
-    if (record && !record->getDefinition() && !record->isInvalidDecl())
+    if (context.Kind == clang::Sema::CodeSynthesisContext::TemplateInstantiation
+      && record && !record->getDefinition() && !record->isInvalidDecl())
       return;
 
     this->cache->clear();
@@ -5748,10 +5749,10 @@ struct compound_protocol {
 std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
   const clang::CXXRecordDecl *record,
-  ast::caller_cache &callers) {
+  ast::caller_cache *callers) {
   auto &callbacks = sema.TemplateInstCallbacks;
   callbacks.push_back(
-    std::make_unique<ast::caller_cache_invalidation>(&callers));
+    std::make_unique<ast::caller_cache_invalidation>(callers));
   const llvm::scope_exit remove_callback{[&callbacks] {
     callbacks.pop_back();
   }};
@@ -6001,7 +6002,7 @@ collected_dependencies recursively_collect_dependency_types(
 
     return compound_protocols
       .emplace(key,
-        lookup_compound_protocol(sema, point_of_instantiation, record, callers))
+        lookup_compound_protocol(sema, point_of_instantiation, record, &callers))
       .first->second;
   };
 
