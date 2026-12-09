@@ -5722,9 +5722,10 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   // Example: nested generic reads of these two roots:
   //   struct first { std::string name; };
   //   struct second { std::string name; };
-  // Both probe std::tuple_size<std::string>, which has no definition. Clearing
-  // the caller index on that miss forces another whole-AST scan for the second
-  // root. Observe synthesis so new definitions still invalidate the index.
+  // Both probe `std::tuple_size<std::string>`, which has no definition.
+  // Clearing the caller index on that miss forces another whole-AST scan for
+  // the second root. Observe synthesis so new definitions still invalidate the
+  // index.
   struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
     ast::caller_cache *cache;
 
@@ -5732,7 +5733,8 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
       assert(cache);
     }
 
-    // Clang makes all four callbacks pure virtual; only completion matters here.
+    // Clang makes all four callbacks pure virtual; only completion matters
+    // here.
     void initialize(const clang::Sema &) override {}
     void finalize(const clang::Sema &) override {}
     void atTemplateBegin(const clang::Sema &,
@@ -5747,7 +5749,8 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
       // without adding a definition. Nested synthesis notifies us separately.
       const auto *record =
         llvm::dyn_cast_or_null<clang::CXXRecordDecl>(context.Entity);
-      if (context.Kind == clang::Sema::CodeSynthesisContext::TemplateInstantiation
+      if (context.Kind
+          == clang::Sema::CodeSynthesisContext::TemplateInstantiation
         && record && !record->getDefinition() && !record->isInvalidDecl())
         return;
 
@@ -5756,8 +5759,7 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   };
 
   auto &callbacks = sema.TemplateInstCallbacks;
-  callbacks.push_back(
-    std::make_unique<caller_cache_invalidation>(callers));
+  callbacks.push_back(std::make_unique<caller_cache_invalidation>(callers));
   const llvm::scope_exit remove_callback{[&callbacks] {
     callbacks.pop_back();
   }};
