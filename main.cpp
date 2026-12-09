@@ -5719,9 +5719,12 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
   const clang::CXXRecordDecl *record,
   ast::caller_cache *callers) {
-  // Preserve the caller index across unsuccessful probes. Sema can also
-  // instantiate definitions during lookup; its callbacks invalidate the index
-  // when that happens, instead of forcing a whole-AST scan after every probe.
+  // Example: nested generic reads of these two roots:
+  //   struct first { std::string name; };
+  //   struct second { std::string name; };
+  // Both probe std::tuple_size<std::string>, which has no definition. Clearing
+  // the caller index on that miss forces another whole-AST scan for the second
+  // root. Observe synthesis so new definitions still invalidate the index.
   struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
     ast::caller_cache *cache;
 
