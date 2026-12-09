@@ -45,6 +45,7 @@
 #include <clang/Sema/EnterExpressionEvaluationContext.h>
 #include <clang/Sema/Lookup.h>
 #include <clang/Sema/Sema.h>
+#include <clang/Sema/TemplateInstCallback.h>
 #include <clang/Serialization/PCHContainerOperations.h>
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/IntrusiveRefCntPtr.h>
@@ -306,8 +307,8 @@ namespace ast {
 // follow callers to check completeness at the outer instantiation site. Cache
 // caller lists by canonical function declaration for this fold, rather than
 // scanning the whole AST for each wrapper and type. Empty means unbuilt:
-// reflected_call guarantees a direct call. Clear before Sema materializes classes
-// or function bodies; the next query rebuilds the index from the updated AST.
+// reflected_call guarantees a direct call. Sema synthesis invalidates the
+// index; the next query rebuilds it from the updated AST.
 using caller_cache = std::map<const clang::FunctionDecl *,
   std::vector<const clang::CallExpr *>>;
 
@@ -5716,10 +5717,51 @@ struct compound_protocol {
 
 std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
-  const clang::CXXRecordDecl *record) {
-  auto *std_namespace = sema.getStdNamespace();
-  if (!std_namespace)
-    return std::nullopt;
+  const clang::CXXRecordDecl *record,
+  ast::caller_cache *callers) {
+  // Trait discovery replaced the tuple/variant-by-name ad hoc. Without the
+  // prefilter, two roots containing std::string both probe its undefined
+  // tuple_size. The same miss is possible for admitted names, e.g. a user
+  // record named tuple with no tuple_size specialization. Clearing the caller
+  // index on each miss forces another whole-AST scan for the next root.
+  // Observe synthesis so only potentially new definitions invalidate the index.
+  struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
+    ast::caller_cache *cache;
+
+    explicit caller_cache_invalidation(ast::caller_cache *cache): cache(cache) {
+      assert(cache);
+    }
+
+    // Clang makes all four callbacks pure virtual; only completion matters
+    // here.
+    void initialize(const clang::Sema &) override {}
+    void finalize(const clang::Sema &) override {}
+    void atTemplateBegin(const clang::Sema &,
+      const clang::Sema::CodeSynthesisContext &) override {}
+
+    void atTemplateEnd(const clang::Sema &,
+      const clang::Sema::CodeSynthesisContext &context) override {
+      if (context.Kind == clang::Sema::CodeSynthesisContext::Memoization)
+        return;
+
+      // Pattern selection can enter class instantiation for an undefined trait
+      // without adding a definition. Nested synthesis notifies us separately.
+      const auto *record =
+        llvm::dyn_cast_or_null<clang::CXXRecordDecl>(context.Entity);
+      if (context.Kind
+          == clang::Sema::CodeSynthesisContext::TemplateInstantiation
+        && record && !record->getDefinition() && !record->isInvalidDecl())
+        return;
+
+      this->cache->clear();
+    }
+  };
+
+  auto &callbacks = sema.TemplateInstCallbacks;
+  callbacks.push_back(std::make_unique<caller_cache_invalidation>(callers));
+  const llvm::scope_exit remove_callback{[&callbacks] {
+    callbacks.pop_back();
+  }};
 
   clang::EnterExpressionEvaluationContext evaluation(sema,
     clang::Sema::ExpressionEvaluationContext::ConstantEvaluated);
@@ -5753,18 +5795,6 @@ std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
     lookup(sema.Context.getTranslationUnitDecl(), "omni"));
   if (!omni_namespace)
     return std::nullopt;
-
-  // std::array is homogeneous: its existing value_type route is constant
-  // cost. Enumerating tuple_element would scale with the buffer's length.
-  if (const auto *specialization =
-        llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(record)) {
-    const auto *array = llvm::dyn_cast_or_null<clang::ClassTemplateDecl>(
-      lookup(std_namespace, "array"));
-    if (array
-      && array->getCanonicalDecl()
-        == specialization->getSpecializedTemplate()->getCanonicalDecl())
-      return std::nullopt;
-  }
 
   for (const auto &[size_name, element_name] :
     std::array{std::pair{"tuple_size"sv, "tuple_element"sv},
@@ -5955,16 +5985,27 @@ collected_dependencies recursively_collect_dependency_types(
         std::optional<compound_protocol>>{}](
       const clang::CXXRecordDecl *record) mutable
     -> const std::optional<compound_protocol> & {
+    // TODO: [medium] Consider explicit type registration to admit custom
+    // tuple/variant types whose declared names do not pass this prefilter.
+    // Matching traits still determine the elements; names only narrow
+    // candidates.
+    const auto name = record->getName();
+    if (name != "tuple" && name != "variant" && name != "pair") {
+      static const std::optional<compound_protocol> no_protocol;
+      return no_protocol;
+    }
+
     const auto key = record->getCanonicalDecl();
     if (const auto found = compound_protocols.find(key);
       found != compound_protocols.end())
       return found->second;
 
-    // Trait instantiation can materialize bodies and invalidate caller lookup.
-    callers.clear();
     return compound_protocols
       .emplace(key,
-        lookup_compound_protocol(sema, point_of_instantiation, record))
+        lookup_compound_protocol(sema,
+          point_of_instantiation,
+          record,
+          &callers))
       .first->second;
   };
 

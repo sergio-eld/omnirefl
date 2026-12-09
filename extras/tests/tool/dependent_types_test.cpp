@@ -13,20 +13,24 @@
 namespace tuple_protocol {
 
 struct item { int value; };
-struct view {};
-struct root { using type = view; };
+struct tuple {};
+struct root { using type = tuple; };
+
+namespace unavailable {
 
 template <typename T>
-struct scalar { T value; };
+struct tuple { T value; };
+
+} // namespace unavailable
 
 struct inspect {
   template <typename Binding>
   std::pair<bool, bool> operator()(Binding) const {
-    using view_type = typename Binding::type::type;
-    using item_type = typename std::tuple_element<0, view_type>::type;
+    using tuple_type = typename Binding::type::type;
+    using item_type = typename std::tuple_element<0, tuple_type>::type;
 
     return {omni::is_reflected<item_type>::value,
-      omni::is_reflected<view_type>::value};
+      omni::is_reflected<tuple_type>::value};
   }
 };
 
@@ -35,18 +39,18 @@ struct inspect {
 namespace std {
 
 template <>
-struct tuple_size<tuple_protocol::view>: integral_constant<size_t, 1> {};
+struct tuple_size<tuple_protocol::tuple>: integral_constant<size_t, 1> {};
 
 template <>
-struct tuple_element<0, tuple_protocol::view> {
+struct tuple_element<0, tuple_protocol::tuple> {
   using type = tuple_protocol::item;
 };
 
-// A scalar remains reflectable even when a library rejects tuple access to it.
+// A record remains reflectable even when a library rejects tuple access to it.
 // This specialization is harmless until a synthetic discovery probe uses it.
 template <typename T>
-struct tuple_size<tuple_protocol::scalar<T>> {
-  static_assert(sizeof(T) == 0, "Scalar has no tuple protocol");
+struct tuple_size<tuple_protocol::unavailable::tuple<T>> {
+  static_assert(sizeof(T) == 0, "Record has no tuple protocol");
 };
 
 } // namespace std
@@ -60,9 +64,9 @@ template <typename T>
 struct storage;
 
 template <typename T>
-struct choice: storage<T> {};
+struct variant: storage<T> {};
 
-struct root { using type = choice<variant_item>; };
+struct root { using type = variant<variant_item>; };
 struct mpark_root { using type = mpark::variant<int, mpark_item>; };
 
 struct inspect {
@@ -88,11 +92,11 @@ struct inspect_mpark {
 } // namespace custom_discovery
 
 template <typename T>
-struct omni::variant_size<custom_discovery::choice<T>>:
+struct omni::variant_size<custom_discovery::variant<T>>:
     std::integral_constant<std::size_t, 1> {};
 
 template <typename T>
-struct omni::variant_alternative<0, custom_discovery::choice<T>> {
+struct omni::variant_alternative<0, custom_discovery::variant<T>> {
   using type = T;
 };
 
@@ -553,7 +557,7 @@ TEST(template_dependency, mpark_alias_exposes_alternatives) {
 TEST(template_dependency, unavailable_tuple_traits_preserve_record_mapping) {
   EXPECT_EQ((std::vector<std::string>{"value"}),
     omni::reflected_call(dependency_types::inspect::field_names,
-      tuple_protocol::scalar<int>{42}));
+      tuple_protocol::unavailable::tuple<int>{42}));
 }
 
 TEST(template_dependency, tuple_level_1_value) {

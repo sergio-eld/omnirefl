@@ -21,6 +21,15 @@ target_link_libraries(benchmark.baseline PRIVATE GTest::GTest std_compat)
 omni_reflected_target(benchmark.baseline TIMINGS LOG_LEVEL silent)
 
 
+# Manual dependency-discovery reproducer; keep the continuous baseline separate.
+add_executable(benchmark.dependency_discovery EXCLUDE_FROM_ALL
+    dependency_discovery.cpp)
+set_target_properties(benchmark.dependency_discovery PROPERTIES
+    CXX_STANDARD ${_benchmark_cpp_standard}
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS NO)
+omni_reflected_target(benchmark.dependency_discovery TIMINGS LOG_LEVEL silent)
+
 # Measure fresh instrumentation and compilation, rather than a prebuilt target.
 if(UNIX)
     enable_testing()
