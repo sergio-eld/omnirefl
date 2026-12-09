@@ -5715,42 +5715,43 @@ struct compound_protocol {
   std::vector<const clang::Type *> elements;
 };
 
-// Invalidate the caller index when Sema performs new synthesis, not when a
-// dependency probe merely revisits a type or an incomplete protocol trait.
-struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
-  ast::caller_cache *cache;
-
-  explicit caller_cache_invalidation(ast::caller_cache *cache): cache(cache) {
-    assert(cache);
-  }
-
-  // Clang makes all four callbacks pure virtual; only completion matters here.
-  void initialize(const clang::Sema &) override {}
-  void finalize(const clang::Sema &) override {}
-  void atTemplateBegin(const clang::Sema &,
-    const clang::Sema::CodeSynthesisContext &) override {}
-
-  void atTemplateEnd(const clang::Sema &,
-    const clang::Sema::CodeSynthesisContext &context) override {
-    if (context.Kind == clang::Sema::CodeSynthesisContext::Memoization)
-      return;
-
-    // Pattern selection can enter class instantiation for an undefined trait
-    // without adding a definition. Nested synthesis notifies us separately.
-    const auto *record =
-      llvm::dyn_cast_or_null<clang::CXXRecordDecl>(context.Entity);
-    if (context.Kind == clang::Sema::CodeSynthesisContext::TemplateInstantiation
-      && record && !record->getDefinition() && !record->isInvalidDecl())
-      return;
-
-    this->cache->clear();
-  }
-};
-
 std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
   const clang::CXXRecordDecl *record,
   ast::caller_cache *callers) {
+  // Preserve the caller index across unsuccessful probes. Sema can also
+  // instantiate definitions during lookup; its callbacks invalidate the index
+  // when that happens, instead of forcing a whole-AST scan after every probe.
+  struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
+    ast::caller_cache *cache;
+
+    explicit caller_cache_invalidation(ast::caller_cache *cache): cache(cache) {
+      assert(cache);
+    }
+
+    // Clang makes all four callbacks pure virtual; only completion matters here.
+    void initialize(const clang::Sema &) override {}
+    void finalize(const clang::Sema &) override {}
+    void atTemplateBegin(const clang::Sema &,
+      const clang::Sema::CodeSynthesisContext &) override {}
+
+    void atTemplateEnd(const clang::Sema &,
+      const clang::Sema::CodeSynthesisContext &context) override {
+      if (context.Kind == clang::Sema::CodeSynthesisContext::Memoization)
+        return;
+
+      // Pattern selection can enter class instantiation for an undefined trait
+      // without adding a definition. Nested synthesis notifies us separately.
+      const auto *record =
+        llvm::dyn_cast_or_null<clang::CXXRecordDecl>(context.Entity);
+      if (context.Kind == clang::Sema::CodeSynthesisContext::TemplateInstantiation
+        && record && !record->getDefinition() && !record->isInvalidDecl())
+        return;
+
+      this->cache->clear();
+    }
+  };
+
   auto &callbacks = sema.TemplateInstCallbacks;
   callbacks.push_back(
     std::make_unique<caller_cache_invalidation>(callers));
