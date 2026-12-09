@@ -45,6 +45,7 @@
 #include <clang/Sema/EnterExpressionEvaluationContext.h>
 #include <clang/Sema/Lookup.h>
 #include <clang/Sema/Sema.h>
+#include <clang/Sema/TemplateInstCallback.h>
 #include <clang/Serialization/PCHContainerOperations.h>
 #include <llvm/ADT/ArrayRef.h>
 #include <llvm/ADT/IntrusiveRefCntPtr.h>
@@ -306,10 +307,40 @@ namespace ast {
 // follow callers to check completeness at the outer instantiation site. Cache
 // caller lists by canonical function declaration for this fold, rather than
 // scanning the whole AST for each wrapper and type. Empty means unbuilt:
-// reflected_call guarantees a direct call. Clear before Sema materializes classes
-// or function bodies; the next query rebuilds the index from the updated AST.
+// reflected_call guarantees a direct call. Sema synthesis invalidates the
+// index; the next query rebuilds it from the updated AST.
 using caller_cache = std::map<const clang::FunctionDecl *,
   std::vector<const clang::CallExpr *>>;
+
+// Invalidate the caller index when Sema performs new synthesis, not when a
+// dependency probe merely revisits a type or an incomplete protocol trait.
+struct caller_cache_invalidation final: clang::TemplateInstantiationCallback {
+  caller_cache *cache;
+
+  explicit caller_cache_invalidation(caller_cache *cache): cache(cache) {
+    assert(cache);
+  }
+
+  void initialize(const clang::Sema &) override {}
+  void finalize(const clang::Sema &) override {}
+  void atTemplateBegin(const clang::Sema &,
+    const clang::Sema::CodeSynthesisContext &) override {}
+
+  void atTemplateEnd(const clang::Sema &,
+    const clang::Sema::CodeSynthesisContext &context) override {
+    if (context.Kind == clang::Sema::CodeSynthesisContext::Memoization)
+      return;
+
+    // isCompleteType can enter synthesis for an undefined trait without
+    // adding a definition. Nested successful synthesis notifies us separately.
+    const auto *record =
+      llvm::dyn_cast_or_null<clang::CXXRecordDecl>(context.Entity);
+    if (record && !record->getDefinition() && !record->isInvalidDecl())
+      return;
+
+    this->cache->clear();
+  }
+};
 
 template <typename Match, typename Node>
 struct pattern_t {
@@ -5716,7 +5747,15 @@ struct compound_protocol {
 
 std::optional<compound_protocol> lookup_compound_protocol(clang::Sema &sema,
   clang::SourceLocation location,
-  const clang::CXXRecordDecl *record) {
+  const clang::CXXRecordDecl *record,
+  ast::caller_cache &callers) {
+  auto &callbacks = sema.TemplateInstCallbacks;
+  callbacks.push_back(
+    std::make_unique<ast::caller_cache_invalidation>(&callers));
+  const llvm::scope_exit remove_callback{[&callbacks] {
+    callbacks.pop_back();
+  }};
+
   auto *std_namespace = sema.getStdNamespace();
   if (!std_namespace)
     return std::nullopt;
@@ -5960,11 +5999,9 @@ collected_dependencies recursively_collect_dependency_types(
       found != compound_protocols.end())
       return found->second;
 
-    // Trait instantiation can materialize bodies and invalidate caller lookup.
-    callers.clear();
     return compound_protocols
       .emplace(key,
-        lookup_compound_protocol(sema, point_of_instantiation, record))
+        lookup_compound_protocol(sema, point_of_instantiation, record, callers))
       .first->second;
   };
 
