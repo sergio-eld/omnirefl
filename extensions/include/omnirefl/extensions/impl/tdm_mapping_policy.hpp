@@ -490,73 +490,73 @@ struct record_policy_updates {
   }
 
 private:
-constexpr const record_policy_t<FilterFields,
-  NameOverrides,
-  AliasesByName,
-  ValidateFields,
-  Finalize,
-  KeepNulls,
-  DefaultsByName> &
-  derived() const & {
-  return static_cast<const record_policy_t<FilterFields,
+  constexpr const record_policy_t<FilterFields,
     NameOverrides,
     AliasesByName,
     ValidateFields,
     Finalize,
     KeepNulls,
-    DefaultsByName> &>(*this);
-}
+    DefaultsByName> &
+    derived() const & {
+    return static_cast<const record_policy_t<FilterFields,
+      NameOverrides,
+      AliasesByName,
+      ValidateFields,
+      Finalize,
+      KeepNulls,
+      DefaultsByName> &>(*this);
+  }
 
-OMNI_CPP14_CONSTEXPR record_policy_t<FilterFields,
-  NameOverrides,
-  AliasesByName,
-  ValidateFields,
-  Finalize,
-  KeepNulls,
-  DefaultsByName> &
-  derived() & {
-  return static_cast<record_policy_t<FilterFields,
+  OMNI_CPP14_CONSTEXPR record_policy_t<FilterFields,
     NameOverrides,
     AliasesByName,
     ValidateFields,
     Finalize,
     KeepNulls,
-    DefaultsByName> &>(*this);
-}
+    DefaultsByName> &
+    derived() & {
+    return static_cast<record_policy_t<FilterFields,
+      NameOverrides,
+      AliasesByName,
+      ValidateFields,
+      Finalize,
+      KeepNulls,
+      DefaultsByName> &>(*this);
+  }
 
-template <typename Filter,
-  typename Names,
-  typename Aliases,
-  typename Validators,
-  typename Finish,
-  typename Nulls,
-  typename Defaults>
-static constexpr auto make_policy(Filter &&filter,
-  Names &&names,
-  Aliases &&aliases,
-  Validators &&validators,
-  Finish &&finish,
-  Nulls &&nulls,
-  Defaults &&defaults) -> record_policy_t<compat::decay_t<Filter>,
-  compat::decay_t<Names>,
-  compat::decay_t<Aliases>,
-  compat::decay_t<Validators>,
-  compat::decay_t<Finish>,
-  compat::decay_t<Nulls>,
-  compat::decay_t<Defaults>> {
-  return {
+  template <typename Filter,
+    typename Names,
+    typename Aliases,
+    typename Validators,
+    typename Finish,
+    typename Nulls,
+    typename Defaults>
+  static constexpr auto make_policy(Filter &&filter,
+    Names &&names,
+    Aliases &&aliases,
+    Validators &&validators,
+    Finish &&finish,
+    Nulls &&nulls,
+    Defaults &&defaults) -> record_policy_t<compat::decay_t<Filter>,
+    compat::decay_t<Names>,
+    compat::decay_t<Aliases>,
+    compat::decay_t<Validators>,
+    compat::decay_t<Finish>,
+    compat::decay_t<Nulls>,
+    compat::decay_t<Defaults>> {
+    return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-    /*base=*/{},
+      /*base=*/{},
 #endif
-    /*filter_fields=*/std::forward<Filter>(filter),
-    /*name_overrides=*/std::forward<Names>(names),
-    /*aliases_by_name=*/std::forward<Aliases>(aliases),
-    /*validate_fields=*/std::forward<Validators>(validators),
-    /*finalize=*/std::forward<Finish>(finish),
-    /*keep_nulls=*/std::forward<Nulls>(nulls),
-    /*defaults_by_name=*/std::forward<Defaults>(defaults),
-  };
-}
+      /*filter_fields=*/std::forward<Filter>(filter),
+      /*name_overrides=*/std::forward<Names>(names),
+      /*aliases_by_name=*/std::forward<Aliases>(aliases),
+      /*validate_fields=*/std::forward<Validators>(validators),
+      /*finalize=*/std::forward<Finish>(finish),
+      /*keep_nulls=*/std::forward<Nulls>(nulls),
+      /*defaults_by_name=*/std::forward<Defaults>(defaults),
+    };
+  }
 };
 
 template <typename KeepNulls>
