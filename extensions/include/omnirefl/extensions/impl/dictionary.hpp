@@ -19,8 +19,8 @@ struct entry_key { using type = Entry; };
 
 template <typename Entry>
 struct entry_key<Entry, true> {
-  using type = compat::remove_cvref_t<decltype(
-    get<0>(std::declval<const Entry &>()))>;
+  using type =
+    compat::remove_cvref_t<typename compat::remove_cvref_t<Entry>::first_type>;
 };
 
 template <typename Entry>
@@ -113,11 +113,8 @@ constexpr std::size_t sum(const static_array<std::size_t, Size> &indices,
 template <typename Field, typename... Pairs, std::size_t... Index>
 constexpr std::size_t index(compat::index_sequence<Index...>) {
   return sum(
-    static_array<std::size_t, sizeof...(Pairs)>{{(
-      !less(key_type<Pairs>::view(), compat::string_view{Field::name()})
-          && !less(compat::string_view{Field::name()}, key_type<Pairs>::view())
-        ? Index + 1
-        : 0)...}},
+    static_array<std::size_t, sizeof...(Pairs)>{
+      {(key_type<Pairs>::equals(Field::name()) ? Index + 1 : 0)...}},
     0,
     sizeof...(Pairs));
 }

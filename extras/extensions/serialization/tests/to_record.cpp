@@ -182,14 +182,6 @@ TEST(alias_lookup, prepares_and_queries_a_persistent_constexpr_dictionary) {
 }
 #endif
 
-#if 0
-// TODO: [high] Migrate alias configuration to the model customization API.
-TEST(to_record_aliases, default_has_no_alias_mapping) {
-  const auto compositor = omni::ryml::reflected_scope::map_object_node;
-
-  EXPECT_EQ(omni::compat::nullopt, compositor.name_by_alias("hostname"));
-}
-#endif
 
 } // namespace tests
 } // namespace

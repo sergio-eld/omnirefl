@@ -1,4 +1,4 @@
-// Compilation must fail: merely providing str() is insufficient; its text
+// Compilation must fail: policy names require library static-string tokens.
 // must be available during constant evaluation.
 #include <omnirefl/extensions/mapping_policy.hpp>
 
