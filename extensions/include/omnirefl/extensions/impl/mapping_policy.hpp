@@ -17,8 +17,6 @@ namespace omni {
 namespace mapping {
 namespace detail {
 
-using compat::get;
-
 // FIXME: [high] Apply traits::is_static_string to remaining name-provider
 // checks consistently. Audit validator/default keys and the Protobuf, CLI,
 // and CBOR branches.
@@ -76,10 +74,6 @@ constexpr bool all_names_known(const Names &names, const Keys &keys,
       && all_names_known(names, keys, index + 1));
 }
 
-template <typename... Pairs>
-using alias_strings =
-  decltype(std::tuple_cat(get<1>(std::declval<const Pairs &>())...));
-
 template <typename Aliases, typename Overrides>
 struct policy_names;
 
@@ -98,7 +92,7 @@ struct policy_names<std::tuple<Pairs...>, std::tuple<Overrides...>> {
   }
 
   using external_strings =
-    decltype(std::tuple_cat(std::declval<alias_strings<Pairs...>>(),
+    decltype(std::tuple_cat(std::declval<typename Pairs::second_type>()...,
       std::declval<std::tuple<typename Overrides::second_type...>>()));
 
   static constexpr auto external_names()
@@ -116,6 +110,18 @@ OMNI_CPP14_CONSTEXPR bool unoverridden_names_clear(const Names &names,
   for (const auto &name : names)
     if (!contains_static_name(overrides, compat::string_view{name})
       && contains_static_name(external, compat::string_view{name}))
+      return false;
+  return true;
+}
+
+// std::array's const indexing is constexpr in C++14; its iterators are not.
+template <typename Name, std::size_t Size, typename Keys, typename External>
+OMNI_CPP14_CONSTEXPR bool unoverridden_names_clear(
+  const std::array<Name, Size> &names, const Keys &overrides,
+  const External &external) {
+  for (std::size_t index = 0; index < Size; ++index)
+    if (!contains_static_name(overrides, compat::string_view{names[index]})
+      && contains_static_name(external, compat::string_view{names[index]}))
       return false;
   return true;
 }
@@ -330,6 +336,8 @@ OMNI_CPP14_CONSTEXPR bool aliases_match_names(const Names &names,
   const Overrides &) {
   using table = policy_names<std::tuple<Pairs...>, Overrides>;
   constexpr auto keys = table::get();
+  if (keys.size() == 0)
+    return true;
   for (std::size_t index = 0; index < keys.size(); ++index)
     if (!contains_name(names, keys[index]))
       return false;
@@ -341,9 +349,6 @@ OMNI_CPP14_CONSTEXPR bool aliases_match_names(const Names &names,
 template <typename Names, typename Policy>
 OMNI_CPP14_CONSTEXPR bool check_policy_names(const Names &names,
   const Policy &policy) {
-  if (std::tuple_size<decltype(policy.aliases_by_name)>::value == 0
-    && std::tuple_size<decltype(policy.name_overrides)>::value == 0)
-    return true;
   return aliases_match_names(names,
     policy.aliases_by_name,
     policy.name_overrides);

@@ -41,9 +41,10 @@ namespace omni {
  * of the returned reference. */
 OMNI_CONSTRAINED_TEMPLATE(
   (typename Field, typename DefaultValue, typename... Pairs),
-  (traits::is<data_member_meta_t, Field>()
-    || traits::is<data_member_binding_t, Field>())
-    && compat::conjunction<traits::is_pair_like<Pairs>...>::value)
+  ((traits::is<data_member_meta_t, Field>()
+     || traits::is<data_member_binding_t, Field>())
+    && compat::conjunction<
+      traits::is_pair_like<compat::remove_cvref_t<Pairs>>...>::value))
 constexpr auto lookup_dict(const std::tuple<Pairs...> &entries, Field,
   const DefaultValue &fallback)
   -> typename detail::dictionary::selected_value_for<

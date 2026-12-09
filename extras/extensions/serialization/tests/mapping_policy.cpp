@@ -32,7 +32,7 @@ struct dictionary_values {
     const auto fields = record.accessible_data_members();
     return std::make_tuple(
       omni::lookup_dict(entries, std::get<0>(fields), 0),
-      omni::lookup_dict(entries, std::get<2>(fields), std::string{}),
+      omni::lookup_dict(entries, std::get<2>(fields), 0),
       omni::lookup_dict(entries, std::get<1>(fields), 11));
   }
 };
