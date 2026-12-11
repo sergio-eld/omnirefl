@@ -5,6 +5,7 @@
 // costs before introducing a T* overload.
 
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/extensions/static_string.hpp>
 #include <omnirefl/functional.hpp>
 
 #include <cstddef>
@@ -15,6 +16,25 @@
 
 namespace omni {
 namespace traits {
+
+/** Whether T is a library compile-time string token. */
+template <typename T>
+struct is_static_string: std::false_type {};
+
+// The C++20 nttp_string spelling uses the same static string storage.
+template <typename... Strings>
+struct is_static_string<cpp11_static_string<Strings...>>: std::true_type {};
+
+#if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
+template <typename T>
+constexpr bool is_static_string_v = is_static_string<T>::value;
+#endif
+
+#if defined(__cpp_concepts) && 201907L <= __cpp_concepts
+template <typename T>
+concept static_string_like = is_static_string<T>::value;
+#endif
+
 namespace detail {
 
 // Detection stays in the defaults so user partial specializations replace the

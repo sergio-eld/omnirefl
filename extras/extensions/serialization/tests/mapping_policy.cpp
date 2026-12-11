@@ -2,6 +2,7 @@
 #include "json_match.hpp"
 
 #include <array>
+#include <list>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -20,6 +21,21 @@ struct interval {
 };
 
 int interval::revision = 4;
+
+struct dictionary_values {
+  template <typename _M>
+  auto operator()(omni::record_meta_t<_M> record) const
+    -> std::tuple<int, std::string, int> {
+    const auto entries = std::make_tuple(
+      std::make_pair(OMNI_META_STRING("begin"), 7),
+      std::make_pair(OMNI_META_STRING("label"), std::string{"public"}));
+    const auto fields = record.accessible_data_members();
+    return std::make_tuple(
+      omni::lookup_dict(entries, std::get<0>(fields), 0),
+      omni::lookup_dict(entries, std::get<2>(fields), 0),
+      omni::lookup_dict(entries, std::get<1>(fields), 11));
+  }
+};
 
 struct schedule { std::vector<interval> intervals; };
 
@@ -51,14 +67,11 @@ struct increasing_interval {
   }
 };
 
-struct interval_aliases {
-  auto operator()(const std::tuple<> &) const
-    -> decltype(omni::mapping::aliases_dict(
-      std::make_tuple("begin", "start"), std::make_tuple("end", "finish"))) {
-    return omni::mapping::aliases_dict(
-      std::make_tuple("begin", "start"), std::make_tuple("end", "finish"));
-  }
-};
+const auto interval_aliases = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("begin"),
+    std::make_tuple(OMNI_META_STRING("start"))),
+  std::make_pair(OMNI_META_STRING("end"),
+    std::make_tuple(OMNI_META_STRING("finish"))));
 
 struct interval_validators {
   auto operator()(const std::tuple<> &) const
@@ -73,10 +86,11 @@ struct interval_validators {
   }
 };
 
-const auto interval_policy = omni::mapping::record_policy
-  .tdm_aliases_by_name(interval_aliases{})
-  .tdm_validate_fields(interval_validators{})
-  .tdm_finalize(omni::fn::default_value<increasing_interval>{});
+const auto interval_policy =
+  omni::mapping::record_policy
+    .tdm_aliases_by_name(omni::fn::constant(interval_aliases))
+    .tdm_validate_fields(interval_validators{})
+    .tdm_finalize(omni::fn::default_value<increasing_interval>{});
 
 struct include_statics {
   template <typename Policy>
@@ -116,16 +130,12 @@ struct select_static_writer {
 
 enum class status { idle, busy };
 
-struct status_aliases {
-  auto operator()(const std::tuple<> &) const
-    -> decltype(omni::mapping::aliases_dict(
-      std::make_tuple("busy", "working"))) {
-    return omni::mapping::aliases_dict(std::make_tuple("busy", "working"));
-  }
-};
+const auto status_aliases = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("busy"),
+    std::make_tuple(OMNI_META_STRING("working"))));
 
 const auto status_policy = omni::mapping::enum_policy
-  .tdm_aliases_by_name(status_aliases{});
+  .tdm_aliases_by_name(omni::fn::constant(status_aliases));
 
 struct existing {
   int number;
@@ -145,17 +155,6 @@ struct positive_existing {
 
 const auto existing_policy = omni::mapping::record_policy
   .tdm_finalize(omni::fn::default_value<positive_existing>{});
-
-struct copy_only_aliases {
-  copy_only_aliases() = default;
-  copy_only_aliases(const copy_only_aliases &) = default;
-  copy_only_aliases(copy_only_aliases &&) = delete;
-
-  omni::compat::optional<string_view> operator()(string_view name) const {
-    return name == "legacy" ? omni::compat::make_optional(string_view{"name"})
-                            : omni::compat::nullopt;
-  }
-};
 
 struct owning_check {
   std::unique_ptr<int> limit;
@@ -397,6 +396,15 @@ struct to_type_t<policy_examples::existing> {
 } // namespace ryml
 } // namespace omni
 
+TEST(mapping_policy, dictionary_lookup_uses_the_field_name) {
+  const auto result = omni::reflected_call(policy_examples::dictionary_values{},
+    omni::type_t<policy_examples::interval>{});
+
+  EXPECT_EQ(7, std::get<0>(result));
+  EXPECT_EQ("public", std::get<1>(result));
+  EXPECT_EQ(11, std::get<2>(result));
+}
+
 TEST(mapping_policy, aliases_and_field_validation_keep_canonical_output) {
   const auto result = serialization_test::deserialize(
     omni::type_t<policy_examples::interval>{},
@@ -526,6 +534,20 @@ TEST(mapping_policy, enum_aliases_preserve_serialized_names) {
   }
 }
 
+TEST(mapping_policy, checks_enum_tables_against_iterable_names) {
+  const std::list<omni::compat::string_view> names{"idle", "busy"};
+
+  EXPECT_TRUE(omni::mapping::valid_aliases(
+    names, policy_examples::status_aliases));
+  EXPECT_TRUE(omni::mapping::valid_enum_policy(
+    names, policy_examples::status_policy));
+
+  const auto conflicting = std::make_tuple(
+    std::make_pair(OMNI_META_STRING("idle"),
+      std::make_tuple(OMNI_META_STRING("busy"))));
+  EXPECT_FALSE(omni::mapping::valid_aliases(names, conflicting));
+}
+
 TEST(mapping_policy, finalization_accepts_an_existing_nondefault_root) {
   policy_examples::existing value(7);
   const auto result = serialization_test::deserialize(
@@ -568,22 +590,21 @@ TEST(mapping_policy, validation_warnings_obey_the_active_warning_limit) {
 TEST(mapping_policy, checks_alias_names_and_collisions) {
 #if 202002L <= OMNI_CPLUSPLUS
   constexpr std::array<omni::compat::string_view, 2> known{{"begin", "end"}};
-  constexpr auto aliases = omni::mapping::aliases_dict(
-    std::tuple{"begin", "start"});
+  constexpr auto aliases = std::make_tuple(std::tuple{"begin", "start"});
   static_assert(omni::mapping::valid_aliases(known, aliases),
     "Known, unambiguous aliases can be checked at compile time");
 #endif
   const std::array<omni::compat::string_view, 2> names{{"begin", "end"}};
   EXPECT_TRUE(omni::mapping::valid_aliases(names,
-    omni::mapping::aliases_dict(std::make_tuple("begin", "start"))));
+    std::make_tuple(std::make_tuple("begin", "start"))));
   EXPECT_FALSE(omni::mapping::resolve_alias(
-    omni::mapping::aliases_dict(std::make_tuple("begin")), "start"));
+    std::make_tuple(std::make_tuple("begin")), "start"));
   EXPECT_FALSE(omni::mapping::valid_aliases(names,
-    omni::mapping::aliases_dict(std::make_tuple("missing", "start"))));
+    std::make_tuple(std::make_tuple("missing", "start"))));
   EXPECT_FALSE(omni::mapping::valid_aliases(names,
-    omni::mapping::aliases_dict(std::make_tuple("begin", "end"))));
+    std::make_tuple(std::make_tuple("begin", "end"))));
   EXPECT_FALSE(omni::mapping::valid_aliases(names,
-    omni::mapping::aliases_dict(std::make_tuple("begin", "same"),
+    std::make_tuple(std::make_tuple("begin", "same"),
       std::make_tuple("end", "same"))));
 }
 
@@ -693,16 +714,19 @@ INSTANTIATE_TEST_SUITE_P(fields, typed_key_policy_validation,
   });
 
 TEST(mapping_policy, functional_updates_preserve_other_properties) {
-  const omni::mapping::record_policy_t<
-    decltype(omni::mapping::record_policy.filter_fields),
-    policy_examples::copy_only_aliases> original{};
+  const auto original = omni::mapping::record_policy.tdm_aliases_by_name(
+    omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("name"),
+      std::make_tuple(OMNI_META_STRING("legacy"))))));
   const auto updated = original.tdm_filter_fields(omni::fn::identity{});
   EXPECT_EQ(omni::compat::string_view{"name"},
     omni::mapping::resolve_alias(updated.aliases_by_name, "legacy"));
 
   using owning_policy = omni::mapping::record_policy_t<
-    decltype(omni::mapping::record_policy.filter_fields), std::tuple<>,
-    std::tuple<>, policy_examples::owning_check>;
+    decltype(omni::mapping::record_policy.filter_fields),
+    std::tuple<>,
+    std::tuple<>,
+    std::tuple<>,
+    policy_examples::owning_check>;
   static_assert(!omni::compat::is_invocable<policy_examples::update_aliases,
     const owning_policy &>::value,
     "A const update cannot copy a move-only property");

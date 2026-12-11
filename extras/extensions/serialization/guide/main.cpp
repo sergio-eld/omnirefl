@@ -68,7 +68,8 @@
  *   advanced.record_policy - share field selection between reader and writer
  *   advanced.missing_field_defaults - values for omitted input fields
  *   advanced.member_initializer_defaults - declared C++ member initializers
- *   advanced.policy_aliases - alternate record field and enum names
+ *   advanced.policy_names - override record field and enum names
+ *   advanced.policy_aliases - additional input names
  *   advanced.field_validation - named checks and composed field validation
  *   advanced.record_validation - validate whole records, including nested ones
  *   advanced.path_specific_mapping - customize one use of a nested type
@@ -1856,6 +1857,78 @@ TEST(advanced, member_initializer_defaults) {
   }
 }
 
+namespace policy_names {
+
+enum class status { idle, busy };
+
+struct task {
+  std::string title;
+  status state;
+};
+
+// Reuse each updater in both registered directions.
+constexpr auto configure_record =
+  [](omni::mapping::record_policy_like auto policy) {
+    return policy
+      .tdm_name_overrides([](auto /*previous*/) {
+        return omni::mapping::names_dict(std::pair{
+          OMNI_META_STRING("title"), OMNI_META_STRING("label")});
+      })
+      .tdm_aliases_by_name([](auto /*previous*/) {
+        return std::make_tuple(std::pair{OMNI_META_STRING("title"),
+          std::tuple{OMNI_META_STRING("legacy")}});
+      });
+  };
+
+constexpr auto configure_enum =
+  [](omni::mapping::enum_policy_like auto policy) {
+    return policy.tdm_name_overrides([](auto /*previous*/) {
+      return omni::mapping::names_dict(std::pair{
+        OMNI_META_STRING("busy"), OMNI_META_STRING("running")});
+    });
+  };
+
+} // namespace policy_names
+
+template <>
+const auto omni::ryml::cp::to_type<policy_names::task> =
+  omni::ryml::reflected_scope::map_object_node.tdm_policy(
+    policy_names::configure_record);
+
+template <>
+const auto omni::ryml::cp::from_type<policy_names::task> =
+  omni::ryml::reflected_scope::map_record.tdm_policy(
+    policy_names::configure_record);
+
+template <>
+const auto omni::ryml::cp::to_type<policy_names::status> =
+  omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
+    policy_names::configure_enum);
+
+template <>
+const auto omni::ryml::cp::from_type<policy_names::status> =
+  omni::ryml::reflected_scope::map_enum.tdm_policy(
+    policy_names::configure_enum);
+
+/** `.name_overrides` replaces primary input and output names. `names_dict`
+ * keeps both names as `OMNI_META_STRING` tokens.
+ * Policy keys remain C++ names: the alias `legacy` still belongs to `title`.
+ * To also accept an overridden C++ spelling, add it as an alias explicitly. */
+TEST(advanced, policy_names) {
+  const omni::ryml::with_diagnostics_t result =
+    omni::ryml::deserialize(omni::type<policy_names::task>,
+      R"({"label": "Sync accounts", "state": "running"})");
+
+  EXPECT_TRUE(result.value) << result.diagnostics;
+  if (result.value) {
+    EXPECT_EQ("Sync accounts", result.value->title);
+    EXPECT_EQ(policy_names::status::busy, result.value->state);
+    EXPECT_TRUE(
+      same_document(R"({"label": "Sync accounts", "state": "running"})",
+        omni::ryml::serialize(*result.value)));
+  }
+}
+
 namespace policy_aliases {
 
 enum class status { ready, busy };
@@ -1872,7 +1945,8 @@ const auto omni::ryml::cp::to_type<policy_aliases::task> =
   omni::ryml::reflected_scope::map_object_node.tdm_policy(
     [](omni::mapping::record_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(std::tuple{"title", "name"});
+        return std::make_tuple(std::pair{OMNI_META_STRING("title"),
+          std::tuple{OMNI_META_STRING("name")}});
       });
     });
 
@@ -1881,14 +1955,19 @@ const auto omni::ryml::cp::to_type<policy_aliases::status> =
   omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
     [](omni::mapping::enum_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(std::tuple{"busy", "working"});
+        return std::make_tuple(
+          std::pair{OMNI_META_STRING("busy"),
+            std::tuple{OMNI_META_STRING("working")}});
       });
     });
 
 /** Record and enum policies accept aliases through `.aliases_by_name`.
- * Each `aliases_dict` group starts with the C++ name, followed by aliases.
+ * Entries pair a compile-time C++ name with an alias tuple;
+ * overlapping names are rejected when the policy is instantiated.
+ * `OMNI_META_STRING("busy")` works across standards; where class NTTPs are
+ * supported, C++20 can spell it directly as `omni::nttp_string<"busy">{}`.
  * Here `name` supplies `title`, and `working` selects `status::busy`.
- * Serialization keeps the declared C++ names. */
+ * Aliases do not change output names. */
 TEST(advanced, policy_aliases) {
   const omni::ryml::with_diagnostics_t result = omni::ryml::deserialize(
     omni::type<policy_aliases::task>,
@@ -2271,7 +2350,8 @@ const auto to_type<customization_mapping::record> =
   reflected_scope::map_object_node.tdm_policy(
     [](omni::mapping::record_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(std::tuple{"count", "legacy_count"});
+        return std::make_tuple(std::pair{OMNI_META_STRING("count"),
+          std::tuple{OMNI_META_STRING("legacy_count")}});
       });
     });
 
@@ -2284,7 +2364,9 @@ const auto to_type<customization_mapping::status> =
   reflected_scope::map_node_to_enum.tdm_policy(
     [](omni::mapping::enum_policy_like auto policy) {
       return policy.tdm_aliases_by_name([](auto) {
-        return omni::mapping::aliases_dict(std::tuple{"busy", "working"});
+        return std::make_tuple(
+          std::pair{OMNI_META_STRING("busy"),
+            std::tuple{OMNI_META_STRING("working")}});
       });
     });
 
@@ -2459,11 +2541,11 @@ TEST(customization_mapping, standard_range_insertion) {
 }
 
 /** Field aliases accept legacy documents while serialization keeps canonical
- * member names. aliases_dict groups a canonical name with its aliases.
+ * member names. Each entry pairs a canonical name with its alias tuple.
  * A present canonical name takes precedence; duplicate policies apply
  * among aliases when the canonical name is absent.
- * Alias sets must not overlap other members' names or aliases. The dictionary
- * borrows its names; these literals have static storage. */
+ * Alias sets must not overlap other members' names or aliases; policies reject
+ * these collisions at compile time. */
 TEST(customization_mapping, field_aliases) {
   const omni::ryml::with_diagnostics_t result = omni::ryml::deserialize(
     omni::type<customization_mapping::record>,

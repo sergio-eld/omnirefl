@@ -27,7 +27,7 @@ foreach(_standard IN LISTS _supported_cpp_standards)
     add_executable(${_test_target} smoke/main.cpp smoke/scalar_roots.cpp
         smoke/custom_mapping.cpp serialization.cpp scalar_roots.cpp
         keep_nulls.cpp sequence_roots.cpp associative_keys.cpp variant_mapping.cpp
-        json_mapping.cpp alias_mapping.cpp to_record.cpp to_enum.cpp to_range.cpp
+        json_mapping.cpp alias_mapping.cpp name_overrides.cpp to_record.cpp to_enum.cpp to_range.cpp
         string_mapping.cpp
         container_discovery.cpp optional_mapping.cpp type_mapping.cpp
         compositors.cpp composed_deserialization.cpp
@@ -105,7 +105,15 @@ endforeach()
 
 # These targets compile only when CTest requests the expected failure.
 foreach(_standard IN LISTS _supported_cpp_standards)
-    set(_negative_cases missing_mapping ambiguous_variant)
+    set(_negative_cases missing_mapping ambiguous_variant
+        overlapping_enum_aliases duplicate_enum_alias_keys
+        nonstatic_enum_alias_key nonstatic_enum_alias
+        enum_alias_primary_collision enum_alias_override_collision
+        enum_alias_bound_collision enum_alias_unknown_target
+        duplicate_dictionary_lookup nonstatic_record_override
+        duplicate_record_override_keys overlapping_record_overrides
+        nonstatic_record_alias record_alias_primary_collision
+        record_alias_bound_collision)
     if(_standard GREATER_EQUAL 14)
         list(APPEND _negative_cases conflicting_mapping)
     endif()
@@ -117,11 +125,55 @@ foreach(_standard IN LISTS _supported_cpp_standards)
             CXX_STANDARD_REQUIRED YES
             CXX_EXTENSIONS NO)
         target_link_libraries(${_target} PRIVATE omni::serialization)
-        omni_reflected_target(${_target})
+        # Policy-only failures must be checked by the native compiler.
+        if(_case STREQUAL "missing_mapping"
+            OR _case STREQUAL "ambiguous_variant"
+            OR _case STREQUAL "conflicting_mapping"
+            OR _case STREQUAL "enum_alias_bound_collision"
+            OR _case STREQUAL "enum_alias_unknown_target"
+            OR _case STREQUAL "record_alias_bound_collision"
+            OR _case STREQUAL "duplicate_dictionary_lookup")
+            omni_reflected_target(${_target})
+        endif()
+        if(_case STREQUAL "enum_alias_bound_collision"
+            OR _case STREQUAL "enum_alias_unknown_target"
+            OR _case STREQUAL "record_alias_bound_collision")
+            target_compile_definitions(${_target} PRIVATE NDEBUG)
+        endif()
         if(_case STREQUAL "missing_mapping")
             set(_message "No node mapping: specialize")
         elseif(_case STREQUAL "ambiguous_variant")
             set(_message "Ambiguous variant alternatives")
+        elseif(_case STREQUAL "overlapping_enum_aliases"
+            OR _case STREQUAL "enum_alias_primary_collision"
+            OR _case STREQUAL "enum_alias_override_collision")
+            set(_message "Enum names and aliases must not overlap")
+        elseif(_case STREQUAL "enum_alias_bound_collision"
+            OR _case STREQUAL "enum_alias_unknown_target")
+            set(_message
+                "Enum policy keys or aliases conflict with enumerators")
+        elseif(_case STREQUAL "duplicate_dictionary_lookup")
+            set(_message "Dictionary keys must be unique")
+        elseif(_case STREQUAL "duplicate_enum_alias_keys")
+            set(_message "Enum alias keys must be unique")
+        elseif(_case STREQUAL "nonstatic_record_override")
+            set(_message
+                "Record name overrides require static-string keys and values")
+        elseif(_case STREQUAL "duplicate_record_override_keys")
+            set(_message "Record override keys must be unique")
+        elseif(_case STREQUAL "overlapping_record_overrides")
+            set(_message "Record names and aliases must not overlap")
+        elseif(_case STREQUAL "record_alias_primary_collision")
+            set(_message "Record names and aliases must not overlap")
+        elseif(_case STREQUAL "nonstatic_record_alias")
+            set(_message
+                "Record aliases require pairs of static-string keys and alias tuples")
+        elseif(_case STREQUAL "record_alias_bound_collision")
+            set(_message "Record policy keys or aliases conflict with members")
+        elseif(_case STREQUAL "nonstatic_enum_alias_key"
+            OR _case STREQUAL "nonstatic_enum_alias")
+            set(_message
+                "Enum aliases require pairs of static-string keys and alias tuples")
         else()
             set(_message "Specialize either cp::to_type_t or cp::to_type, not both")
         endif()

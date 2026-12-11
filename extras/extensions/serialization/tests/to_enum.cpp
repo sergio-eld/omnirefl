@@ -23,18 +23,18 @@ struct service {
   std::vector<state> history;
 };
 
-// C++11 callable: prepare the default alias dictionary once.
-struct state_names {
-  omni::compat::optional<string_view> operator()(string_view alias) const {
-    static const auto names = omni::ryml::aliases_dict(
-      std::make_tuple("idle", "available", ""),
-      std::make_tuple("active", "running", "working", "7", "true"),
-      std::make_tuple("null", "nil"),
-      std::make_tuple("absent", "obsolete"));
+// Static token types retain the aliases even before constexpr lambdas.
+const auto state_names = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("idle"),
+    std::make_tuple(OMNI_META_STRING("available"), OMNI_META_STRING(""))),
+  std::make_pair(OMNI_META_STRING("active"),
+    std::make_tuple(OMNI_META_STRING("running"), OMNI_META_STRING("working"),
+      OMNI_META_STRING("7"), OMNI_META_STRING("true"))),
+  std::make_pair(OMNI_META_STRING("null"),
+    std::make_tuple(OMNI_META_STRING("nil"))));
 
-    return names(alias);
-  }
-};
+const auto policy = omni::mapping::enum_policy.tdm_aliases_by_name(
+  omni::fn::constant(state_names));
 
 } // namespace enum_alias_models
 } // namespace
@@ -48,9 +48,10 @@ struct to_type_t<enum_alias_models::state> {
   template <typename State>
   auto operator()(State state,
     ::ryml::ConstNodeRef node,
-    enum_alias_models::state *into) const -> with_diagnostics_t<compat::monostate> {
-    return reflected_scope::map_node_to_enum_t<
-      mapping::enum_policy_t<enum_alias_models::state_names>>{}(
+    enum_alias_models::state *into) const
+    -> with_diagnostics_t<compat::monostate> {
+    return reflected_scope::map_node_to_enum.tdm_policy(
+      fn::constant(enum_alias_models::policy))(
       std::move(state), node, into);
   }
 };
@@ -63,66 +64,6 @@ namespace {
 
 using enum_alias_models::state;
 using omni::json::issue_code;
-
-#if 0
-// TODO: [high] Migrate alias configuration to the model customization API.
-TEST(to_enum_aliases, dictionary_replaces_the_previous_resolver) {
-  const auto original =
-    to_enum.tdm_value_by_alias(
-      [](const decltype(to_enum.value_by_alias) &) {
-        return omni::ryml::aliases_dict(std::make_tuple("idle", "available"));
-      });
-
-  const auto retained = original.tdm_value_by_alias(omni::fn::identity{});
-  EXPECT_EQ(original.value_by_alias("available"),
-    retained.value_by_alias("available"));
-
-  const auto replacement = original.tdm_value_by_alias(
-    [](const decltype(original.value_by_alias) &) {
-      return omni::ryml::aliases_dict(std::make_tuple("active", "working"));
-    });
-
-  const auto idle = original.value_by_alias("available");
-  EXPECT_TRUE(idle);
-  if (idle)
-    EXPECT_EQ("idle", *idle);
-
-  EXPECT_FALSE(original.value_by_alias("working"));
-
-  const auto active = replacement.value_by_alias("working");
-  EXPECT_TRUE(active);
-  if (active)
-    EXPECT_EQ("active", *active);
-
-  EXPECT_FALSE(replacement.value_by_alias("available"));
-}
-#endif
-
-TEST(to_enum_aliases, declared_names_bypass_the_resolver) {
-  const auto resolver = [](string_view)
-    -> omni::compat::optional<string_view> { return string_view{"idle"}; };
-
-  const auto policy = omni::mapping::enum_policy.tdm_aliases_by_name(
-    [resolver](const std::tuple<> &) { return resolver; });
-  const auto compositor = omni::ryml::reflected_scope::map_node_to_enum
-    .tdm_policy([policy](const omni::mapping::enum_policy_t<> &) {
-      return policy;
-    });
-
-  const auto tree = omni::ryml::core::parse(R"("active")");
-  EXPECT_TRUE(tree);
-  if (tree) {
-    const omni::ryml::config_t<> options{};
-    state into = state::idle;
-    const auto result = serialization_test::map_using(options, compositor,
-      &into, tree->crootref());
-
-    EXPECT_TRUE(result.value);
-    EXPECT_EQ(state::active, into);
-    EXPECT_TRUE(result.diagnostics.issues.empty());
-  }
-
-}
 
 struct enum_alias_case {
   std::string name;
@@ -150,11 +91,6 @@ const enum_alias_case enum_alias_cases[]{
   {
     "unknown_name",
     R"("missing")",
-    omni::compat::unexpected<issue_code>{issue_code::invalid_scalar},
-  },
-  {
-    "unknown_alias_target",
-    R"("obsolete")",
     omni::compat::unexpected<issue_code>{issue_code::invalid_scalar},
   },
   {

@@ -50,7 +50,9 @@ constexpr std::size_t static_string_find(std::size_t position) {
 // Private measurement avoids compiler strlen intrinsics on constexpr buffers.
 struct static_text_view {
   template <typename String>
-  static constexpr compat::string_view of() { return make(String::str()); }
+  static constexpr compat::string_view of() {
+    return make(String::str());
+  }
 
 private:
   static constexpr std::size_t length(const char *text) {

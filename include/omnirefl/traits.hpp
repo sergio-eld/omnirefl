@@ -313,6 +313,24 @@ OMNI_FUNCTION_SIGNATURE_MEMBER(const volatile && noexcept);
 
 #undef OMNI_FUNCTION_SIGNATURE_MEMBER
 
+/** Standard pairs and the C++11 compatibility pair. */
+template <typename T>
+struct is_pair_like: std::false_type {};
+
+template <typename First, typename Second>
+struct is_pair_like<std::pair<First, Second>>: std::true_type {};
+
+// In C++14 and later compat::pair is std::pair, already covered above.
+#if 201402L > OMNI_CPLUSPLUS
+template <typename First, typename Second>
+struct is_pair_like<compat::pair<First, Second>>: std::true_type {};
+#endif
+
+#if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
+template <typename T>
+constexpr bool is_pair_like_v = is_pair_like<T>::value;
+#endif
+
 /** Expected-like value/error storage, independent of its implementation.
  * Requires value_type, error_type, has_value(), dereference, and value/error
  * accessors preserving their declared types. Qualifiers on T
@@ -357,6 +375,10 @@ using type_size_template_construct_result_t =
   typename detail::type_size_template_construct_result<Template, Value>::type;
 
 #if defined(__cpp_concepts) && 201907L <= __cpp_concepts
+/** Standard or compatibility pair. See is_pair_like. */
+template <typename T>
+concept pair_like = is_pair_like<T>::value;
+
 /** Expected-like value/error storage. See is_expected_like. */
 template <typename T>
 concept expected_like = detail::expected_like_impl<compat::remove_cvref_t<T>>;
