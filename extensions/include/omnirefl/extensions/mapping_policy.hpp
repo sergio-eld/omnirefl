@@ -19,26 +19,38 @@ namespace omni {
 namespace mapping {
 
 /** Enum names and their accepted aliases. */
-template <typename AliasesByName = std::tuple<>>
+template <typename AliasesByName = std::tuple<>,
+  typename NameOverrides = std::tuple<>>
 struct enum_policy_t:
-    detail::tdm_for_enum_policy<AliasesByName> {
-  using tdm_provider = detail::tdm_for_enum_policy<AliasesByName>;
+    detail::tdm_for_enum_policy<AliasesByName, NameOverrides> {
+  using tdm_provider =
+    detail::tdm_for_enum_policy<AliasesByName, NameOverrides>;
 
-  /** Additional input names for each enumerator; output keeps its C++ name.
-   * Aliases must not overlap enumerator names or one another. */
+  /** Additional input names for each C++ enumerator name.
+   * Aliases must not overlap effective primary names or one another. */
   // aliases_by_name :: {enumerator_name: [alias]}
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_aliases_by_name;
+
+  /** Replacement input/output names; unspecified enumerators keep their names.
+   * An overridden C++ name is accepted only if explicitly listed as an alias.
+   * Both names are `OMNI_META_STRING` tokens. */
+  // name_overrides :: {enumerator_name: external_name}
+  NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_name_overrides;
 
 // Ad hoc: classes with bases are not aggregates before C++17. These
 // constructors preserve field initialization in the older standards.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr enum_policy_t() = default;
 
-  OMNI_CONSTRAINED_TEMPLATE((typename Value = AliasesByName),
-    (std::is_constructible<AliasesByName, Value &&>::value))
-  constexpr enum_policy_t(Value &&value)
-    : aliases_by_name(std::forward<Value>(value)) {}
+  OMNI_CONSTRAINED_TEMPLATE(
+    (typename Value = AliasesByName, typename Names = NameOverrides),
+    (std::is_constructible<AliasesByName, Value &&>::value
+      && std::is_constructible<NameOverrides, Names &&>::value))
+  constexpr enum_policy_t(Value &&value, Names &&names = Names{})
+      : aliases_by_name(std::forward<Value>(value))
+      , name_overrides(std::forward<Names>(names)) {}
 #endif
 };
 
@@ -48,22 +60,23 @@ struct enum_policy_t:
  * the consuming extension. Type-carried keys such as OMNI_META_STRING("age")
  * let an extension select a field before instantiating a generic validator.
  *
- * Field and alias names refer to the original C++ declaration, independently
- * of a protocol's representation. Aliases must not overlap canonical names or
- * other aliases. Deserialization additionally excludes static members.
+ * All table keys refer to the original C++ declaration. Effective primary
+ * names and aliases must be disjoint. Deserialization excludes static members.
  */
-template <typename FilterFields = decltype(
-    omni::fn::is_non_static && omni::fn::is_non_functional),
+template <typename FilterFields =
+            decltype(omni::fn::is_non_static && omni::fn::is_non_functional),
   typename AliasesByName = std::tuple<>,
   typename ValidateFields = std::tuple<>,
   typename Finalize = omni::fn::identity,
   typename KeepNulls = compat::monostate,
-  typename DefaultsByName = std::tuple<>>
+  typename DefaultsByName = std::tuple<>,
+  typename NameOverrides = std::tuple<>>
 struct record_policy_t:
-    detail::record_policy_updates<FilterFields, AliasesByName,
-      ValidateFields, Finalize, KeepNulls, DefaultsByName> {
+    detail::record_policy_updates<FilterFields, AliasesByName, ValidateFields,
+      Finalize, KeepNulls, DefaultsByName, NameOverrides> {
   using tdm_provider = detail::record_policy_updates<FilterFields,
-    AliasesByName, ValidateFields, Finalize, KeepNulls, DefaultsByName>;
+    AliasesByName, ValidateFields, Finalize, KeepNulls, DefaultsByName,
+    NameOverrides>;
 
   /** Unary predicate selecting fields to map; defaults to
    * `fn::is_non_static && fn::is_non_functional`. */
@@ -71,8 +84,8 @@ struct record_policy_t:
   FilterFields filter_fields OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_filter_fields;
 
-  /** Additional input names for each field; output keeps its C++ name.
-   * Aliases must not overlap canonical field names or one another. */
+  /** Additional input names for each C++ field name.
+   * Aliases must not overlap effective primary names or one another. */
   // aliases_by_name :: {field_name: [alias]}
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_aliases_by_name;
@@ -102,6 +115,13 @@ struct record_policy_t:
   DefaultsByName defaults_by_name OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_defaults_by_name;
 
+  /** Replacement input/output names; all policy tables retain C++ name keys.
+   * An overridden C++ name is accepted only if explicitly listed as an alias.
+   * Both names are `OMNI_META_STRING` tokens. */
+  // name_overrides :: {field_name: external_name}
+  NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
+  using tdm_provider::tdm_name_overrides;
+
   static_assert(std::is_same<compat::monostate, KeepNulls>::value
       || std::is_same<bool, KeepNulls>::value
       || std::is_same<std::false_type, KeepNulls>::value
@@ -112,20 +132,35 @@ struct record_policy_t:
 // Before C++17, aggregate bases need constructors for constexpr tdm_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr record_policy_t()
-    : filter_fields{}, aliases_by_name{}, validate_fields{}, finalize{},
-      keep_nulls{}, defaults_by_name{} {}
+      : filter_fields{}
+      , aliases_by_name{}
+      , validate_fields{}
+      , finalize{}
+      , keep_nulls{}
+      , defaults_by_name{}
+      , name_overrides{} {}
 
-  template <typename Filter, typename Aliases, typename Validators,
-    typename Finish, typename Nulls, typename Defaults>
-  constexpr record_policy_t(Filter &&filter, Aliases &&aliases,
-    Validators &&validators, Finish &&finish, Nulls &&nulls,
-    Defaults &&defaults)
-    : filter_fields(std::forward<Filter>(filter)),
-      aliases_by_name(std::forward<Aliases>(aliases)),
-      validate_fields(std::forward<Validators>(validators)),
-      finalize(std::forward<Finish>(finish)),
-      keep_nulls(std::forward<Nulls>(nulls)),
-      defaults_by_name(std::forward<Defaults>(defaults)) {}
+  template <typename Filter,
+    typename Aliases,
+    typename Validators,
+    typename Finish,
+    typename Nulls,
+    typename Defaults,
+    typename Names = NameOverrides>
+  constexpr record_policy_t(Filter &&filter,
+    Aliases &&aliases,
+    Validators &&validators,
+    Finish &&finish,
+    Nulls &&nulls,
+    Defaults &&defaults,
+    Names &&names = Names{})
+      : filter_fields(std::forward<Filter>(filter))
+      , aliases_by_name(std::forward<Aliases>(aliases))
+      , validate_fields(std::forward<Validators>(validators))
+      , finalize(std::forward<Finish>(finish))
+      , keep_nulls(std::forward<Nulls>(nulls))
+      , defaults_by_name(std::forward<Defaults>(defaults))
+      , name_overrides(std::forward<Names>(names)) {}
 #endif
 };
 
@@ -223,6 +258,24 @@ constexpr auto aliases_dict(Groups &&...groups)
   return {std::forward<Groups>(groups)...};
 }
 
+/** (QoL) Compile-time C++-name/replacement-name pairs.
+ * names_dict :: (pair, ...) -> {cpp_name: external_name}
+ * Both sides must be `OMNI_META_STRING` tokens. */
+OMNI_CONSTRAINED_TEMPLATE((typename... Keys, typename... Values),
+  (detail::valid_name_table<std::tuple<std::pair<Keys, Values>...>>::value))
+constexpr auto names_dict(const std::pair<Keys, Values> &...pairs)
+  -> std::tuple<std::pair<Keys, Values>...> {
+  return {pairs...};
+}
+
+/** Resolve an output/primary input name; unspecified names are unchanged. */
+OMNI_CONSTRAINED_TEMPLATE((typename Names),
+  (detail::valid_name_table<Names>::value))
+OMNI_CPP14_CONSTEXPR compat::string_view resolve_name(const Names &overrides,
+  compat::string_view name) {
+  return detail::resolve_name(overrides, name);
+}
+
 /** (QoL) Field-name/validator pairs.
  * validators_dict :: (pair, ...) -> {field_name: validator}
  * Borrowed names must outlive uses of the policy. */
@@ -257,13 +310,26 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
   (!compat::is_invocable<const Aliases &, compat::string_view>::value))
 OMNI_CPP14_CONSTEXPR bool valid_aliases(const Names &names,
   const Aliases &aliases) {
-  return detail::check_aliases(names, aliases, std::false_type{});
+  return detail::check_aliases(names,
+    aliases,
+    std::false_type{},
+    std::tuple<>{});
 }
 
 /** Opaque resolvers retain responsibility for valid, unambiguous aliases. */
 OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Aliases),
   (compat::is_invocable<const Aliases &, compat::string_view>::value))
 constexpr bool valid_aliases(const Names &, const Aliases &) { return true; }
+
+/** Check enum name overrides and disjoint aliases against C++ names. */
+OMNI_CONSTRAINED_TEMPLATE((typename Names, typename Policy),
+  (is_enum_policy<Policy>::value))
+OMNI_CPP14_CONSTEXPR bool valid_enum_policy(const Names &names,
+  const Policy &policy) {
+  return detail::check_enum_policy_names(names,
+    policy,
+    detail::valid_named_policy_tables<Policy>{});
+}
 
 /** Check dictionary names and aliases against known field names.
  * Pass `type<T>` with generated metadata enabled for record callback checks. */

@@ -3,13 +3,16 @@
 // TODO: [medium] Validate aliases_dict against other aliases and reflected
 // canonical names, possibly inline when constructing a dictionary.
 
+#include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
+#include <omnirefl/reflected_scope.hpp>
 #include <omnirefl/serialization/ryml/core.hpp>
 #include <omnirefl/serialization/ryml/with_diagnostics.hpp>
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -362,6 +365,15 @@ auto read_into(State state,
 
 namespace reflected_scope {
 namespace detail {
+
+template <typename T, typename Policy>
+bool valid_enum_policy(const Policy &policy) {
+  constexpr auto enumerators = omni::meta_for<T>::enumerators();
+  std::array<compat::string_view, enumerators.size()> names{};
+  for (std::size_t index = 0; index < enumerators.size(); ++index)
+    names[index] = enumerators[index].second;
+  return mapping::valid_enum_policy(names, policy);
+}
 
 // Select field types from the pack; elements are never accessed by index.
 template <typename Predicate, typename Selected, typename... Field>

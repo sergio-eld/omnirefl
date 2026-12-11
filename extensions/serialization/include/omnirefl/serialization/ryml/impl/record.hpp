@@ -315,13 +315,24 @@ void initialize_missing_record_slot(Slot *slot, std::true_type) {
 template <typename Slot>
 void initialize_missing_record_slot(Slot *, std::false_type) {}
 
-template <typename State, typename Slot, typename Defaults>
-bool process_record_presence(node_accumulator<State> *result,
-  ::ryml::ConstNodeRef object, ::ryml::id_type node_id, Slot *slot,
-  const Defaults &defaults) {
-  if (node_id != ::ryml::NONE)
-    return true;
+template <typename Names>
+void prepend_missing_field_path(issue *entry,
+  ::ryml::ConstNodeRef object,
+  compat::string_view cpp_name,
+  const Names &overrides) {
+  const auto name = mapping::resolve_name(overrides, cpp_name);
+  auto path = core::node_path(object);
+  path.push_back({{name.data(), name.size()}, compat::nullopt});
+  path.insert(path.end(), entry->path.begin(), entry->path.end());
+  entry->path = std::move(path);
+}
 
+template <typename State, typename Slot, typename Defaults, typename Names>
+bool process_record_presence(node_accumulator<State> *result,
+  ::ryml::ConstNodeRef object,
+  Slot *slot,
+  const Defaults &defaults,
+  const Names &overrides) {
   mapping::reflected_scope::detail::record_field_default<
     typename Slot::field_type> configured{
     /*into=*/nullptr, /*found=*/false};
@@ -340,18 +351,12 @@ bool process_record_presence(node_accumulator<State> *result,
   // The absent field has no node; derive its path from the object.
   auto missing = core::make_issue(json::issue_code::missing_field,
     json::value_kind::unknown, ::ryml::ConstNodeRef{});
-  missing.path = core::node_path(object);
-  missing.path.push_back({c4::to_csubstr(slot->name()), compat::nullopt});
+  prepend_missing_field_path(&missing,
+    object,
+    compat::string_view{slot->name()},
+    overrides);
   result->report(std::move(missing));
   return !result->stopped();
-}
-
-template <std::size_t Index, typename Field, typename Frame>
-bool process_record_presence_event(Frame *frame) {
-  return process_record_presence(frame->result, frame->object,
-    frame->pending[Index], std::addressof(static_cast<
-      reflected_scope::detail::record_value_slot<Field> &>(frame->values)),
-    frame->policy.defaults_by_name);
 }
 
 // Defined after type-mapping selection is available.
@@ -381,7 +386,13 @@ auto process_record_members(node_accumulator<State> *result,
   // The accumulator already owns the stop state; skip later fields once set.
   static_cast<void>(std::initializer_list<int>{
     (!result->stopped()
-      && process_record_presence_event<Index, Field>(&frame), 0)...,
+      && (pending[Index] != ::ryml::NONE
+        || process_record_presence(result,
+          object,
+          std::addressof(static_cast<
+            reflected_scope::detail::record_value_slot<Field> &>(*values)),
+          policy.defaults_by_name,
+          policy.name_overrides)), 0)...,
     (!result->stopped()
       && process_record_member<Record, Index, Field>(&frame), 0)...});
 
@@ -462,7 +473,12 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
 
     const auto name = child.key();
     const compat::string_view input_name{name.str, name.len};
-    const std::size_t direct = table::find(input_name);
+    const auto original =
+      mapping::detail::original_name(policy.name_overrides, input_name);
+    const std::size_t direct = original ? table::find(*original)
+      : mapping::resolve_name(policy.name_overrides, input_name) == input_name
+      ? table::find(input_name)
+      : table::count;
     const bool is_direct = direct != table::count;
     const auto canonical = is_direct
       ? compat::decay_t<decltype(mapping::resolve_alias(
@@ -474,9 +490,12 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
 
     if (canonical && found) {
       auto &presence = canonical_presence[field_index];
-      if (!presence)
-        presence = !node.find_child(
-          {canonical->data(), canonical->size()}).invalid();
+      if (!presence) {
+        const auto external = mapping::resolve_name(policy.name_overrides,
+          compat::string_view{*canonical});
+        presence =
+          !node.find_child({external.data(), external.size()}).invalid();
+      }
 
       if (*presence)
         continue;
