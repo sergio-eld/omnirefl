@@ -10,9 +10,10 @@
  *   basics.help - fallible help from names and declaration comments
  *
  * Advanced
- *   advanced.shared_policy - filtering and literal long-option aliases
- *   advanced.aliases_and_repetition - shared assignment and positional state
- *   advanced.validation - final field values and record relationships
+ *   advanced.rename_option - rename --input while accepting older commands
+ *   advanced.repeated_options - append paths and replace map entries
+ *   advanced.defaults_and_filtering - supply a worker count and hide a secret
+ *   advanced.validation - check individual bounds and their order
  *
  * Records are flat and default-constructible; selected fields must be writable
  * and supported by the built-in converters. Nested records, subcommands, and
@@ -25,10 +26,9 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
+#include <iterator>
 #include <map>
 #include <string>
-#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -52,15 +52,17 @@ struct optional_limit {
 
 } // namespace models
 
-/** deserialize accepts C main's argc/argv representation and returns an owned
- * record or diagnostic string. Input argument storage is borrowed only during
- * the call. Before C++14, replace omni::type<T> with omni::type_t<T>{}. */
+/** Run `tool data.json --jobs=4 --verbose`. The first argument is the program
+ * name. The required input field takes the first positional argument. Member
+ * names supply long options, and each field type determines its conversion.
+ *
+ * In main, pass argc and argv directly. The examples below use arrays so
+ * each command is visible beside its result. Before C++17, replace std::size
+ * with the argument count. Before C++14, use omni::type_t<T>{}. */
 TEST(basics, deserialize_record) {
-  const std::array argv{"tool", "data.json", "--jobs=4", "--verbose"};
-  // Before C++17: std::array<const char *, 4>{{...}}.
-  const auto result = omni::cli::deserialize(omni::type<models::command>,
-    static_cast<int>(argv.size()),
-    argv.data());
+  const char *argv[]{"tool", "data.json", "--jobs=4", "--verbose"};
+  const auto result =
+    omni::cli::deserialize(omni::type<models::command>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
   if (result) {
@@ -74,7 +76,7 @@ TEST(basics, deserialize_record) {
 /** --flag and --no-flag select Boolean values. -- ends option recognition;
  * later tokens are positional values even when prefixed with a hyphen. */
 TEST(basics, flags_and_termination) {
-  const std::array argv{
+  const char *argv[]{
     "tool",
     "data.json",
     "--verbose",
@@ -83,9 +85,8 @@ TEST(basics, flags_and_termination) {
     "--literal",
   };
 
-  const auto result = omni::cli::deserialize(omni::type<models::command>,
-    static_cast<int>(argv.size()),
-    argv.data());
+  const auto result =
+    omni::cli::deserialize(omni::type<models::command>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
   if (result) {
@@ -96,15 +97,15 @@ TEST(basics, flags_and_termination) {
 
 /** Omitted optional fields remain empty; a supplied scalar engages them. */
 TEST(basics, optional_values) {
-  const std::array absent_argv{"tool"};
-  const std::array present_argv{"tool", "--limit=7"};
+  const char *absent_argv[]{"tool"};
+  const char *present_argv[]{"tool", "--limit=7"};
   const auto absent = omni::cli::deserialize(omni::type<models::optional_limit>,
-    static_cast<int>(absent_argv.size()),
-    absent_argv.data());
+    std::size(absent_argv),
+    absent_argv);
   const auto present = omni::cli::deserialize(
     omni::type<models::optional_limit>,
-    static_cast<int>(present_argv.size()),
-    present_argv.data());
+    std::size(present_argv),
+    present_argv);
 
   EXPECT_TRUE(absent);
   EXPECT_TRUE(present);
@@ -118,13 +119,11 @@ TEST(basics, optional_values) {
 }
 
 /** Conversion errors stop parsing and return an option-qualified message.
- * A later occurrence does not repair malformed input. The mapper does not use
- * JSON's warning or multi-error policies. */
+ * The result owns either the complete record or the error string. */
 TEST(basics, diagnostics) {
-  const std::array argv{"tool", "data.json", "--jobs=bad"};
-  const auto result = omni::cli::deserialize(omni::type<models::command>,
-    static_cast<int>(argv.size()),
-    argv.data());
+  const char *argv[]{"tool", "data.json", "--jobs=bad"};
+  const auto result =
+    omni::cli::deserialize(omni::type<models::command>, std::size(argv), argv);
 
   EXPECT_FALSE(result);
   if (!result) {
@@ -132,9 +131,9 @@ TEST(basics, diagnostics) {
   }
 }
 
-/** render_help returns expected<string, string> and checks the same option
- * layout as deserialization. Applications can handle standalone -h/--help
- * requests before mapping, as shown in ../main.cpp. */
+/** For `tool --help`, render_help lists each primary option and its member
+ * comment. A unique initial letter supplies a short option such as -j.
+ * The application in ../main.cpp handles this request before parsing. */
 TEST(basics, help) {
   const auto help = omni::cli::render_help(omni::type<models::command>);
 
@@ -147,165 +146,157 @@ TEST(basics, help) {
   EXPECT_NE(std::string::npos, help->find("-j, --jobs VALUE"));
 }
 
-namespace public_view {
+/** Suppose the command changes from `tool --input=data.json` to
+ * `tool --document=data.json`. Existing scripts should keep working, and
+ * --help should teach the new spelling.
+ *
+ * A record policy describes how command-line arguments map to the fields of
+ * one C++ record. Use the same policy for parsing and help. The default
+ * operations above still use the original field names. */
+TEST(advanced, rename_option) {
+  // Both tables use the C++ member name as the key. Spellings omit the
+  // leading --. Before C++20, use OMNI_META_STRING("input") for the token.
+  constexpr auto input = omni::nttp_string<"input">{};
 
-struct command {
-  std::string input_path;
-  std::string token;
+  // std::make_tuple keeps a single pair intact. std::tuple{pair} would
+  // deduce two separate elements, the key and the value.
+  constexpr auto policy = omni::mapping::record_policy_t{
+    // Replace the primary name. This also changes the short option to -d.
+    .name_overrides =
+      std::make_tuple(std::pair{input, omni::nttp_string<"document">{}}),
+    // An alias accepts an additional spelling on input only.
+    .aliases_by_name = std::make_tuple(std::pair{input, std::tuple{input}})};
+
+  const omni::cli::deserialize_t read{.policy = policy};
+  const omni::cli::render_help_t render{.policy = policy};
+  // Before C++20, use .tdm_policy(omni::fn::constant(policy)) on the
+  // default operations. See ../tests/policy.cpp for C++11 policy updates.
+  const char *legacy[]{"tool", "--input=data.json"};
+  const char *current[]{"tool", "--document=data.json"};
+  const auto old_result =
+    read(omni::type<models::command>, std::size(legacy), legacy);
+  const auto result =
+    read(omni::type<models::command>, std::size(current), current);
+
+  EXPECT_TRUE(old_result);
+  if (old_result) {
+    EXPECT_EQ("data.json", old_result->input);
+  }
+
+  EXPECT_TRUE(result);
+  if (result) {
+    EXPECT_EQ("data.json", result->input);
+  }
+
+  const auto help = render(omni::type<models::command>);
+
+  EXPECT_TRUE(help);
+  if (help) {
+    EXPECT_NE(std::string::npos, help->find("-d, --document VALUE"));
+    EXPECT_EQ(std::string::npos, help->find("--input"));
+  }
+}
+
+struct build_options {
   std::vector<std::string> paths;
   std::map<std::string, int> define;
   int jobs = 1;
 };
 
-namespace reflected_scope {
-
-constexpr auto public_fields = //
-  []<typename _F>(omni::data_member_meta_t<_F>) {
-    return std::bool_constant< //
-      std::string_view{omni::data_member_meta_t<_F>{}.name()} != "token">{};
-  };
-
-} // namespace reflected_scope
-
-constexpr auto policy =
-  omni::mapping::record_policy
-    .tdm_filter_fields([](auto) { return reflected_scope::public_fields; })
-    .tdm_name_overrides([](auto) {
-      return std::make_tuple(std::pair{OMNI_META_STRING("input_path"),
-        OMNI_META_STRING("document")});
-    })
-    .tdm_defaults_by_name([](auto) {
-      return omni::mapping::defaults_dict(
-        std::pair{OMNI_META_STRING("jobs"), [] { return 4; }});
-    })
-    .tdm_aliases_by_name([](auto) {
-      // Before C++17 use std::make_pair.
-      return std::make_tuple(
-        std::pair{OMNI_META_STRING("input_path"),
-          std::make_tuple(OMNI_META_STRING("source"),
-            OMNI_META_STRING("in_file"))},
-        std::pair{OMNI_META_STRING("paths"),
-          std::make_tuple(OMNI_META_STRING("files"))},
-        std::pair{OMNI_META_STRING("define"),
-          std::make_tuple(OMNI_META_STRING("set"))},
-        std::pair{OMNI_META_STRING("jobs"),
-          std::make_tuple(OMNI_META_STRING("workers"))});
-    });
-
-} // namespace public_view
-
-/** Flat CLI mapping binds the shared record policy directly in .policy.
- * C++20 designated initialization configures both operations below.
- * .tdm_policy(updater) supplies the functional form across C++11 and later:
- *
- * const auto read = omni::cli::deserialize.tdm_policy(
- *   omni::fn::constant(public_view::policy));
- *
- * Before C++20, use a named predicate in place of the templated filter
- * lambda. See ../tests/policy.cpp for the C++11 form.
- * Alias groups identify fields by original C++ names. Explicit spellings stay
- * literal, without leading --; only canonical names convert underscores to
- * hyphens. Overrides replace the canonical spelling. A missing jobs option
- * uses the policy default before validation.
- * Help stays canonical-only, and filtering precedes short-name selection. */
-TEST(advanced, shared_policy) {
-  const omni::cli::deserialize_t read{.policy = public_view::policy};
-  const omni::cli::render_help_t render{.policy = public_view::policy};
-  const std::array argv{"tool", "--in_file=report.txt"};
-  const auto result = read(omni::type<public_view::command>,
-    static_cast<int>(argv.size()),
-    argv.data());
-
-  EXPECT_TRUE(result);
-  if (result) {
-    EXPECT_EQ("report.txt", result->input_path);
-    EXPECT_EQ("", result->token);
-    EXPECT_EQ(4, result->jobs);
-  }
-
-  const auto help = render(omni::type<public_view::command>);
-
-  EXPECT_TRUE(help);
-  if (help) {
-    EXPECT_NE(std::string::npos, help->find("--document VALUE"));
-    EXPECT_EQ(std::string::npos, help->find("--in_file"));
-    EXPECT_EQ(std::string::npos, help->find("--token"));
-  }
-}
-
-/** All accepted spellings address the same option row: requiredness and
- * positional slots are unchanged. Scalar values use the last occurrence,
- * vectors append, and duplicate map keys replace their earlier values.
- * Explicit aliases do not create additional one-letter options.
- * Literal long spellings are tried before synthesized --no- flag negation. */
-TEST(advanced, aliases_and_repetition) {
-  const auto read =
-    omni::cli::deserialize.tdm_policy(omni::fn::constant(public_view::policy));
-  const std::array argv{"tool",
-    "report.txt",
-    "--files=one",
+/** Repeat --paths to append files. A map option takes KEY=VALUE, and a later
+ * assignment replaces the same key. The last scalar value wins too, even
+ * when the user switches from an alias to the primary spelling. */
+TEST(advanced, repeated_options) {
+  constexpr auto policy = omni::mapping::record_policy_t{
+    .aliases_by_name = std::make_tuple(std::pair{omni::nttp_string<"jobs">{},
+      std::tuple{omni::nttp_string<"workers">{}}})};
+  const omni::cli::deserialize_t read{.policy = policy};
+  const char *argv[]{"tool",
+    "--paths=one",
     "--paths=two",
-    "--set=x=2",
+    "--define=x=2",
     "--define=x=3",
     "--workers=4",
     "--jobs=5"};
-  const auto result = read(omni::type<public_view::command>,
-    static_cast<int>(argv.size()),
-    argv.data());
+  const auto result = read(omni::type<build_options>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
   if (result) {
-    EXPECT_EQ("report.txt", result->input_path);
     EXPECT_EQ((std::vector<std::string>{"one", "two"}), result->paths);
     EXPECT_EQ((std::map<std::string, int>{{"x", 3}}), result->define);
     EXPECT_EQ(5, result->jobs);
   }
 }
 
-namespace validation {
+struct worker_options {
+  int jobs = 1;
+  std::string secret;
+};
+
+/** Run `tool` with four workers unless the caller supplies --jobs. Keep
+ * secret for the application to populate privately. A filtered field keeps
+ * its initial value and has no command-line option or help entry. */
+TEST(advanced, defaults_and_filtering) {
+  constexpr auto policy = omni::mapping::record_policy_t{
+    // Match the C++ field name. Negation keeps every field except secret.
+    .filter_fields =
+      !omni::fn::field_name.equals(omni::nttp_string<"secret">{}),
+    // The producer runs only for an omitted option, before validation.
+    .defaults_by_name = omni::mapping::defaults_dict(
+      std::pair{omni::nttp_string<"jobs">{}, [] { return 4; }})};
+  const omni::cli::deserialize_t read{.policy = policy};
+  const char *argv[]{"tool"};
+  const auto result = read(omni::type<worker_options>, std::size(argv), argv);
+
+  EXPECT_TRUE(result);
+  if (result) {
+    EXPECT_EQ(4, result->jobs);
+    EXPECT_TRUE(result->secret.empty());
+  }
+
+  const char *hidden[]{"tool", "--secret=external"};
+  const auto rejected =
+    read(omni::type<worker_options>, std::size(hidden), hidden);
+
+  EXPECT_FALSE(rejected);
+  if (!rejected) {
+    EXPECT_EQ("unknown option: --secret=external", rejected.error());
+  }
+}
 
 struct bounds {
   int lower_bound = 0;
   int upper_bound = 10;
 };
 
+// A finalizer sees both bounds and can explain why the pair is invalid.
 auto ordered(bounds v) -> omni::compat::expected<bounds, std::string> {
   if (v.upper_bound < v.lower_bound)
     return omni::compat::unexpected<std::string>{"lower exceeds upper"};
   return v;
 }
 
-constexpr auto policy =
-  omni::mapping::record_policy
-    .tdm_validate_fields([](auto) {
-      return omni::mapping::validators_dict(
-        std::pair{OMNI_META_STRING("lower_bound"),
-          omni::fn::expect::non_negative},
-        std::pair{OMNI_META_STRING("upper_bound"),
-          omni::fn::expect::non_negative});
-    })
-    .tdm_finalize([](auto) { return ordered; });
-
-} // namespace validation
-
-/** Shared expectations such as non_negative return expected<T,
- * fn::expect::error>. The CLI reports the failed constraint alongside the
- * primary option name. Validators see final values and omitted defaults after
- * successful parsing, so a replaced value does not fail a predicate. The
- * ordered finalizer returns a string error describing the relationship between
- * the two bounds. Missing arguments and conversion errors stop parsing before
- * validation. Help does not run these checks.
- */
+/** Both bounds must be non-negative, with lower_bound <= upper_bound.
+ * Validators run after parsing, so they see the last value of a repeated
+ * option and any defaults. The finalizer then checks the completed record. */
 TEST(advanced, validation) {
-  const auto read =
-    omni::cli::deserialize.tdm_policy(omni::fn::constant(validation::policy));
-  const std::array argv{"tool",
+  constexpr auto policy = omni::mapping::record_policy_t{
+    .validate_fields =
+      std::tuple{
+        std::pair{omni::nttp_string<"lower_bound">{},
+          omni::fn::expect::non_negative},
+        std::pair{omni::nttp_string<"upper_bound">{},
+          omni::fn::expect::non_negative},
+      },
+    .finalize = &ordered};
+  const omni::cli::deserialize_t read{.policy = policy};
+
+  // The second --lower-bound replaces -1 before non_negative runs.
+  const char *argv[]{"tool",
     "--lower-bound=-1",
     "--lower-bound=3",
     "--upper-bound=7"};
-  const auto result = read(omni::type<validation::bounds>,
-    static_cast<int>(argv.size()),
-    argv.data());
+  const auto result = read(omni::type<bounds>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
   if (result) {
@@ -313,10 +304,16 @@ TEST(advanced, validation) {
     EXPECT_EQ(7, result->upper_bound);
   }
 
-  const std::array reversed{"tool", "--lower-bound=9", "--upper-bound=2"};
-  const auto invalid = read(omni::type<validation::bounds>,
-    static_cast<int>(reversed.size()),
-    reversed.data());
+  const char *negative[]{"tool", "--lower-bound=-1"};
+  const auto failed = read(omni::type<bounds>, std::size(negative), negative);
+
+  EXPECT_FALSE(failed);
+  if (!failed) {
+    EXPECT_EQ("--lower-bound: value is below the minimum", failed.error());
+  }
+
+  const char *reversed[]{"tool", "--lower-bound=9", "--upper-bound=2"};
+  const auto invalid = read(omni::type<bounds>, std::size(reversed), reversed);
 
   EXPECT_FALSE(invalid);
   if (!invalid) {

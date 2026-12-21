@@ -24,13 +24,17 @@ if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
     check_cxx_source_compiles([[
-#include <array>
-#include <string_view>
-constexpr std::array argv{"tool"};
+#include <iterator>
+#if defined(_MSVC_LANG) ? _MSVC_LANG < 202002L : __cplusplus < 202002L
+#  error "String template arguments require final C++20 mode"
+#endif
+constexpr const char *argv[]{"tool"};
+static_assert(std::size(argv) == 1);
 struct base {};
 template <typename T = int> struct policy : base { T value; };
 constexpr policy p{.value = 42L};
-static_assert([]<typename T>(T v) { return v.value == 42L; }(p));
+template <policy<int>> struct key {};
+key<policy<int>{.value = 1}> k;
 int main() {}
 ]] _cli_has_guide_features)
 endif()
@@ -38,5 +42,5 @@ endif()
 if(_cli_has_guide_features)
     add_subdirectory(guide)
 else()
-    message(STATUS "omnirefl: skipping cli.guide: C++20 aggregate deduction, templated lambdas and string_view are required")
+    message(STATUS "omnirefl: skipping cli.guide: C++20 string template arguments, aggregate deduction, designated initialization and std::size are required")
 endif()

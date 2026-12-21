@@ -15,16 +15,36 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Include `<omnirefl/cli.hpp>` in your application.
+The [sample application](main.cpp) prints the parsed command without opening
+any files.
 
-```cpp
-const auto result = omni::cli::deserialize(omni::type<arguments>, argc, argv);
-// Before C++14: omni::type_t<arguments>{}.
-const auto help = omni::cli::render_help(omni::type<arguments>);
+```console
+$ ./build/cli_example input.txt extra.txt --jobs=3 --verbose
+input.txt: 3 worker(s), 1 additional path(s)
+verbose enabled
 ```
 
-Both operations return `compat::expected<result, std::string>`, with owned
-results and diagnostic strings. Arguments follow C main's argc/argv convention
+For a smaller example, `tool data.json --jobs=4` supplies the required input
+positionally and overrides the worker count. The [executable guide](guide/main.cpp)
+shows the complete parsing and help calls, including error handling.
+
+```cpp
+#include <omnirefl/cli.hpp>
+#include <string>
+
+struct arguments {
+  std::string input;
+  unsigned jobs = 1;
+};
+
+const char *argv[] = {"tool", "data.json", "--jobs=4"};
+const auto result = omni::cli::deserialize(omni::type_t<arguments>{}, 3, argv);
+// result->input == "data.json", result->jobs == 4
+const auto help = omni::cli::render_help(omni::type_t<arguments>{});
+```
+
+Both operations return an owned result or an error string through
+`omni::compat::expected`. Arguments follow C main's argc/argv convention
 and are borrowed only during the call. To use the example as a dependency,
 add both the copied directory and the installed Omnirefl prefix to
 `CMAKE_PREFIX_PATH`. This example supplies its own source package.
@@ -35,23 +55,27 @@ target_link_libraries(app PRIVATE omni::cli)
 omni_reflected_target(app)
 ```
 
-The [executable guide](guide/main.cpp) introduces mapping, flags, optional
-values, diagnostics, help, and shared strategies. The standalone
-[application example](main.cpp) handles a standalone --help request
-successfully before mapping, including configuration errors from render_help.
+## Customizing the command line
 
-Each operation binds a shared `mapping::record_policy_t` directly as
-`.policy`, through `.tdm_policy` or C++20 designated initialization. Use the
-same policy for parsing and help. Filtering controls option rows before
-requiredness, positional order, and short-name uniqueness are calculated.
-Filtered fields retain their initialized state.
+A **record policy** describes how arguments map to the members of one C++
+record. For example, suppose you want help to show `--document` while older
+scripts still pass `--input`. Set `name_overrides` to rename the `input` field
+to `document`, then add `input` as an alias in `aliases_by_name`. Both
+`tool --input=data.json` and `tool --document=data.json` now set the same
+member. See `advanced.rename_option` in the guide for the complete policy.
 
-By default, long names replace C++ underscores with hyphens. Use
-`name_overrides` to replace a primary name and `aliases_by_name` to accept
-additional long options. Both tables use original C++ field names as keys.
-Use `OMNI_META_STRING` for keys, replacements and aliases. Spellings are literal
-and omit the leading `--`. Only primary names appear in help and generate
-short options from unique initial ASCII letters. The mapper reserves `-h` and `--help`.
+Use the same policy for parsing and help. Both tables use original C++ field
+names as keys. The C++20 guide uses `omni::nttp_string<"input">` for a compile-time
+name. Before C++20, use `OMNI_META_STRING("input")` for its value.
+Explicit spellings are literal and omit the leading `--`. By default, long
+names replace C++ underscores with hyphens. Only primary names appear in help
+and generate short options from unique initial ASCII letters. The mapper
+reserves `-h` and `--help`.
+
+`filter_fields` selects which fields appear as options. For example,
+`!omni::fn::field_name.equals(omni::nttp_string<"secret">{})` excludes the
+`secret` member before positional order and short names are calculated.
+Excluded fields retain their initialized state.
 
 The shared policy checks unknown fields and overlapping spellings. CLI also
 checks collisions after underscore conversion and rejects empty names, leading

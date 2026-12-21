@@ -43,33 +43,16 @@ struct validated {
 
 } // namespace models
 
-namespace reflected_scope {
-
-const auto secret_key = OMNI_META_STRING("secret");
-const auto increment_key = OMNI_META_STRING("increment");
-
-struct public_fields {
-  // A temporary public wrapper supplies the constant name in C++11.
-  template <typename _F>
-  constexpr auto operator()(omni::data_member_meta_t<_F>) const
-    -> omni::compat::bool_constant<
-      !decltype(secret_key)::equals(omni::data_member_meta_t<_F>{}.name())
-      && !decltype(increment_key)::equals(
-        omni::data_member_meta_t<_F>{}.name())> {
-    return {};
-  }
-};
-
-} // namespace reflected_scope
+const auto public_fields = omni::fn::constant(
+  !omni::fn::field_name.equals(OMNI_META_STRING("secret"))
+  && !omni::fn::field_name.equals(OMNI_META_STRING("increment")));
 
 const auto input_spellings =
   std::make_tuple(std::make_pair(OMNI_META_STRING("input"),
     std::make_tuple(OMNI_META_STRING("source"), OMNI_META_STRING("in_file"))));
 
 const auto public_policy =
-  omni::mapping::record_policy
-    .tdm_filter_fields(
-      omni::fn::default_value<reflected_scope::public_fields>{})
+  omni::mapping::record_policy.tdm_filter_fields(public_fields)
     .tdm_aliases_by_name(omni::fn::constant(input_spellings));
 const auto public_options = omni::fn::constant(public_policy);
 
@@ -239,9 +222,8 @@ const auto bound_spellings = std::make_tuple(
   std::make_pair(OMNI_META_STRING("upper_bound"),
     std::make_tuple(OMNI_META_STRING("end"))));
 
-const auto checked_options = omni::fn::constant(omni::mapping::record_policy
-    .tdm_filter_fields(
-      omni::fn::default_value<reflected_scope::public_fields>{})
+const auto checked_options = omni::fn::constant(
+  omni::mapping::record_policy.tdm_filter_fields(public_fields)
     .tdm_aliases_by_name(omni::fn::constant(bound_spellings))
     .tdm_validate_fields(omni::fn::constant(bound_checks))
     .tdm_finalize(omni::fn::constant(&ordered)));

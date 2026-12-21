@@ -1,6 +1,13 @@
-/** This example uses C++11, the minimum standard for the CLI mapper. */
+/** This example uses C++11, the minimum standard for the CLI mapper.
+ * Print a summary of a file command without opening any files.
+ *
+ *   $ cli_example input.txt extra.txt --jobs=3 --verbose
+ *   input.txt: 3 worker(s), 1 additional path(s)
+ *   verbose enabled
+ *
+ * The required input takes the first positional argument. The paths vector
+ * collects the rest. Run cli_example --help to see the member comments. */
 
-// Option names, enum choices and help come from the reflected record.
 #include <omnirefl/cli.hpp>
 
 #include <iostream>
