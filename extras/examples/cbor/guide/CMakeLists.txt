@@ -41,8 +41,12 @@ if(NOT TARGET gtest_main)
         PROPERTY EXCLUDE_FROM_ALL TRUE)
 endif()
 
-# Keep nlohmann JSON out of reflection. Clang rejects the conflicting
-# valarray and range_access.h noexcept declarations in MinGW libstdc++ 10.
+# nlohmann/json.hpp pulls in <valarray>. MinGW libstdc++ 10 declares
+# begin(valarray<T>&) without noexcept in bits/range_access.h and defines
+# it with noexcept in <valarray>. MinGW GCC 10 accepts both declarations,
+# but Omnirefl's embedded Clang rejects them while parsing the guide.
+# Keep the oracle in its own target so only the configured C++ compiler parses it.
+# https://github.com/sergio-eld/omnirefl/actions/runs/50844130894/job/156926792043
 add_library(cbor.guide.oracle STATIC oracle.cpp)
 target_link_libraries(cbor.guide.oracle PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(cbor.guide.oracle PROPERTIES
