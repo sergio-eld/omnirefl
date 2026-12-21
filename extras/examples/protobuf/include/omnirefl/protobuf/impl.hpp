@@ -732,7 +732,7 @@ struct codec<Value,
   template <typename Bytes>
   static bool
     assign(reader *input, Bytes *value, compat::span<const compat::byte> text) {
-    if (!adapt::try_resize_bytes(value, text.size()))
+    if (!adapt::try_resize_buffer(value, text.size()))
       return input->fail("Protobuf bytes length " + std::to_string(text.size())
         + " does not match array size " + std::to_string(value->size()));
     if (text.size())

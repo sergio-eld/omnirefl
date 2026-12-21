@@ -397,7 +397,7 @@ struct codec<Value, compat::enable_if_t<traits::is_byte_array<Value>::value>> {
     if (2 != major || length > input->source.size() - input->position)
       return input->fail("expected a complete byte string");
     const auto size = static_cast<std::size_t>(length);
-    if (!adapt::try_resize_bytes(value, size))
+    if (!adapt::try_resize_buffer(value, size))
       return input->fail("CBOR byte string length " + std::to_string(size)
         + " does not match array size " + std::to_string(value->size()));
     if (size)
