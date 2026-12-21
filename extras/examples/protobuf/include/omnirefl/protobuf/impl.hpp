@@ -729,6 +729,10 @@ struct codec<Value,
     return true;
   }
 
+  // TODO: [medium] Avoid initializing vector elements that memcpy immediately
+  // overwrites. Direct range assignment cut byte-field decode time by about
+  // 18% in a local GCC benchmark. Find a portable way to copy from a byte
+  // span into vector<uint8_t> without relying on a reinterpreted range.
   template <typename Bytes>
   static bool
     assign(reader *input, Bytes *value, compat::span<const compat::byte> text) {
