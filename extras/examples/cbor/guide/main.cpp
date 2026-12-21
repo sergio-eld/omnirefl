@@ -7,6 +7,7 @@
  *   basics.serialize_record - canonical field names in a definite CBOR map
  *   basics.binary_and_text - binary values differ from UTF-8 text
  *   basics.optional_fields - null and omitted optional fields
+ *
  * Advanced
  *   advanced.shared_policy - shared field selection and accepted aliases
  *   advanced.alias_conflicts - distinct spellings versus identical duplicates
@@ -35,9 +36,11 @@ namespace models {
 struct measurement {
   int value;
 };
+
 struct binary_payload {
   omni::cbor::bytes value;
 };
+
 struct optional_measurement {
   omni::compat::optional<int> value;
 };
@@ -55,9 +58,11 @@ TEST(basics, deserialize_record) {
   if (result) {
     EXPECT_EQ(42, result->value);
   }
+
   const auto truncated = omni::cbor::deserialize(
     omni::type<models::measurement>,
     std::string{"\xa1", 1});
+
   EXPECT_FALSE(truncated);
   if (!truncated) {
     EXPECT_EQ("expected a complete record map", truncated.error());
@@ -105,6 +110,7 @@ TEST(basics, optional_fields) {
   if (absent) {
     EXPECT_FALSE(absent->value);
   }
+
   if (null) {
     EXPECT_FALSE(null->value);
   }
@@ -174,6 +180,7 @@ TEST(advanced, shared_policy) {
     serialize(source));
   const auto result = deserialize(omni::type<public_view::account>,
     std::string{"\xa2\x66legacy\x07\x64name\x63" "Ada", 18});
+
   EXPECT_TRUE(result);
   if (result) {
     EXPECT_EQ(7, result->id);
@@ -192,12 +199,15 @@ TEST(advanced, alias_conflicts) {
   });
   const auto conflict = deserialize(omni::type<public_view::account>,
     std::string{"\xa2\x62id\x01\x66legacy\x02", 13});
+
   EXPECT_FALSE(conflict);
   if (!conflict) {
     EXPECT_EQ("conflicting CBOR field spellings", conflict.error());
   }
+
   const auto duplicate = deserialize(omni::type<public_view::account>,
     std::string{"\xa2\x62id\x01\x62id\x02", 9});
+
   EXPECT_TRUE(duplicate);
   if (duplicate) {
     EXPECT_EQ(2, duplicate->id);
@@ -258,23 +268,29 @@ TEST(advanced, validation) {
   });
   const validation::schedule source{.windows = {{.begin = 2, .end = 7}}};
   const auto encoded = omni::cbor::serialize(source);
+
   EXPECT_TRUE(encoded);
   if (!encoded)
     return;
+
   EXPECT_EQ(source, deserialize(omni::type<validation::schedule>, *encoded));
 
   const auto negative = deserialize(omni::type<validation::range>,
     "\xa1\x65" "begin" "\x20");
+
   EXPECT_FALSE(negative);
   if (!negative)
     EXPECT_EQ("begin: below minimum", negative.error());
 
   const auto reversed = omni::cbor::serialize(
     validation::schedule{.windows = {{.begin = 7, .end = 2}}});
+
   EXPECT_TRUE(reversed);
   if (!reversed)
     return;
+
   const auto result = deserialize(omni::type<validation::schedule>, *reversed);
+
   EXPECT_FALSE(result);
   if (!result) {
     EXPECT_EQ("reversed range", result.error());

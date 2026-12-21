@@ -1,4 +1,5 @@
 #include "libcbor_oracle.hpp"
+
 #include <algorithm>
 #include <cbor.h>
 #include <cstdlib>
@@ -46,6 +47,7 @@ std::string notation(const cbor_item_t *item) {
     }
     return result + ']';
   }
+
   if (cbor_isa_map(item)) {
     std::vector<std::string> pairs;
     for (std::size_t index = 0; index < cbor_map_size(item); ++index) {

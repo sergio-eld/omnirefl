@@ -1,14 +1,18 @@
 #pragma once
+
 #include <map>
 #include <string>
 #include <vector>
 
 namespace cbor_models {
+
 enum class phase { waiting = 0, complete = 3 };
+
 struct position {
   int row;
   int column;
 };
+
 struct document {
   int id;
   std::string label;
@@ -19,6 +23,7 @@ struct document {
   std::vector<int> samples;
   std::map<std::string, int> counts;
 };
+
 inline document sample() {
   return {-7,
     "CBOR sample",
@@ -29,4 +34,5 @@ inline document sample() {
     {1, -2, 300},
     {{"x", 2}, {"y", -3}}};
 }
+
 } // namespace cbor_models

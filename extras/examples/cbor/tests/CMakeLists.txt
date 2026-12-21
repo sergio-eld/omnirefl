@@ -2,10 +2,12 @@ if(NOT TARGET omni::cbor)
     find_package(omnirefl_cbor CONFIG REQUIRED
         PATHS "${CMAKE_CURRENT_LIST_DIR}/.." NO_DEFAULT_PATH)
 endif()
+
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(_libcbor QUIET IMPORTED_TARGET libcbor)
 endif()
+
 if(TARGET PkgConfig::_libcbor AND NOT CMAKE_CROSSCOMPILING)
     add_library(cbor_libcbor_oracle STATIC libcbor_oracle.cpp)
     set_target_properties(cbor_libcbor_oracle PROPERTIES
@@ -14,6 +16,7 @@ if(TARGET PkgConfig::_libcbor AND NOT CMAKE_CROSSCOMPILING)
 else()
     message(WARNING "omnirefl: CBOR interoperability tests need a native build and the libcbor development package")
 endif()
+
 get_filename_component(_cbor_project_dir "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_target "cpp_${_standard}.cbor.test")

@@ -226,6 +226,7 @@ struct codec<bool> {
     output->bytes.push_back(value ? '\xf5' : '\xf4');
     return true;
   }
+
   template <typename Selector>
   static bool read(const Selector &, reader *input, bool *value) {
     if (input->position == input->source.size())
@@ -261,6 +262,7 @@ struct codec<Value, typename std::enable_if<std::is_enum<Value>::value>::type> {
       static_cast<underlying>(value),
       depth);
   }
+
   template <typename Selector>
   static bool read(const Selector &selector, reader *input, Value *value) {
     underlying number{};
@@ -349,6 +351,7 @@ struct codec<std::string> {
     output->bytes.append(value.data(), value.size());
     return true;
   }
+
   template <typename Selector>
   static bool read(const Selector &, reader *input, std::string *value) {
     unsigned major = 0;
@@ -375,6 +378,7 @@ struct codec<bytes> {
     output->bytes.append(value.value);
     return true;
   }
+
   template <typename Selector>
   static bool read(const Selector &, reader *input, bytes *value) {
     unsigned major = 0;
@@ -401,6 +405,7 @@ struct codec<compat::optional<Value>> {
     output->bytes.push_back('\xf6');
     return true;
   }
+
   template <typename Selector>
   static bool read(const Selector &selector,
     reader *input,
@@ -435,6 +440,7 @@ struct codec<std::vector<Value>> {
     }
     return true;
   }
+
   template <typename Selector>
   static bool
     read(const Selector &selector, reader *input, std::vector<Value> *values) {
@@ -481,6 +487,7 @@ struct codec<std::map<Key, Value>> {
     }
     return true;
   }
+
   template <typename Selector>
   static bool read(const Selector &selector,
     reader *input,
@@ -512,6 +519,7 @@ struct codec<std::map<Key, Value>> {
 constexpr bool keep_nulls(compat::monostate) {
   return true;
 }
+
 constexpr bool keep_nulls(bool keep) {
   return keep;
 }
@@ -542,18 +550,17 @@ struct write_field {
   unsigned depth;
   const Policy &policy;
 
-  OMNI_CONSTRAINED_TEMPLATE((typename Field),
-    (omni::traits::is<omni::data_member_binding_t, Field>()))
-  auto operator()(compat::monostate, Field field) const
+  template <typename Record, typename Meta>
+  auto operator()(compat::monostate,
+    omni::data_member_binding_t<Record, Meta> field) const
     -> compat::expected<compat::monostate, std::string> {
     if (!keep_nulls(this->policy.keep_nulls) && absent(field.value()))
       return compat::monostate{};
     if (!codec<std::string>::write(this->output,
           mapping::resolve_name(this->policy.name_overrides, field.name()),
           this->depth)
-      || !codec<compat::remove_cv_t<typename Field::type>>::write(this->output,
-        field.value(),
-        this->depth))
+      || !codec<compat::remove_cv_t<typename omni::data_member_meta_t<
+        Meta>::type>>::write(this->output, field.value(), this->depth))
       return compat::unexpected<std::string>{this->output->error};
     return compat::monostate{};
   }
@@ -595,12 +602,13 @@ struct apply_default {
   const std::array<compat::string_view, Size> &names;
   const std::array<compat::optional<std::string>, Size> &spellings;
 
-  OMNI_CONSTRAINED_TEMPLATE((typename Field),
-    (omni::traits::is<omni::data_member_binding_t, Field>()))
-  auto operator()(compat::monostate, Field field) const
+  template <typename Record, typename Meta>
+  auto operator()(compat::monostate,
+    omni::data_member_binding_t<Record, Meta> field) const
     -> compat::expected<compat::monostate, std::string> {
-    if (!mapping::reflected_scope::detail::valid_field_defaults<
-          typename Field::meta>(this->groups,
+    using field_meta = omni::data_member_meta_t<Meta>;
+    if (!mapping::reflected_scope::detail::valid_field_defaults<field_meta>(
+          this->groups,
           compat::make_index_sequence<std::tuple_size<Groups>::value>{}))
       return compat::unexpected<std::string>{
         std::string{field.name()} + ": invalid default producer"};
@@ -610,9 +618,8 @@ struct apply_default {
         compat::string_view{field.name()})
       - this->names.begin();
     if (!this->spellings[index]) {
-      compat::optional<typename Field::type> replacement;
-      mapping::reflected_scope::detail::record_field_default<
-        typename Field::meta>
+      compat::optional<typename field_meta::type> replacement;
+      mapping::reflected_scope::detail::record_field_default<field_meta>
         configured{&replacement, false};
       this->groups | omni::fn::each(std::ref(configured));
       if (configured.found)
@@ -632,9 +639,9 @@ struct read_field {
   const std::array<compat::string_view, Size> &names;
   std::array<compat::optional<std::string>, Size> *spellings;
 
-  OMNI_CONSTRAINED_TEMPLATE((typename Field),
-    (omni::traits::is<omni::data_member_binding_t, Field>()))
-  auto operator()(bool found, Field field) const
+  template <typename Record, typename Meta>
+  auto operator()(bool found,
+    omni::data_member_binding_t<Record, Meta> field) const
     -> compat::expected<bool, std::string> {
     if (found
       || (this->alias
@@ -654,8 +661,9 @@ struct read_field {
     previous = this->spelling;
     // Each occurrence is a replacement value. Reusing field.ref() would merge
     // duplicate nested records and retain members from an overwritten value.
-    typename Field::type value{};
-    if (!codec<typename Field::type>::read(this->selector, this->input, &value))
+    using value_type = typename omni::data_member_meta_t<Meta>::type;
+    value_type value{};
+    if (!codec<value_type>::read(this->selector, this->input, &value))
       return compat::unexpected<std::string>{this->input->error};
     return store_field(field, std::move(value))
       .transform(omni::fn::constant(true));
@@ -912,9 +920,9 @@ struct validate_with_case<true> {
   }
 };
 
-OMNI_CONSTRAINED_TEMPLATE((typename Field),
-  (omni::traits::is<omni::data_member_meta_t, Field>()))
+template <typename Meta>
 struct validate_group {
+  using Field = omni::data_member_meta_t<Meta>;
   typename Field::type *value;
 
   // Select typed keys before instantiating a generic validator for unrelated
@@ -964,18 +972,18 @@ struct validate_field {
   const Selector &selector;
   const Groups &groups;
 
-  OMNI_CONSTRAINED_TEMPLATE((typename Field),
-    (omni::traits::is<omni::data_member_binding_t, Field>()))
-  auto operator()(compat::monostate, Field field) const
+  template <typename Record, typename Meta>
+  auto operator()(compat::monostate,
+    omni::data_member_binding_t<Record, Meta> field) const
     -> compat::expected<compat::monostate, std::string> {
-    typename Field::type value = std::move(field).value();
-    const auto nested = validate_value<typename Field::type>::apply(
-      this->selector,
-      std::addressof(value));
+    using value_type = typename omni::data_member_meta_t<Meta>::type;
+    value_type value = std::move(field).value();
+    const auto nested =
+      validate_value<value_type>::apply(this->selector, std::addressof(value));
     if (!nested)
       return nested;
     const auto checked = omni::fn::try_fold(
-      validate_group<typename Field::meta>{std::addressof(value)},
+      validate_group<Meta>{std::addressof(value)},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       this->groups);
     if (!checked)

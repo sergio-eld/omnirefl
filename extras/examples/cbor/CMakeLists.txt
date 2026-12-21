@@ -1,10 +1,12 @@
 cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
+
 project(cbor_example LANGUAGES CXX)
 
 find_package(omnirefl_cbor CONFIG REQUIRED
     PATHS "${CMAKE_CURRENT_SOURCE_DIR}" NO_DEFAULT_PATH)
 
 enable_testing()
+
 add_subdirectory(examples)
 
 if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
@@ -20,6 +22,7 @@ static_assert(b.selector(std::string_view{"id"}) == "id");
 int main() { return 0; }
 ]] _cbor_has_guide_features)
 endif()
+
 if(_cbor_has_guide_features)
     add_subdirectory(guide)
 else()
