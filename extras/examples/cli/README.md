@@ -1,8 +1,21 @@
-# Command-line mapping
+# Experimental command-line mapping
 
 Read Unix-style arguments into flat C++ records. Reflection supplies option
 names, field types, declaration comments, and assignment operations. C++11 and
-later are supported; examples use C++20.
+later are supported. The executable guide uses C++20. The API is experimental
+and may change.
+
+Copy this directory and configure it with an installed Omnirefl package.
+The application builds with C++11. CMake also enables the guide when its
+C++20 requirements are met.
+
+```sh
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/omnirefl
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Include `<omnirefl/cli.hpp>` in your application.
 
 ```cpp
 const auto result = omni::cli::deserialize(omni::type<arguments>, argc, argv);
@@ -12,18 +25,19 @@ const auto help = omni::cli::render_help(omni::type<arguments>);
 
 Both operations return `compat::expected<result, std::string>`, with owned
 results and diagnostic strings. Arguments follow C main's argc/argv convention
-and are borrowed only during the call. The optional `cli` component provides
-`omni::cli`:
+and are borrowed only during the call. To use the example as a dependency,
+add both the copied directory and the installed Omnirefl prefix to
+`CMAKE_PREFIX_PATH`. This example supplies its own source package.
 
 ```cmake
-find_package(omnirefl CONFIG REQUIRED COMPONENTS cli)
+find_package(omnirefl_cli CONFIG REQUIRED)
 target_link_libraries(app PRIVATE omni::cli)
 omni_reflected_target(app)
 ```
 
 The [executable guide](guide/main.cpp) introduces mapping, flags, optional
 values, diagnostics, help, and shared strategies. The standalone
-[application example](examples/main.cpp) handles a standalone --help request
+[application example](main.cpp) handles a standalone --help request
 successfully before mapping, including configuration errors from render_help.
 
 Each operation binds a shared `mapping::record_policy_t` directly as
@@ -32,19 +46,21 @@ same policy for parsing and help. Filtering controls option rows before
 requiredness, positional order, and short-name uniqueness are calculated.
 Filtered fields retain their initialized state.
 
-Canonical long names replace C++ underscores with hyphens. Unique canonical
-initial letters provide short options; -h/--help remain reserved. Shared alias
-groups use original C++ field names as keys. Explicit aliases are literal long
-spellings without leading --; they are not normalized and do not generate short
-names, positional slots, or extra help rows. Help remains canonical-only.
-Borrowed policy names must outlive their configured operations.
+By default, long names replace C++ underscores with hyphens. Use
+`name_overrides` to replace a primary name and `aliases_by_name` to accept
+additional long options. Both tables use original C++ field names as keys.
+Use `OMNI_META_STRING` for keys, replacements and aliases. Spellings are literal
+and omit the leading `--`. Only primary names appear in help and generate
+short options from unique initials. The mapper reserves `-h` and `--help`.
 
-Enumerable alias tables are checked for unknown fields, duplicate spellings,
-canonical-name collisions, reserved help, and unusable option syntax: empty
-names, leading hyphens, equals signs, whitespace, or embedded nulls. An opaque
-`string_view -> optional<string_view>` alias resolver cannot enumerate its
-accepted names; their validity and uniqueness remain the caller's responsibility.
-Direct canonical long names and reserved help handling take precedence.
+The shared policy checks unknown fields and overlapping spellings. CLI also
+checks collisions after underscore conversion and rejects empty names, leading
+hyphens, equals signs, whitespace and embedded nulls.
+
+`defaults_by_name` supplies values for omitted options before validation.
+A producer can take field metadata or no arguments. Explicit arguments take
+precedence, and invalid arguments fail conversion. Help checks which fields
+have defaults without invoking producers.
 
 Required scalars also accept positional arguments; a trailing vector collects
 remaining positionals. Defaulted scalars, enums, optional values, vectors,

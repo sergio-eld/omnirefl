@@ -2,15 +2,9 @@ cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 
 project(cli.guide LANGUAGES CXX)
 
-# The CLI extension supports C++11; preserve newer compiler defaults.
-if(NOT DEFINED CMAKE_CXX_STANDARD
-    AND CMAKE_CXX_STANDARD_COMPUTED_DEFAULT STREQUAL "98")
-    set(CMAKE_CXX_STANDARD 11)
-    set(CMAKE_CXX_STANDARD_REQUIRED ON)
-endif()
-
 if(NOT TARGET omni::cli)
-    find_package(omnirefl CONFIG REQUIRED COMPONENTS cli)
+    find_package(omnirefl_cli CONFIG REQUIRED
+        PATHS "${CMAKE_CURRENT_LIST_DIR}/.." NO_DEFAULT_PATH)
 endif()
 
 enable_testing()
@@ -35,7 +29,7 @@ endif()
 
 add_executable(cli.guide main.cpp)
 set_target_properties(cli.guide PROPERTIES OUTPUT_NAME cli_guide)
-# C++20 is the guide baseline; the extension remains C++11-compatible.
+# C++20 is the guide baseline; the mapper remains C++11-compatible.
 set_target_properties(cli.guide PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED YES

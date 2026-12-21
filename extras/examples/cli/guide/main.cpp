@@ -99,10 +99,10 @@ TEST(basics, optional_values) {
   const auto absent = omni::cli::deserialize(omni::type<models::optional_limit>,
     static_cast<int>(absent_argv.size()),
     absent_argv.data());
-  const auto present =
-    omni::cli::deserialize(omni::type<models::optional_limit>,
-      static_cast<int>(present_argv.size()),
-      present_argv.data());
+  const auto present = omni::cli::deserialize(
+    omni::type<models::optional_limit>,
+    static_cast<int>(present_argv.size()),
+    present_argv.data());
 
   EXPECT_TRUE(absent);
   EXPECT_TRUE(present);
@@ -145,8 +145,6 @@ TEST(basics, help) {
 
 namespace public_view {
 
-using namespace std::string_view_literals;
-
 struct command {
   std::string input_path;
   std::string token;
@@ -168,13 +166,26 @@ constexpr auto public_fields = //
 constexpr auto policy =
   omni::mapping::record_policy
     .tdm_filter_fields([](auto) { return reflected_scope::public_fields; })
+    .tdm_name_overrides([](auto) {
+      return std::make_tuple(std::pair{OMNI_META_STRING("input_path"),
+        OMNI_META_STRING("document")});
+    })
+    .tdm_defaults_by_name([](auto) {
+      return omni::mapping::defaults_dict(
+        std::pair{OMNI_META_STRING("jobs"), [] { return 4; }});
+    })
     .tdm_aliases_by_name([](auto) {
-      // Before C++17, use std::make_tuple and compat::string_view.
-      return omni::mapping::aliases_dict(
-        std::tuple{"input_path"sv, "source"sv, "in_file"sv},
-        std::tuple{"paths"sv, "files"sv},
-        std::tuple{"define"sv, "set"sv},
-        std::tuple{"jobs"sv, "workers"sv});
+      // Before C++17 use std::make_pair.
+      return std::make_tuple(
+        std::pair{OMNI_META_STRING("input_path"),
+          std::make_tuple(OMNI_META_STRING("source"),
+            OMNI_META_STRING("in_file"))},
+        std::pair{OMNI_META_STRING("paths"),
+          std::make_tuple(OMNI_META_STRING("files"))},
+        std::pair{OMNI_META_STRING("define"),
+          std::make_tuple(OMNI_META_STRING("set"))},
+        std::pair{OMNI_META_STRING("jobs"),
+          std::make_tuple(OMNI_META_STRING("workers"))});
     });
 
 } // namespace public_view
@@ -193,12 +204,13 @@ constexpr auto policy =
  * complete C++11 equivalents with typed name tokens for constant predicates.
  * Alias groups identify fields by original C++ names. Explicit spellings stay
  * literal, without leading --; only canonical names convert underscores to
- * hyphens. Borrowed policy names must outlive their configured operations.
+ * hyphens. Overrides replace the canonical spelling. A missing jobs option
+ * uses the policy default before validation.
  * Help stays canonical-only, and filtering precedes short-name selection. */
 TEST(advanced, shared_policy) {
   const omni::cli::deserialize_t read{.policy = public_view::policy};
   const omni::cli::render_help_t render{.policy = public_view::policy};
-  const std::array argv{"tool", "--in_file=report.txt", "--workers=3"};
+  const std::array argv{"tool", "--in_file=report.txt"};
   const auto result = read(omni::type<public_view::command>,
     static_cast<int>(argv.size()),
     argv.data());
@@ -207,12 +219,12 @@ TEST(advanced, shared_policy) {
   if (result) {
     EXPECT_EQ("report.txt", result->input_path);
     EXPECT_EQ("", result->token);
-    EXPECT_EQ(3, result->jobs);
+    EXPECT_EQ(4, result->jobs);
   }
   const auto help = render(omni::type<public_view::command>);
   EXPECT_TRUE(help);
   if (help) {
-    EXPECT_NE(std::string::npos, help->find("--input-path VALUE"));
+    EXPECT_NE(std::string::npos, help->find("--document VALUE"));
     EXPECT_EQ(std::string::npos, help->find("--in_file"));
     EXPECT_EQ(std::string::npos, help->find("--token"));
   }
@@ -224,8 +236,9 @@ TEST(advanced, shared_policy) {
  * Explicit aliases do not create additional one-letter options.
  * Literal long spellings are tried before synthesized --no- flag negation. */
 TEST(advanced, aliases_and_repetition) {
-  const auto read = omni::cli::deserialize.tdm_policy(
-    [](auto) { return public_view::policy; });
+  const auto read = omni::cli::deserialize.tdm_policy([](auto) {
+    return public_view::policy;
+  });
   const std::array argv{"tool",
     "report.txt",
     "--files=one",
@@ -268,14 +281,15 @@ auto ordered(bounds v) -> omni::compat::expected<bounds, std::string> {
   return v;
 }
 
-constexpr auto policy = omni::mapping::record_policy
-                            .tdm_validate_fields([](auto) {
-                              return std::tuple{
-                                std::tuple{"lower_bound"sv, &nonnegative},
-                                std::tuple{"upper_bound"sv, &nonnegative},
-                              };
-                            })
-                            .tdm_finalize([](auto) { return ordered; });
+constexpr auto policy =
+  omni::mapping::record_policy
+    .tdm_validate_fields([](auto) {
+      return std::tuple{
+        std::pair{"lower_bound"sv, &nonnegative},
+        std::pair{"upper_bound"sv, &nonnegative},
+      };
+    })
+    .tdm_finalize([](auto) { return ordered; });
 
 } // namespace validation
 
@@ -286,8 +300,9 @@ constexpr auto policy = omni::mapping::record_policy
  * conversion errors still stop parsing first. Help does not run these checks.
  */
 TEST(advanced, validation) {
-  const auto read = omni::cli::deserialize.tdm_policy(
-    [](auto) { return validation::policy; });
+  const auto read = omni::cli::deserialize.tdm_policy([](auto) {
+    return validation::policy;
+  });
   const std::array argv{"tool",
     "--lower-bound=-1",
     "--lower-bound=3",

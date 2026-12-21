@@ -168,69 +168,34 @@ inline auto prepare(std::vector<option> *options)
   return {};
 }
 
-// C++11 named visitors borrow alias names directly from the policy rather
-// than producing views into copied temporary strings.
-struct alias_group_names {
-  template <typename Name, typename... Aliases>
-  auto operator()(const Name &, const Aliases &...aliases) const
-    -> std::array<compat::string_view, sizeof...(Aliases)> {
-    return {{compat::string_view{aliases}...}};
-  }
-};
+template <typename... Aliases>
+auto alias_names(const std::tuple<Aliases...> &)
+  -> std::array<compat::string_view, sizeof...(Aliases)> {
+  return {{Aliases::view()...}};
+}
 
-struct alias_names {
-  template <typename... Names>
-  auto operator()(const Names &...names) const
-    -> std::array<compat::string_view, sizeof...(Names)> {
-    return {{names...}};
+template <typename... Entries>
+auto inspect_aliases(const std::vector<option> &options,
+  const std::tuple<Entries...> &aliases)
+  -> compat::expected<void, std::string> {
+  const auto names = alias_names(compat::apply(
+    [](const Entries &...entries) { return std::tuple_cat(entries.second...); },
+    aliases));
+  for (const auto name : names) {
+    const std::string spelling{name.data(), name.size()};
+    if (!valid_spelling(name))
+      return compat::unexpected<std::string>{
+        "invalid CLI alias name: " + spelling};
+    if ("help" == name)
+      return compat::unexpected<std::string>{"reserved CLI alias name: help"};
+    if (std::any_of(options.begin(), options.end(), [name](const option &o) {
+          return compat::string_view{o.name} == name;
+        }))
+      return compat::unexpected<std::string>{
+        "CLI alias conflicts with --" + spelling};
   }
-};
-
-template <bool Callable>
-struct inspect_aliases_case;
-
-template <>
-struct inspect_aliases_case<true> {
-  template <typename Aliases>
-  auto operator()(const std::vector<option> &, const Aliases &) const
-    -> compat::expected<void, std::string> {
-    // Opaque resolvers cannot supply an enumerable spelling table.
-    return {};
-  }
-};
-
-template <>
-struct inspect_aliases_case<false> {
-  template <typename Aliases, std::size_t... Index>
-  auto check(const std::vector<option> &options,
-    const Aliases &aliases,
-    compat::index_sequence<Index...>) const
-    -> compat::expected<void, std::string> {
-    const auto names = compat::apply(alias_names{},
-      std::tuple_cat(
-        compat::apply(alias_group_names{}, std::get<Index>(aliases))...));
-    for (const auto name : names) {
-      if (!valid_spelling(name))
-        return compat::unexpected<std::string>{"invalid CLI alias name"};
-      if ("help" == name)
-        return compat::unexpected<std::string>{"reserved CLI alias name: help"};
-      if (std::any_of(options.begin(), options.end(), [name](const option &o) {
-            return compat::string_view{o.name} == name;
-          }))
-        return compat::unexpected<std::string>{
-          "CLI alias conflicts with a canonical option name"};
-    }
-    return {};
-  }
-
-  template <typename Aliases>
-  auto operator()(const std::vector<option> &options,
-    const Aliases &aliases) const -> compat::expected<void, std::string> {
-    return this->check(options,
-      aliases,
-      compat::make_index_sequence<std::tuple_size<Aliases>::value>{});
-  }
-};
+  return {};
+}
 
 template <typename Aliases>
 auto find_long(std::vector<option> *options,
@@ -396,33 +361,54 @@ template <typename Value>
 struct scalar<compat::optional<Value>> {
   static compat::expected<compat::optional<Value>, std::string> read(
     const std::string &text) {
-    return scalar<Value>::read(text).transform(
-      [](Value value) { return compat::make_optional(std::move(value)); });
+    return scalar<Value>::read(text).transform([](Value value) {
+      return compat::make_optional(std::move(value));
+    });
   }
 };
 
-template <typename Field>
+// Only bitfields can truncate a value of the declared type. Other fields may
+// have no comparison or numeric conversion, so keep those expressions separate.
+OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Meta),
+  (!data_member_meta_t<Meta>::is_bitfield()))
+auto store_field(data_member_binding_t<Record, Meta> field,
+  typename data_member_meta_t<Meta>::type &&value)
+  -> compat::expected<void, std::string> {
+  field.set_value(std::move(value));
+  return {};
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Meta),
+  (data_member_meta_t<Meta>::is_bitfield()))
+auto store_field(data_member_binding_t<Record, Meta> field,
+  typename data_member_meta_t<Meta>::type &&value)
+  -> compat::expected<void, std::string> {
+  field.set_value(value);
+  if (field.value() != value) {
+    using T = typename data_member_meta_t<Meta>::type;
+    const auto number = value < static_cast<T>(0)
+      ? std::to_string(static_cast<long long>(value))
+      : std::to_string(static_cast<unsigned long long>(value));
+    return compat::unexpected<std::string>{"cannot represent " + number + " in "
+      + std::to_string(field.bit_width()) + " bits"};
+  }
+  return {};
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename Field),
+  (traits::is<data_member_binding_t, Field>()))
 typename std::enable_if<!omni::traits::is<std::vector, typename Field::type>()
     && !omni::traits::is<std::map, typename Field::type>(),
   compat::expected<void, std::string>>::type
   assign(Field field, const std::string &text) {
   return scalar<typename Field::type>::read(text).and_then(
-    [field](typename Field::type value) mutable
-      -> compat::expected<void, std::string> {
-      if (Field::has_reference_access()) {
-        field.set_value(std::move(value));
-      } else {
-        // Packed scalars and bitfields need a round-trip truncation check.
-        field.set_value(value);
-        if (field.value() != value)
-          return compat::unexpected<std::string>{
-            "value does not fit the field"};
-      }
-      return {};
+    [field](typename Field::type value) {
+      return store_field(field, std::move(value));
     });
 }
 
-template <typename Field>
+OMNI_CONSTRAINED_TEMPLATE((typename Field),
+  (traits::is<data_member_binding_t, Field>()))
 typename std::enable_if<omni::traits::is<std::vector, typename Field::type>(),
   compat::expected<void, std::string>>::type
   assign(Field field, const std::string &text) {
@@ -432,7 +418,8 @@ typename std::enable_if<omni::traits::is<std::vector, typename Field::type>(),
     });
 }
 
-template <typename Field>
+OMNI_CONSTRAINED_TEMPLATE((typename Field),
+  (traits::is<data_member_binding_t, Field>()))
 typename std::enable_if<omni::traits::is<std::map, typename Field::type>(),
   compat::expected<void, std::string>>::type
   assign(Field field, const std::string &text) {
@@ -451,24 +438,44 @@ typename std::enable_if<omni::traits::is<std::map, typename Field::type>(),
   return {};
 }
 
+inline std::string primary_name(compat::monostate, compat::string_view name) {
+  return omni::cli::detail::option_name(name);
+}
+
+template <typename Token>
+std::string primary_name(Token, compat::string_view) {
+  return std::string{Token::view().data(), Token::view().size()};
+}
+
 // C++11 named visitor: each logical field creates exactly one option row.
+template <typename Policy>
 struct collect_options {
+  const Policy &policy;
   std::vector<omni::cli::detail::option> *options;
 
-  template <typename Field>
-  void operator()(Field field) const {
+  template <typename Record, typename Meta>
+  void operator()(data_member_binding_t<Record, Meta> field) const {
+    using Field = decltype(field);
     static_assert(!Field::is_const(), "CLI fields must be writable");
     using value = typename Field::type;
     constexpr bool flag = std::is_same<bool, value>::value;
     constexpr bool sequence =
       traits::is_specialization_of<std::vector, value>();
     constexpr bool mapping = traits::is_specialization_of<std::map, value>();
-    const bool required = !flag && !sequence && !mapping
+    // A null destination checks for a configured default without producing it
+    // for help.
+    mapping::reflected_scope::detail::record_field_default<typename Field::meta>
+      configured{nullptr, false};
+    this->policy.defaults_by_name | omni::fn::each(std::ref(configured));
+    const bool required = !configured.found && !flag && !sequence && !mapping
       && !std::is_enum<value>::value
       && !traits::is_specialization_of<compat::optional, value>()
       && !field.has_default_value_access();
+    const auto replacement = omni::lookup_dict(this->policy.name_overrides,
+      field,
+      compat::monostate{});
     this->options->push_back({compat::string_view{field.name()},
-      omni::cli::detail::option_name(field.name()),
+      primary_name(replacement, field.name()),
       field.documentation(),
       flag,
       sequence || mapping,
@@ -480,54 +487,34 @@ struct collect_options {
   }
 };
 
-struct field_names {
-  template <typename... Field>
-  auto operator()(Field... field) const
-    -> std::array<compat::string_view, sizeof...(Field)> {
-    return {{compat::string_view{field.name()}...}};
-  }
-};
-
 // Returned assignment callbacks borrow *record until parsing/help completes.
 template <typename Record, typename Policy>
 auto prepare_options(const Policy &policy, Record *record)
   -> compat::expected<std::vector<omni::cli::detail::option>, std::string> {
   static_assert(!omni::meta_for<Record>::is_union(),
     "CLI mapping does not support unions");
-  const auto names = compat::apply(field_names{},
-    omni::meta_for<Record>::accessible_data_members()
-      | omni::fn::filter(
-        omni::fn::is_non_static && omni::fn::is_non_functional));
-  if (!mapping::valid_record_policy(names, policy))
-    return compat::unexpected<std::string>{"invalid record policy names"};
+  if (!mapping::valid_record_policy(omni::type_t<Record>{}, policy))
+    return compat::unexpected<std::string>{"invalid CLI record policy for "
+      + std::string{omni::meta_for<Record>::type_name()}};
   std::vector<omni::cli::detail::option> options;
   const auto binding = omni::meta_for<Record>::bind(*record);
   binding.accessible_data_members()
     | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
     | omni::fn::filter(policy.filter_fields)
-    | omni::fn::each(collect_options{&options});
+    | omni::fn::each(collect_options<Policy>{policy, &options});
   const auto prepared = omni::cli::detail::prepare(&options);
   if (!prepared)
     return compat::unexpected<std::string>{prepared.error()};
-  const auto aliases = omni::cli::detail::inspect_aliases_case<
-    compat::is_invocable<const decltype(policy.aliases_by_name) &,
-      compat::string_view>::value>{}(options, policy.aliases_by_name);
+  const auto aliases =
+    omni::cli::detail::inspect_aliases(options, policy.aliases_by_name);
   if (!aliases)
     return compat::unexpected<std::string>{aliases.error()};
   return options;
 }
 
-template <typename Check, typename Value, typename = void>
-struct is_validator_for: std::false_type {};
-
-template <typename Check, typename Value>
-struct is_validator_for<Check,
-  Value,
-  compat::void_t<typename compat::decay_t<
-    compat::invoke_result_t<Check, Value &&>>::value_type>>:
-    std::is_same<Value,
-      typename compat::decay_t<
-        compat::invoke_result_t<Check, Value &&>>::value_type> {};
+// Runtime validator keys still require guarding calls for unrelated field
+// types.
+using mapping::reflected_scope::detail::policy_validator_for;
 
 template <bool AcceptsValue>
 struct validate_with_case;
@@ -561,32 +548,12 @@ struct validate_with_case<true> {
   }
 };
 
-template <typename Value>
-struct validate_with {
-  Value *value;
-
-  template <typename Check>
-  auto operator()(compat::monostate, const Check &check) const
-    -> compat::expected<compat::monostate, std::string> {
-    return validate_with_case<is_validator_for<const Check &, Value>::value>{}(
-      check,
-      this->value);
-  }
-};
-
-template <typename Field, typename Value>
+template <typename Meta, typename Value>
 struct validate_group {
-  Field field;
   Value *value;
 
-  template <typename Group, std::size_t... Index>
-  auto apply(const Group &group, compat::index_sequence<Index...>) const
-    -> compat::expected<compat::monostate, std::string> {
-    return omni::fn::try_fold(validate_with<Value>{this->value},
-      compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      std::tie(std::get<Index + 1>(group)...));
-  }
-
+  // Delay instantiation: a generic validator may only compile for its named
+  // field.
   template <typename Group>
   auto selected(const Group &, std::false_type) const
     -> compat::expected<compat::monostate, std::string> {
@@ -596,8 +563,10 @@ struct validate_group {
   template <typename Group>
   auto selected(const Group &group, std::true_type) const
     -> compat::expected<compat::monostate, std::string> {
-    return this->apply(group,
-      compat::make_index_sequence<std::tuple_size<Group>::value - 1>{});
+    const auto &check = std::get<1>(group);
+    return validate_with_case<
+      policy_validator_for<decltype(check), Value>::value>{}(check,
+      this->value);
   }
 
   template <typename Group>
@@ -605,14 +574,15 @@ struct validate_group {
     -> compat::expected<compat::monostate, std::string> {
     using key_type = typename std::tuple_element<0, Group>::type;
     return this->selected(group,
-      compat::bool_constant<key_type::equals(Field{}.name())>{});
+      compat::bool_constant<key_type::equals(
+        data_member_meta_t<Meta>::name())>{});
   }
 
   template <typename Group>
   auto select(const Group &group, std::false_type) const
     -> compat::expected<compat::monostate, std::string> {
     return compat::string_view{std::get<0>(group)}
-        == compat::string_view{this->field.name()}
+        == compat::string_view{data_member_meta_t<Meta>::name()}
       ? this->selected(group, std::true_type{})
       : compat::expected<compat::monostate, std::string>{compat::monostate{}};
   }
@@ -625,45 +595,64 @@ struct validate_group {
   }
 };
 
-template <typename Groups>
+template <typename Policy>
 struct validate_field {
-  const Groups &groups;
+  const Policy &policy;
+  using iterator = std::vector<omni::cli::detail::option>::const_iterator;
 
-  template <typename Field>
-  auto operator()(compat::monostate, Field field) const
-    -> compat::expected<compat::monostate, std::string> {
-    typename Field::type value = std::move(field).value();
+  template <typename Record, typename Meta>
+  auto operator()(iterator entry,
+    data_member_binding_t<Record, Meta> field) const
+    -> compat::expected<iterator, std::string> {
+    using Field = decltype(field);
+    // Both traversals use the same filtered bindings in declaration order.
+    const auto &option = *entry++;
+    compat::optional<typename Field::type> replacement;
+    if (!option.seen) {
+      mapping::reflected_scope::detail::record_field_default<
+        typename Field::meta>
+        configured{&replacement, false};
+      this->policy.defaults_by_name | omni::fn::each(std::ref(configured));
+    }
+    if (!replacement
+      && !std::tuple_size<decltype(this->policy.validate_fields)>::value)
+      return entry;
+    typename Field::type value =
+      replacement ? std::move(*replacement) : std::move(field).value();
     const auto checked = omni::fn::try_fold(
-      validate_group<typename Field::meta, typename Field::type>{{},
-        std::addressof(value)},
+      validate_group<Meta, typename Field::type>{std::addressof(value)},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      this->groups);
+      this->policy.validate_fields);
     if (!checked)
-      return compat::unexpected<std::string>{"--"
-        + omni::cli::detail::option_name(field.name()) + ": "
-        + checked.error()};
-    field.set_value(std::move(value));
-    return compat::monostate{};
+      return compat::unexpected<std::string>{
+        "--" + option.name + ": " + checked.error()};
+    const auto stored = store_field(field, std::move(value));
+    if (!stored)
+      return compat::unexpected<std::string>{
+        "--" + option.name + ": " + stored.error()};
+    return entry;
   }
 };
 
 template <typename Value>
 struct record_validation {
   template <typename Policy>
-  static auto apply(const Policy &policy, Value *value)
+  static auto apply(const Policy &policy,
+    Value *value,
+    const std::vector<omni::cli::detail::option> &options)
     -> compat::expected<compat::monostate, std::string> {
     const auto binding = omni::meta_for<Value>::bind(*value);
-    const auto checked = omni::fn::try_fold(
-      validate_field<decltype(policy.validate_fields)>{
-        policy.validate_fields},
-      compat::expected<compat::monostate, std::string>{compat::monostate{}},
+    const auto checked = omni::fn::try_fold(validate_field<Policy>{policy},
+      compat::expected<typename validate_field<Policy>::iterator, std::string>{
+        options.begin()},
       binding.accessible_data_members()
         | omni::fn::filter(
           omni::fn::is_non_static && omni::fn::is_non_functional)
         | omni::fn::filter(policy.filter_fields));
-    if (!checked)
-      return checked;
-    return finish(policy.finalize, value);
+    return checked.and_then(
+      [&policy, value](typename validate_field<Policy>::iterator) {
+        return finish(policy.finalize, value);
+      });
   }
 
   static auto finish(const omni::fn::identity &, Value *)
@@ -675,7 +664,7 @@ struct record_validation {
   static auto finish(const Finalize &finalize, Value *value)
     -> compat::expected<compat::monostate, std::string> {
     return validate_with_case<
-      is_validator_for<const Finalize &, Value>::value>{}(finalize, value);
+      policy_validator_for<const Finalize &, Value>::value>{}(finalize, value);
   }
 };
 
@@ -699,7 +688,7 @@ struct deserialize_record {
     if (!parsed)
       return compat::unexpected<std::string>{parsed.error()};
     const auto checked =
-      record_validation<Record>::apply(this->policy, &record);
+      record_validation<Record>::apply(this->policy, &record, *options);
     if (!checked)
       return compat::unexpected<std::string>{checked.error()};
     return record;
@@ -731,8 +720,7 @@ auto deserialize_t<Policy>::
     int argc,
     const char *const *argv) const -> compat::expected<Record, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::deserialize_record<Record, Policy>{
-      this->policy,
+    reflected_scope::detail::deserialize_record<Record, Policy>{this->policy,
       argc,
       argv},
     record_type);
@@ -746,8 +734,7 @@ auto render_help_t<Policy>::
   operator()(omni::type_t<Record> record_type) const
   -> compat::expected<std::string, std::string> {
   return omni::reflected_call(
-    reflected_scope::detail::render_help_record<Record, Policy>{
-      this->policy},
+    reflected_scope::detail::render_help_record<Record, Policy>{this->policy},
     record_type);
 }
 

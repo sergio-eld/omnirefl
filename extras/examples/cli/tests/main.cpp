@@ -7,12 +7,6 @@
 #include <string>
 #include <vector>
 
-#if defined(__GNUC__) && !defined(__clang__)
-// GCC warns about GTest's internal conditionals in unbraced assertion guards.
-#  pragma GCC diagnostic push
-#  pragma GCC diagnostic ignored "-Wdangling-else"
-#endif
-
 namespace {
 namespace cli_models {
 enum class action { inspect, copy };
@@ -145,10 +139,12 @@ TEST(cli_mapping, accepts_negative_positionals_and_signed_limits) {
     {"tool", std::to_string((std::numeric_limits<int>::max)())});
   EXPECT_TRUE(low);
   EXPECT_TRUE(high);
-  if (low)
+  if (low) {
     EXPECT_EQ((std::numeric_limits<int>::min)(), low->value);
-  if (high)
+  }
+  if (high) {
     EXPECT_EQ((std::numeric_limits<int>::max)(), high->value);
+  }
 }
 
 TEST(cli_mapping, maps_optional_values_without_making_them_required) {
@@ -157,10 +153,12 @@ TEST(cli_mapping, maps_optional_values_without_making_them_required) {
     parse<cli_models::optional_number>({"tool", "--limit=7"});
   EXPECT_TRUE(empty);
   EXPECT_TRUE(present);
-  if (empty)
+  if (empty) {
     EXPECT_FALSE(empty->limit);
-  if (present)
+  }
+  if (present) {
     EXPECT_EQ(omni::compat::make_optional(7), present->limit);
+  }
 }
 
 TEST(cli_mapping, rejects_ambiguous_short_aliases_but_accepts_long_names) {
@@ -168,8 +166,9 @@ TEST(cli_mapping, rejects_ambiguous_short_aliases_but_accepts_long_names) {
   const auto long_form = parse<cli_models::ambiguous>({"tool", "--limit=3"});
   EXPECT_FALSE(short_form);
   EXPECT_TRUE(long_form);
-  if (long_form)
+  if (long_form) {
     EXPECT_EQ(3, long_form->limit);
+  }
 }
 
 TEST(cli_mapping, help_uses_declaration_documentation) {
@@ -192,6 +191,20 @@ TEST(cli_mapping, rejects_bitfield_truncation) {
     return;
   EXPECT_EQ(3U, valid->level);
   EXPECT_FALSE(invalid);
+  if (!invalid) {
+    EXPECT_EQ("level: cannot represent 4 in 2 bits", invalid.error());
+  }
+
+  const auto policy = omni::mapping::record_policy.tdm_defaults_by_name(
+    omni::fn::constant(omni::mapping::defaults_dict(
+      std::make_pair(OMNI_META_STRING("level"), [] { return 4U; }))));
+  const auto read =
+    omni::cli::deserialize.tdm_policy(omni::fn::constant(policy));
+  const auto omitted = read(omni::type_t<cli_models::bits>{}, 0, nullptr);
+  EXPECT_FALSE(omitted);
+  if (!omitted) {
+    EXPECT_EQ("--level: cannot represent 4 in 2 bits", omitted.error());
+  }
 }
 
 TEST(cli_mapping, validates_floating_values) {
@@ -256,7 +269,3 @@ INSTANTIATE_TEST_SUITE_P(unix_arguments,
     invalid_cli{{"tool", "input", "--no-jobs"}, "unknown option"}));
 
 } // namespace
-
-#if defined(__GNUC__) && !defined(__clang__)
-#  pragma GCC diagnostic pop
-#endif

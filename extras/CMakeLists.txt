@@ -47,16 +47,6 @@ if(BUILD_EXAMPLES)
         endif()
     endif()
 
-    if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
-        add_subdirectory(extensions/cli/examples
-            "${CMAKE_BINARY_DIR}/extensions/cli/examples")
-        if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)
-            add_test(NAME cli.example COMMAND cli.example --help)
-        endif()
-    else()
-        message(STATUS "omnirefl: skipping cli.example: extensions disabled")
-    endif()
-
     omnirefl_check_cxx20_language(_examples_has_guide_features)
 
     if(DEFINED BUILD_EXTENSIONS AND NOT BUILD_EXTENSIONS)
@@ -84,15 +74,6 @@ if(BUILD_EXAMPLES)
     else()
         add_subdirectory(extensions/serialization/guide
             "${CMAKE_BINARY_DIR}/extensions/serialization/guide")
-    endif()
-
-    if(DEFINED BUILD_EXTENSIONS AND NOT BUILD_EXTENSIONS)
-        message(STATUS "omnirefl: skipping cli.guide: extensions disabled")
-    elseif(NOT _examples_has_guide_features)
-        message(STATUS "omnirefl: skipping cli.guide: C++20 language features are not available")
-    else()
-        add_subdirectory(extensions/cli/guide
-            "${CMAKE_BINARY_DIR}/extensions/cli/guide")
     endif()
 
     if(_examples_has_guide_features)

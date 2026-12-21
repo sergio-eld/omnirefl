@@ -15,7 +15,6 @@ if(BUILD_EXTENSIONS OR ENABLE_TESTING OR ENABLE_BENCH)
 endif()
 
 add_subdirectory(serialization)
-add_subdirectory(cli)
 
 if(ENABLE_PACKAGE)
     install(DIRECTORY include/omnirefl/
@@ -25,4 +24,4 @@ if(ENABLE_PACKAGE)
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/omnirefl/components")
 endif()
 
-# TODO: Consider an OpenAPI/REST mapping component.
+# TODO: Consider CLI and OpenAPI/REST mapping components.

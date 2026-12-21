@@ -372,9 +372,7 @@ for each reflected type and are available only within reflected scopes:
 
 ## Direct CLI Usage
 
-<!-- TODO: [high] Add an optional Bash C++ compiler wrapper in bin for one or
-two self-contained sources, resolving the adjacent tool and relative includes.
-It instruments
+<!-- TODO: [low] Add an optional C++ compiler wrapper script that instruments
 then compiles sources, as secondary QoL for direct compilation without CMake.
 Do not recommend it as CMAKE_CXX_COMPILER: although it would avoid find_package
 setup, it would instrument every source (including generated Qt moc files),

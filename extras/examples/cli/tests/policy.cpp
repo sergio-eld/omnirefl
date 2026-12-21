@@ -51,8 +51,8 @@ struct public_fields {
   // A temporary public wrapper supplies the constant name in C++11.
   template <typename _F>
   constexpr auto operator()(omni::data_member_meta_t<_F>) const
-    -> omni::compat::bool_constant<!decltype(secret_key)::equals(
-                                     omni::data_member_meta_t<_F>{}.name())
+    -> omni::compat::bool_constant<
+      !decltype(secret_key)::equals(omni::data_member_meta_t<_F>{}.name())
       && !decltype(increment_key)::equals(
         omni::data_member_meta_t<_F>{}.name())> {
     return {};
@@ -61,45 +61,31 @@ struct public_fields {
 
 } // namespace reflected_scope
 
-const auto input_spellings = omni::mapping::aliases_dict(
-  std::make_tuple(omni::compat::string_view{"input"},
-    omni::compat::string_view{"source"},
-    omni::compat::string_view{"in_file"}));
+const auto input_spellings =
+  std::make_tuple(std::make_pair(OMNI_META_STRING("input"),
+    std::make_tuple(OMNI_META_STRING("source"), OMNI_META_STRING("in_file"))));
 
-auto input_aliases(const std::tuple<> &) -> decltype(input_spellings) {
-  return input_spellings;
-}
-
-auto public_options(const omni::mapping::record_policy_t<> &s) -> decltype(s
+const auto public_policy =
+  omni::mapping::record_policy
     .tdm_filter_fields(
       omni::fn::default_value<reflected_scope::public_fields>{})
-    .tdm_aliases_by_name(input_aliases)) {
-  return s
-    .tdm_filter_fields(
-      omni::fn::default_value<reflected_scope::public_fields>{})
-    .tdm_aliases_by_name(input_aliases);
-}
+    .tdm_aliases_by_name(omni::fn::constant(input_spellings));
+const auto public_options = omni::fn::constant(public_policy);
 
-const auto repeated_spellings =
-  omni::mapping::aliases_dict(std::make_tuple(omni::compat::string_view{"jobs"},
-                                omni::compat::string_view{"workers"},
-                                omni::compat::string_view{"no-worker"}),
-    std::make_tuple(omni::compat::string_view{"verbose"},
-      omni::compat::string_view{"chatty"},
-      omni::compat::string_view{"no-noise"}),
-    std::make_tuple(omni::compat::string_view{"values"},
-      omni::compat::string_view{"add"}),
-    std::make_tuple(omni::compat::string_view{"define"},
-      omni::compat::string_view{"set"}));
+const auto repeated_spellings = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("jobs"),
+    std::make_tuple(OMNI_META_STRING("workers"),
+      OMNI_META_STRING("no-worker"))),
+  std::make_pair(OMNI_META_STRING("verbose"),
+    std::make_tuple(OMNI_META_STRING("chatty"), OMNI_META_STRING("no-noise"))),
+  std::make_pair(OMNI_META_STRING("values"),
+    std::make_tuple(OMNI_META_STRING("add"))),
+  std::make_pair(OMNI_META_STRING("define"),
+    std::make_tuple(OMNI_META_STRING("set"))));
 
-auto repeated_aliases(const std::tuple<> &) -> decltype(repeated_spellings) {
-  return repeated_spellings;
-}
-
-auto repeated_options(const omni::mapping::record_policy_t<> &s)
-  -> decltype(s.tdm_aliases_by_name(repeated_aliases)) {
-  return s.tdm_aliases_by_name(repeated_aliases);
-}
+const auto repeated_options =
+  omni::fn::constant(omni::mapping::record_policy.tdm_aliases_by_name(
+    omni::fn::constant(repeated_spellings)));
 
 // Adapt owned test arguments at the public C argc/argv boundary.
 template <typename Record, typename Parser>
@@ -198,97 +184,25 @@ TEST(cli_policy, prefers_literal_names_before_boolean_negation) {
   }
 }
 
-struct alias_entry {
-  std::string key;
-  std::string alias;
-
-  auto operator()(const std::tuple<> &) const
-    -> std::tuple<std::tuple<std::string, std::string>> {
-    return {std::make_tuple(this->key, this->alias)};
-  }
-};
-
-struct alias_options {
-  std::string key;
-  std::string alias;
-
-  template <typename Policy>
-  auto operator()(const Policy &s) const
-    -> decltype(s.tdm_aliases_by_name(alias_entry{this->key, this->alias})) {
-    return s.tdm_aliases_by_name(alias_entry{this->key, this->alias});
-  }
-};
-
-struct invalid_alias {
-  std::string name; // Individually launchable table condition.
-  std::string key; // Original C++ member name.
-  std::string alias; // Literal accepted long-option spelling.
-  std::string error; // Reported configuration error in parsing and help.
-};
-
-class cli_alias_layout: public testing::TestWithParam<invalid_alias> {};
-
-TEST_P(cli_alias_layout, rejects_invalid_tables_in_parsing_and_help) {
-  const auto &row = GetParam();
-  const auto read =
-    omni::cli::deserialize.tdm_policy(alias_options{row.key, row.alias});
-  const auto render =
-    omni::cli::render_help.tdm_policy(alias_options{row.key, row.alias});
+TEST(cli_policy, rejects_alias_colliding_with_normalized_field) {
+  const auto aliases = omni::fn::constant(
+    std::make_tuple(std::make_pair(OMNI_META_STRING("first_value"),
+      std::make_tuple(OMNI_META_STRING("second-value")))));
+  const auto configure = omni::fn::constant(
+    omni::mapping::record_policy.tdm_aliases_by_name(aliases));
+  const auto read = omni::cli::deserialize.tdm_policy(configure);
+  const auto render = omni::cli::render_help.tdm_policy(configure);
   const auto result = map_args<models::spelling_targets>(read, {"tool"});
   const auto help = render(omni::type_t<models::spelling_targets>{});
   EXPECT_FALSE(result);
   if (!result) {
-    EXPECT_EQ(row.error, result.error());
+    EXPECT_EQ("CLI alias conflicts with --second-value", result.error());
   }
   EXPECT_FALSE(help);
   if (!help) {
-    EXPECT_EQ(row.error, help.error());
+    EXPECT_EQ("CLI alias conflicts with --second-value", help.error());
   }
 }
-
-INSTANTIATE_TEST_SUITE_P(configuration,
-  cli_alias_layout,
-  testing::Values(
-    invalid_alias{"Empty", "first_value", "", "invalid CLI alias name"},
-    invalid_alias{"LeadingDashes",
-      "first_value",
-      "--legacy",
-      "invalid CLI alias name"},
-    invalid_alias{"Equals",
-      "first_value",
-      "legacy=value",
-      "invalid CLI alias name"},
-    invalid_alias{"Whitespace",
-      "first_value",
-      "old value",
-      "invalid CLI alias name"},
-    invalid_alias{"EmbeddedNull",
-      "first_value",
-      std::string{"old\0name", 8},
-      "invalid CLI alias name"},
-    invalid_alias{"ReservedHelp",
-      "first_value",
-      "help",
-      "reserved CLI alias name: help"},
-    invalid_alias{"OtherDisplayedName",
-      "first_value",
-      "second-value",
-      "CLI alias conflicts with a canonical option name"},
-    invalid_alias{"OwnDisplayedName",
-      "first_value",
-      "first-value",
-      "CLI alias conflicts with a canonical option name"},
-    invalid_alias{"UnknownField",
-      "missing",
-      "legacy",
-      "invalid record policy names"},
-    invalid_alias{"CanonicalCppName",
-      "first_value",
-      "second_value",
-      "invalid record policy names"}),
-  [](const testing::TestParamInfo<invalid_alias> &row) {
-    return row.param.name;
-  });
 
 struct nonnegative {
   template <typename T>
@@ -302,12 +216,9 @@ struct nonnegative {
 const auto lower_key = OMNI_META_STRING("lower_bound");
 const auto upper_key = OMNI_META_STRING("upper_bound");
 
-auto bound_checks(const std::tuple<> &)
-  -> decltype(std::make_tuple(std::make_tuple(lower_key, nonnegative{}),
-    std::make_tuple(upper_key, nonnegative{}))) {
-  return std::make_tuple(std::make_tuple(lower_key, nonnegative{}),
-    std::make_tuple(upper_key, nonnegative{}));
-}
+const auto bound_checks = omni::mapping::validators_dict(
+  std::make_pair(lower_key, nonnegative{}),
+  std::make_pair(upper_key, nonnegative{}));
 
 auto ordered(models::validated v)
   -> omni::compat::expected<models::validated, std::string> {
@@ -317,28 +228,16 @@ auto ordered(models::validated v)
   return v;
 }
 
-auto bound_finalizer(const omni::fn::identity &) -> decltype(&ordered) {
-  return &ordered;
-}
+const auto bound_spellings = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("lower_bound"),
+    std::make_tuple(OMNI_META_STRING("start"))),
+  std::make_pair(OMNI_META_STRING("upper_bound"),
+    std::make_tuple(OMNI_META_STRING("end"))));
 
-const auto bound_spellings = omni::mapping::aliases_dict(
-  std::make_tuple(omni::compat::string_view{"lower_bound"},
-    omni::compat::string_view{"start"}),
-  std::make_tuple(omni::compat::string_view{"upper_bound"},
-    omni::compat::string_view{"end"}));
-
-auto bound_aliases(const std::tuple<> &) -> decltype(bound_spellings) {
-  return bound_spellings;
-}
-
-auto checked_options(const omni::mapping::record_policy_t<> &s)
-  -> decltype(s.tdm_aliases_by_name(bound_aliases)
-      .tdm_validate_fields(bound_checks)
-      .tdm_finalize(bound_finalizer)) {
-  return s.tdm_aliases_by_name(bound_aliases)
-    .tdm_validate_fields(bound_checks)
-    .tdm_finalize(bound_finalizer);
-}
+const auto checked_options = omni::fn::constant(omni::mapping::record_policy
+    .tdm_aliases_by_name(omni::fn::constant(bound_spellings))
+    .tdm_validate_fields(omni::fn::constant(bound_checks))
+    .tdm_finalize(omni::fn::constant(&ordered)));
 
 TEST(cli_validation, checks_the_final_value_after_repeated_assignments) {
   const auto read = omni::cli::deserialize.tdm_policy(checked_options);
@@ -383,36 +282,32 @@ TEST(cli_validation, finalizes_the_completed_record) {
   }
 }
 
-auto legacy_name(omni::compat::string_view name)
-  -> omni::compat::optional<omni::compat::string_view> {
-  if ("old" == name)
-    return omni::compat::string_view{"jobs"};
-  return omni::compat::nullopt;
-}
+TEST(cli_policy, overrides_primary_name_and_defaults_only_when_omitted) {
+  const auto policy =
+    public_policy
+      .tdm_name_overrides(omni::fn::constant(
+        std::make_tuple(std::make_pair(OMNI_META_STRING("input"),
+          OMNI_META_STRING("file_name")))))
 
-auto opaque_aliases(const std::tuple<> &) -> decltype(&legacy_name) {
-  return &legacy_name;
-}
-
-auto opaque_options(const omni::mapping::record_policy_t<> &s)
-  -> decltype(s.tdm_aliases_by_name(opaque_aliases)) {
-  return s.tdm_aliases_by_name(opaque_aliases);
-}
-
-TEST(cli_policy, accepts_an_opaque_resolver_without_inventing_help_rows) {
-  const auto read = omni::cli::deserialize.tdm_policy(opaque_options);
-  const auto render = omni::cli::render_help.tdm_policy(opaque_options);
-  const auto result = map_args<models::repeated>(read, {"tool", "--old=4"});
-  EXPECT_TRUE(result);
-  if (result) {
-    EXPECT_EQ(4, result->jobs);
+      .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
+        std::make_pair(OMNI_META_STRING("input"), [] {
+          return std::string{"stdin"};
+        }))));
+  const auto read =
+    omni::cli::deserialize.tdm_policy(omni::fn::constant(policy));
+  const auto omitted = map_args<models::filtered_command>(read, {"tool"});
+  EXPECT_TRUE(omitted);
+  if (omitted) {
+    EXPECT_EQ("stdin", omitted->input);
   }
-  const auto help = render(omni::type_t<models::repeated>{});
-  EXPECT_TRUE(help);
-  if (help) {
-    EXPECT_NE(std::string::npos, help->find("--jobs VALUE"));
-    EXPECT_EQ(std::string::npos, help->find("--old"));
+  const auto supplied = map_args<models::filtered_command>(read,
+    {"tool", "--file_name=one", "--source=two"});
+  EXPECT_TRUE(supplied);
+  if (supplied) {
+    EXPECT_EQ("two", supplied->input);
   }
+  EXPECT_FALSE(
+    map_args<models::filtered_command>(read, {"tool", "--input=old"}));
 }
 
 } // namespace

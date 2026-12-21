@@ -2,16 +2,16 @@
 // Copyright (c) 2024 Sergei Kolesnik
 #pragma once
 
-/** Unix-style command-line mapping for flat C++ records.
+/** Experimental Unix-style command-line mapping for flat C++ records.
  * Names, field types, and declaration comments supply options, conversion,
- * and help. C++11 and later. Guide: extras/extensions/cli/guide/main.cpp. */
+ * and help. C++11 and later. Guide: extras/examples/cli/guide/main.cpp. */
 
 // FIXME: [high] Diagnostics-bearing validators need a shared reporting
 // contract; expected<Record, string> cannot retain successful warnings.
 
+#include <omnirefl/cli/impl/tdm.hpp>
 #include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
-#include <omnirefl/cli/impl/tdm.hpp>
 
 #include <string>
 #include <type_traits>
@@ -33,15 +33,16 @@ struct deserialize_t final: detail::policy_updates<deserialize_t, Policy> {
    * during this call; returned records and diagnostic strings own storage.
    * Selected fields must be writable and support the built-in conversions.
    *
-   * Canonical names replace C++ underscores with hyphens; unique initial
-   * letters supply short names. Explicit aliases are literal long-option
+   * By default, canonical names replace C++ underscores with hyphens. Unique
+   * initials supply short names. Overrides and aliases are literal long-option
    * spellings without leading --. -h/--help remain reserved. Literal long
    * names are tried before synthesized --no- negation of Boolean flags.
    *
    * Required scalars accept declaration-order positionals; a trailing vector
    * collects remaining positionals. Vectors append repeated values; later
    * scalars and duplicate map keys replace prior values. Omitted optional and
-   * defaulted fields retain initialized state. -- ends option recognition.
+   * defaulted fields retain initialized state unless defaults_by_name supplies
+   * a replacement. -- ends option recognition.
    *
    * Conversion failures stop parsing. Shared value-preserving field validators
    * and finalizers check the completed record and return expected<T, Error>
@@ -78,8 +79,8 @@ struct render_help_t final: detail::policy_updates<render_help_t, Policy> {
    * Uses the same selected option layout and alias checks as deserialize.
    * Help shows canonical names only; aliases do not create additional options,
    * short names, or positional slots. Validators and finalizers are not run.
-   * Invalid enumerable spelling tables return configuration errors. Opaque
-   * alias resolvers retain responsibility for their accepted spellings. */
+   * Invalid spellings return configuration errors. Default producers are
+   * never invoked by help. */
   OMNI_CONSTRAINED_TEMPLATE((typename Record),
     (std::is_class<Record>::value && !std::is_const<Record>::value
       && std::is_default_constructible<Record>::value))
