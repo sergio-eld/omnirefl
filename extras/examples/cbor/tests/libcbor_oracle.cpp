@@ -65,7 +65,7 @@ std::string notation(const cbor_item_t *item) {
 
 } // namespace
 
-std::string libcbor_encode_sample() {
+std::vector<std::uint8_t> libcbor_encode_sample() {
   auto *root = cbor_new_definite_map(8);
   auto *counts = cbor_new_definite_map(2);
   add(counts, "y", cbor_build_negint8(2)); // -1 - 2 = -3.
@@ -88,17 +88,15 @@ std::string libcbor_encode_sample() {
   unsigned char *buffer = nullptr;
   std::size_t capacity = 0;
   const auto size = cbor_serialize_alloc(root, &buffer, &capacity);
-  const std::string result(reinterpret_cast<const char *>(buffer), size);
+  const std::vector<std::uint8_t> result(buffer, buffer + size);
   std::free(buffer);
   cbor_decref(&root);
   return result;
 }
 
-std::string libcbor_describe(const std::string &bytes) {
+std::string libcbor_describe(const std::vector<std::uint8_t> &bytes) {
   cbor_load_result loaded{};
-  auto *root = cbor_load(reinterpret_cast<const unsigned char *>(bytes.data()),
-    bytes.size(),
-    &loaded);
+  auto *root = cbor_load(bytes.data(), bytes.size(), &loaded);
   if (!root)
     return "libcbor rejected the document";
   const auto result = loaded.read == bytes.size()

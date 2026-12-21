@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <tuple>
@@ -24,7 +25,8 @@ struct nested_record {
 
 TEST(cbor_mapping, replaces_duplicate_nested_records_without_merging) {
   const auto result = omni::cbor::deserialize(omni::type_t<nested_record>{},
-    std::string{"\xa2\x65value\xa1\x64left\x01" "\x65value\xa1\x65right\x02",
+    omni::compat::string_view{
+      "\xa2\x65value\xa1\x64left\x01" "\x65value\xa1\x65right\x02",
       28});
 
   EXPECT_TRUE(result);
@@ -176,12 +178,12 @@ TEST(cbor_policy, filters_fields_and_writes_the_selected_map_count) {
   const auto copied = write;
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::public_selector>{});
-  const std::string bytes{"\xa1\x62id\x07", 5};
+  const std::vector<std::uint8_t> bytes{0xa1, 0x62, 'i', 'd', 7};
 
   EXPECT_EQ(bytes, copied(cbor_test_models::profile{7, nullptr}));
 
   const auto result = read(omni::type_t<cbor_test_models::profile>{},
-    std::string{"\xa1\x66legacy\x07", 9});
+    omni::compat::string_view{"\xa1\x66legacy\x07", 9});
 
   EXPECT_TRUE(result);
   if (result) {
@@ -199,7 +201,7 @@ TEST(cbor_policy, applies_nested_policies_through_containers_and_optionals) {
     {{"k", {2, nullptr}}},
     omni::compat::make_optional<cbor_test_models::profile>(
       cbor_test_models::profile{3, nullptr})};
-  const std::string bytes{
+  const omni::compat::string_view bytes{
     "\xa3\x64rows\x81\xa1\x62id\x01"
     "\x65named\xa1\x61k\xa1\x62id\x02"
     "\x65"
@@ -208,7 +210,7 @@ TEST(cbor_policy, applies_nested_policies_through_containers_and_optionals) {
     37};
   const auto encoded = write(source);
 
-  EXPECT_EQ(bytes, encoded);
+  EXPECT_EQ(std::vector<std::uint8_t>(bytes.begin(), bytes.end()), encoded);
 
   const auto result = read(omni::type_t<cbor_test_models::directory>{}, bytes);
 
@@ -240,7 +242,7 @@ TEST(cbor_policy, applies_nested_policies_through_containers_and_optionals) {
 
 struct spelling_case {
   std::string name; // Individually launchable input ordering.
-  std::string input; // Two keys that select the same C++ member.
+  omni::compat::string_view input; // Two keys that select the same C++ member.
 };
 
 class cbor_alias_conflicts: public testing::TestWithParam<spelling_case> {};
@@ -261,11 +263,11 @@ INSTANTIATE_TEST_SUITE_P(mapping,
   cbor_alias_conflicts,
   testing::Values(
     spelling_case{"CanonicalThenAlias",
-      std::string{"\xa2\x62id\x01\x66legacy\x02", 13}},
+      omni::compat::string_view{"\xa2\x62id\x01\x66legacy\x02", 13}},
     spelling_case{"AliasThenCanonical",
-      std::string{"\xa2\x66legacy\x01\x62id\x02", 13}},
+      omni::compat::string_view{"\xa2\x66legacy\x01\x62id\x02", 13}},
     spelling_case{"TwoAliases",
-      std::string{"\xa2\x66legacy\x01\x63old\x02", 14}}),
+      omni::compat::string_view{"\xa2\x66legacy\x01\x63old\x02", 14}}),
   [](const testing::TestParamInfo<spelling_case> &row) {
     return row.param.name;
   });
@@ -287,9 +289,10 @@ TEST_P(cbor_identical_keys, retains_the_last_value_of_the_same_spelling) {
 INSTANTIATE_TEST_SUITE_P(mapping,
   cbor_identical_keys,
   testing::Values(
-    spelling_case{"Canonical", std::string{"\xa2\x62id\x01\x62id\x02", 9}},
+    spelling_case{"Canonical",
+      omni::compat::string_view{"\xa2\x62id\x01\x62id\x02", 9}},
     spelling_case{"Alias",
-      std::string{"\xa2\x66legacy\x01\x66legacy\x02", 17}}),
+      omni::compat::string_view{"\xa2\x66legacy\x01\x66legacy\x02", 17}}),
   [](const testing::TestParamInfo<spelling_case> &row) {
     return row.param.name;
   });
@@ -300,9 +303,9 @@ struct nested_defaults {
 
 TEST(cbor_mapping, distinguishes_absent_from_present_nested_defaults) {
   const auto absent = omni::cbor::deserialize(omni::type_t<nested_defaults>{},
-    std::string{"\xa0", 1});
+    omni::compat::string_view{"\xa0", 1});
   const auto present = omni::cbor::deserialize(omni::type_t<nested_defaults>{},
-    std::string{"\xa1\x65value\xa0", 8});
+    omni::compat::string_view{"\xa1\x65value\xa0", 8});
 
   EXPECT_TRUE(absent);
   if (absent) {
@@ -321,7 +324,7 @@ TEST(cbor_validation, checks_only_the_surviving_field_value) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::checked_selector>{});
   const auto result = read(omni::type_t<cbor_test_models::window>{},
-    std::string{
+    omni::compat::string_view{
       "\xa3\x65" "begin" "\x20\x65" "begin" "\x02" "\x63" "end" "\x04",
       20});
 
@@ -337,7 +340,7 @@ TEST(cbor_validation, still_rejects_an_overwritten_value_of_the_wrong_type) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::checked_selector>{});
   const auto result = read(omni::type_t<cbor_test_models::window>{},
-    std::string{
+    omni::compat::string_view{
       "\xa3\x65" "begin" "\x61x\x65" "begin" "\x02" "\x63" "end" "\x04",
       21});
 
@@ -351,7 +354,7 @@ TEST(cbor_validation, checks_only_the_winning_nested_map_entry) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::checked_selector>{});
   const auto result = read(omni::type_t<cbor_test_models::windows>{},
-    std::string{
+    omni::compat::string_view{
       "\xa1\x66values\xa2\x61k\xa1\x65" "begin" "\x05" "\x61k\xa2\x65" "begin" "\x02\x63" "end" "\x07",
       34});
 
@@ -369,7 +372,7 @@ TEST(cbor_validation, returns_field_and_record_errors) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::checked_selector>{});
   const auto negative = read(omni::type_t<cbor_test_models::window>{},
-    std::string{"\xa1\x65" "begin" "\x20", 8});
+    omni::compat::string_view{"\xa1\x65" "begin" "\x20", 8});
 
   EXPECT_FALSE(negative);
   if (!negative) {
@@ -377,7 +380,7 @@ TEST(cbor_validation, returns_field_and_record_errors) {
   }
 
   const auto reversed = read(omni::type_t<cbor_test_models::window>{},
-    std::string{"\xa2\x65" "begin" "\x05\x63" "end" "\x02", 13});
+    omni::compat::string_view{"\xa2\x65" "begin" "\x05\x63" "end" "\x02", 13});
 
   EXPECT_FALSE(reversed);
   if (!reversed) {
@@ -389,7 +392,7 @@ TEST(cbor_validation, distinguishes_missing_null_and_present_optional_values) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::required_selector>{});
   const auto absent = read(omni::type_t<cbor_test_models::required_window>{},
-    std::string{"\xa0", 1});
+    omni::compat::string_view{"\xa0", 1});
 
   EXPECT_FALSE(absent);
   if (!absent) {
@@ -397,7 +400,7 @@ TEST(cbor_validation, distinguishes_missing_null_and_present_optional_values) {
   }
 
   const auto null = read(omni::type_t<cbor_test_models::required_window>{},
-    std::string{"\xa1\x65value\xf6", 8});
+    omni::compat::string_view{"\xa1\x65value\xf6", 8});
 
   EXPECT_FALSE(null);
   if (!null) {
@@ -405,7 +408,7 @@ TEST(cbor_validation, distinguishes_missing_null_and_present_optional_values) {
   }
 
   const auto present = read(omni::type_t<cbor_test_models::required_window>{},
-    std::string{"\xa1\x65value\xa0", 8});
+    omni::compat::string_view{"\xa1\x65value\xa0", 8});
 
   EXPECT_TRUE(present);
   if (present) {
@@ -436,10 +439,10 @@ TEST(cbor_policy, uses_external_keys_and_defaults_only_missing_fields) {
   const auto write = omni::cbor::serialize.tdm_select_policy(select);
   const auto read = omni::cbor::deserialize.tdm_select_policy(select);
   const omni::type_t<reading> type{};
-  const std::string bytes{"\xa1\x61v\x03", 4};
+  const std::vector<std::uint8_t> bytes{0xa1, 0x61, 'v', 3};
 
   EXPECT_EQ(bytes, write(reading{3}));
-  EXPECT_EQ(std::string{"\xa0"}, write(reading{}));
+  EXPECT_EQ(std::vector<std::uint8_t>{0xa0}, write(reading{}));
 
   const auto supplied = read(type, bytes);
   const auto null = read(type, "\xa1\x63old\xf6");
@@ -464,18 +467,21 @@ struct fixed_flags {
 
 TEST(cbor_mapping, retains_fixed_defaults_and_checks_bit_field_ranges) {
   const auto value = omni::cbor::deserialize(omni::type_t<fixed_flags>{},
-    std::string{"\xa2\x67version\x09\x64mode\x07", 16});
+    omni::compat::string_view{"\xa2\x67version\x09\x64mode\x07", 16});
 
   EXPECT_TRUE(value);
   if (value) {
     EXPECT_EQ(3, value->version);
     EXPECT_EQ(7u, value->mode);
-    EXPECT_EQ((std::string{"\xa2\x67version\x03\x64mode\x07", 16}),
+
+    const omni::compat::string_view expected{"\xa2\x67version\x03\x64mode\x07",
+      16};
+    EXPECT_EQ(std::vector<std::uint8_t>(expected.begin(), expected.end()),
       omni::cbor::serialize(*value));
   }
 
   const auto overflow = omni::cbor::deserialize(omni::type_t<fixed_flags>{},
-    std::string{"\xa1\x64mode\x08", 7});
+    omni::compat::string_view{"\xa1\x64mode\x08", 7});
 
   EXPECT_FALSE(overflow);
   if (!overflow) {
@@ -508,7 +514,8 @@ TEST(cbor_policy, reports_invalid_policy_names_in_both_operations) {
     EXPECT_EQ("invalid record policy names", bytes.error());
   }
 
-  const auto value = read(omni::type_t<pair_record>{}, std::string{"\xa0", 1});
+  const auto value =
+    read(omni::type_t<pair_record>{}, omni::compat::string_view{"\xa0", 1});
 
   EXPECT_FALSE(value);
   if (!value) {

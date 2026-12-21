@@ -56,9 +56,10 @@ inline bool utf8(compat::string_view data) {
   return true;
 }
 
-inline void head(std::string *output, unsigned major, std::uint64_t value) {
+inline void
+  head(std::vector<std::uint8_t> *output, unsigned major, std::uint64_t value) {
   if (24 > value) {
-    output->push_back(static_cast<char>((major << 5) | value));
+    output->push_back(static_cast<std::uint8_t>((major << 5) | value));
     return;
   }
   const unsigned width = 0xff >= value ? 1
@@ -66,20 +67,20 @@ inline void head(std::string *output, unsigned major, std::uint64_t value) {
     : 0xffffffffULL >= value
     ? 4
     : 8;
-  output->push_back(static_cast<char>((major << 5)
+  output->push_back(static_cast<std::uint8_t>((major << 5)
     | (1 == width    ? 24
         : 2 == width ? 25
         : 4 == width
         ? 26
         : 27)));
   for (unsigned offset = width; offset; --offset)
-    output->push_back(static_cast<char>(value >> (8 * (offset - 1))));
+    output->push_back(static_cast<std::uint8_t>(value >> (8 * (offset - 1))));
 }
 
 template <typename Selector>
 struct writer {
   const Selector &select_policy;
-  std::string bytes;
+  std::vector<std::uint8_t> bytes;
   std::string error;
 
   bool fail(std::string message) {
@@ -223,7 +224,7 @@ template <>
 struct codec<bool> {
   template <typename Selector>
   static bool write(writer<Selector> *output, bool value, unsigned) {
-    output->bytes.push_back(value ? '\xf5' : '\xf4');
+    output->bytes.push_back(value ? 0xf5 : 0xf4);
     return true;
   }
 
@@ -294,9 +295,10 @@ struct codec<Value,
       std::uint64_t>::type;
     bits raw = 0;
     std::memcpy(&raw, &value, sizeof(Value));
-    output->bytes.push_back(4 == sizeof(Value) ? '\xfa' : '\xfb');
+    output->bytes.push_back(4 == sizeof(Value) ? 0xfa : 0xfb);
     for (unsigned offset = sizeof(Value); offset; --offset)
-      output->bytes.push_back(static_cast<char>(raw >> (8 * (offset - 1))));
+      output->bytes.push_back(
+        static_cast<std::uint8_t>(raw >> (8 * (offset - 1))));
     return true;
   }
 
@@ -348,7 +350,7 @@ struct codec<std::string> {
     if (!utf8(value))
       return output->fail("invalid UTF-8 text");
     head(&output->bytes, 3, value.size());
-    output->bytes.append(value.data(), value.size());
+    output->bytes.insert(output->bytes.end(), value.begin(), value.end());
     return true;
   }
 
@@ -370,26 +372,47 @@ struct codec<std::string> {
   }
 };
 
-template <>
-struct codec<bytes> {
+template <typename Value>
+struct codec<Value, compat::enable_if_t<is_byte_array<Value>::value>> {
   template <typename Selector>
-  static bool write(writer<Selector> *output, const bytes &value, unsigned) {
-    head(&output->bytes, 2, value.value.size());
-    output->bytes.append(value.value);
+  static bool write(writer<Selector> *output, const Value &value, unsigned) {
+    head(&output->bytes, 2, value.size());
+    if (value.size()) {
+      // std::byte does not implicitly convert to uint8_t.
+      const auto *first = reinterpret_cast<const unsigned char *>(value.data());
+      output->bytes.insert(output->bytes.end(), first, first + value.size());
+    }
     return true;
   }
 
+  // Decode only into owning storage. A span would borrow the input or
+  // overwrite caller-owned memory while constructing a fresh record.
+  template <typename Byte, typename Allocator>
+  static bool prepare(std::vector<Byte, Allocator> *value, std::size_t size) {
+    value->resize(size);
+    return true;
+  }
+
+  template <typename Byte, std::size_t N>
+  static bool prepare(std::array<Byte, N> *, std::size_t size) {
+    return size == N;
+  }
+
   template <typename Selector>
-  static bool read(const Selector &, reader *input, bytes *value) {
+  static bool read(const Selector &, reader *input, Value *value) {
     unsigned major = 0;
     std::uint64_t length = 0;
     if (!input->head(&major, &length))
       return false;
     if (2 != major || length > input->source.size() - input->position)
       return input->fail("expected a complete byte string");
-    value->value.assign(input->source.data() + input->position,
-      static_cast<std::size_t>(length));
-    input->position += static_cast<std::size_t>(length);
+    const auto size = static_cast<std::size_t>(length);
+    if (!prepare(value, size))
+      return input->fail("CBOR byte string length " + std::to_string(size)
+        + " does not match array size " + std::to_string(value->size()));
+    if (size)
+      std::memcpy(value->data(), input->source.data() + input->position, size);
+    input->position += size;
     return true;
   }
 };
@@ -402,7 +425,7 @@ struct codec<compat::optional<Value>> {
     unsigned depth) {
     if (value)
       return codec<Value>::write(output, *value, depth);
-    output->bytes.push_back('\xf6');
+    output->bytes.push_back(0xf6);
     return true;
   }
 
@@ -426,7 +449,8 @@ struct codec<compat::optional<Value>> {
 };
 
 template <typename Value>
-struct codec<std::vector<Value>> {
+struct codec<std::vector<Value>,
+  compat::enable_if_t<!is_byte_array<std::vector<Value>>::value>> {
   template <typename Selector>
   static bool write(writer<Selector> *output,
     const std::vector<Value> &values,
@@ -794,12 +818,13 @@ struct validate_value:
       record_validation<Value>,
       scalar_validation<Value>> {};
 
-// Explicit bytes are a scalar representation, not a user record.
-template <>
-struct validate_value<bytes>: scalar_validation<bytes> {};
+template <typename Value>
+struct validate_value<Value, compat::enable_if_t<is_byte_array<Value>::value>>:
+    scalar_validation<Value> {};
 
 template <typename Value, typename Allocator>
-struct validate_value<std::vector<Value, Allocator>> {
+struct validate_value<std::vector<Value, Allocator>,
+  compat::enable_if_t<!is_byte_array<std::vector<Value, Allocator>>::value>> {
   template <typename Selector>
   static auto apply(const Selector &selector,
     std::vector<Value, Allocator> *values)
@@ -1042,7 +1067,7 @@ struct serialize_record {
 
   template <typename _M>
   auto operator()(omni::record_meta_t<_M>) const
-    -> compat::expected<std::string, std::string> {
+    -> compat::expected<std::vector<std::uint8_t>, std::string> {
     writer<Selector> output{this->selector, {}, {}};
     if (!codec<Value>::write(&output, this->value, 0))
       return compat::unexpected<std::string>{std::move(output.error)};
@@ -1075,7 +1100,7 @@ struct deserialize_record {
 template <typename SelectPolicy>
 OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Value), (std::is_class<Value>::value))
 auto serialize_t<SelectPolicy>::operator()(const Value &value) const
-  -> compat::expected<std::string, std::string> {
+  -> compat::expected<std::vector<std::uint8_t>, std::string> {
   return omni::reflected_call(
     reflected_scope::detail::serialize_record<Value, SelectPolicy>{value,
       this->select_policy},

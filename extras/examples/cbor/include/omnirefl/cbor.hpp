@@ -14,17 +14,43 @@
 #include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace omni {
 namespace cbor {
 
-/// Explicit binary data; std::string maps to UTF-8 text instead.
-struct bytes {
-  std::string value;
+/** A sized contiguous range of uint8_t or std::byte.
+ * Byte ranges map to CBOR byte strings. Other vectors map to arrays. */
+template <typename T, typename = void>
+struct is_byte_array: std::false_type {};
+
+template <typename T>
+struct is_byte_array<T,
+  compat::void_t<compat::range_value_t<T>,
+    decltype(std::declval<const T &>().data()),
+    decltype(std::declval<const T &>().size())>>:
+    compat::bool_constant<
+#if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
+      std::ranges::contiguous_range<const T> &&
+#endif
+      std::is_convertible<decltype(std::declval<const T &>().data()),
+        const compat::range_value_t<T> *>::value
+      && (std::is_same<compat::range_value_t<T>, std::uint8_t>::value
+#if defined(__cpp_lib_byte) && __cpp_lib_byte >= 201603L
+        || std::is_same<compat::range_value_t<T>, std::byte>::value
+#endif
+        )> {
 };
+
+#if defined(__cpp_concepts) && 201907L <= __cpp_concepts
+template <typename T>
+concept byte_array_like = is_byte_array<T>::value;
+#endif
 
 /** Select the shared default record policy for each record type.
  * select_policy :: type<Record> -> mapping::record_policy */
@@ -52,10 +78,10 @@ struct serialize_t final:
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_select_policy;
 
-  /** serialize :: Record -> expected<string, string>
+  /** serialize :: Record -> expected<vector<uint8_t>, string>
    * The policy selects fields and overrides their names. Empty optional
    * fields encode as null unless keep_nulls is false.
-   * Scalars, enum integers, UTF-8 text, cbor::bytes, optional values, vectors,
+   * Scalars, enum integers, UTF-8 text, byte ranges, optional values, vectors,
    * maps with integral, enum or string keys, and nested records are supported.
    * Floating-point output preserves the C++ width. Encoding is noncanonical.
    * Validators do not run on output.
@@ -63,7 +89,7 @@ struct serialize_t final:
    */
   OMNI_CONSTRAINED_TEMPLATE((typename Value), (std::is_class<Value>::value))
   auto operator()(const Value &value) const
-    -> compat::expected<std::string, std::string>;
+    -> compat::expected<std::vector<std::uint8_t>, std::string>;
 
 // Before C++17, aggregate bases need constructors for functional updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
@@ -87,28 +113,43 @@ struct deserialize_t final:
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_select_policy;
 
-  /** deserialize :: (type<Record>, string_view) -> expected<Record, string>
-   * Selected writable field types must support value initialization.
-   * Enums require metadata and a fixed underlying type.
-   * Input accepts primary names and aliases. Missing fields use
-   * defaults_by_name or retain Record{} defaults.
-   * Present nested maps decode as fresh nested values.
-   * Identical duplicate keys keep the last value.
-   * Distinct spellings resolving to the same field report an alias conflict.
-   * Unknown and filtered fields are skipped. Nonassignable fields retain
-   * defaults and are excluded from individual validation.
+  /** deserialize :: (type<Record>, byte_array_like | string_view) ->
+   * expected<Record, string> Selected writable field types must support value
+   * initialization. Enums require metadata and a fixed underlying type. Input
+   * accepts primary names and aliases. Missing fields use defaults_by_name or
+   * retain Record{} defaults. Present nested maps decode as fresh nested
+   * values. Identical duplicate keys keep the last value. Distinct spellings
+   * resolving to the same field report an alias conflict. Unknown and filtered
+   * fields are skipped. Nonassignable fields retain defaults and are excluded
+   * from individual validation.
    *
    * Structural/type decoding errors fail immediately. Shared field validators
    * and record finalizers check surviving values after the complete root has
    * decoded. They return expected<T, Error>, preserving values and reporting
    * fn::expect::error or string-like errors.
-   * Input is borrowed only during the call; results and errors own storage.
+   * Byte ranges, std::string and string views are borrowed during the call.
+   * Byte strings decode into owning vectors and exact-size std::array fields.
+   * Spans are input-only.
    * Only definite-length items are mapped; semantic tags are unsupported. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (std::is_class<Value>::value && !std::is_const<Value>::value
       && std::is_default_constructible<Value>::value))
   auto operator()(omni::type_t<Value>, compat::string_view source) const
     -> compat::expected<Value, std::string>;
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Value, typename Source),
+    (std::is_class<Value>::value && !std::is_const<Value>::value
+      && std::is_default_constructible<Value>::value
+      && is_byte_array<Source>::value))
+  auto operator()(omni::type_t<Value> type, const Source &source) const
+    -> compat::expected<Value, std::string> {
+    // The C++11 reader borrows a character view for binary and text slices.
+    return (*this)(type,
+      source.size() == 0
+        ? compat::string_view{}
+        : compat::string_view{reinterpret_cast<const char *>(source.data()),
+            source.size()});
+  }
 
 // Before C++17, aggregate bases need constructors for functional updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases

@@ -14,8 +14,19 @@ if (bytes) {
 }
 ```
 
-Both operations return `compat::expected<result, std::string>`. Results and
-errors own their storage; input bytes are borrowed only during deserialization.
+Serialization returns `compat::expected<std::vector<std::uint8_t>, std::string>`.
+Deserialization returns `compat::expected<Record, std::string>`. It borrows
+the input for the call. Pass a contiguous byte buffer, `std::string`, or
+`compat::string_view` (`std::string_view` in C++17 and later). Each input
+provides its length, preserving embedded zero bytes.
+
+Fields satisfying `omni::cbor::byte_array_like` (the `is_byte_array<T>` trait
+before C++20) encode as byte strings. These include vectors, arrays and spans
+of `std::uint8_t` or `std::byte`. Decode into `std::vector` or an exact-size
+`std::array` to own the result. Spans can supply input and fields to serialize.
+Other vectors such as `std::vector<int>` encode as arrays. A `std::string`
+field represents UTF-8 text.
+
 Add this example directory and your Omnirefl installation to
 `CMAKE_PREFIX_PATH` to use the source package in your project.
 
@@ -33,11 +44,13 @@ cmake --build build
 ctest --test-dir build
 ```
 
-CMake skips the guide if the compiler lacks its C++20 features.
+CMake skips the guide if the compiler lacks its C++20 features. The guide
+fetches nlohmann JSON 3.11.3 to generate and read independent CBOR documents.
+Applications linking `omni::cbor` do not need that dependency.
 
 Records become maps keyed by C++ field names by default. Supported values include
-integers, booleans, floats, enums as underlying integers, UTF-8 strings, explicit
-`omni::cbor::bytes`, optional values, nested records, vectors, and maps. Static
+integers, booleans, floats, enums as underlying integers, UTF-8 strings, byte
+strings, optional values, nested records, vectors, and maps. Static
 members and functions are excluded. Map keys may be integral, enum, or UTF-8
 string values. Decoding an enum requires reflection metadata and a fixed
 underlying type.

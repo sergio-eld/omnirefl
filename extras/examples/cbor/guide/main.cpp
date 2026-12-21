@@ -3,14 +3,14 @@
  * Search for TEST(suite, topic), or use --gtest_filter=suite.topic.
  *
  * Basics
- *   basics.deserialize_record - decoded values and owned errors
- *   basics.serialize_record - canonical field names in a definite CBOR map
+ *   basics.deserialize_record - read bytes from nlohmann::json::to_cbor
+ *     and check re-encoded output with nlohmann::json::from_cbor
  *   basics.binary_and_text - binary values differ from UTF-8 text
  *   basics.optional_fields - null and omitted optional fields
  *
  * Advanced
  *   advanced.shared_policy - shared field selection and accepted aliases
- *   advanced.alias_conflicts - distinct spellings versus identical duplicates
+ *   advanced.alias_conflicts - reject distinct spellings of one field
  *   advanced.validation - field checks and nested record finalizers
  *
  * The mapper supports definite-length items. Semantic tags on mapped fields,
@@ -24,7 +24,10 @@
 #include <omnirefl/extensions/expect.hpp>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
+#include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -38,7 +41,7 @@ struct measurement {
 };
 
 struct binary_payload {
-  omni::cbor::bytes value;
+  std::vector<std::uint8_t> value;
 };
 
 struct optional_measurement {
@@ -51,17 +54,28 @@ struct optional_measurement {
  * value or an owned error string. Input bytes are borrowed only for the call.
  * Before C++14, replace omni::type<T> with omni::type_t<T>{}. */
 TEST(basics, deserialize_record) {
-  const auto result = omni::cbor::deserialize(omni::type<models::measurement>,
-    std::string{"\xa1\x65value\x18\x2a", 9}); //< {"value": 42}.
+  const nlohmann::json document{{"value", 42}};
+  const auto bytes = nlohmann::json::to_cbor(document);
+  const auto result =
+    omni::cbor::deserialize(omni::type<models::measurement>, bytes);
 
   EXPECT_TRUE(result);
-  if (result) {
-    EXPECT_EQ(42, result->value);
-  }
+  if (!result)
+    return;
+
+  EXPECT_EQ(42, result->value);
+
+  // Serialization returns an owning vector<uint8_t>. Use an independent
+  // decoder to check the text-keyed map, including the integer value.
+  const auto encoded = omni::cbor::serialize(*result);
+
+  EXPECT_TRUE(encoded);
+  if (encoded)
+    EXPECT_EQ(document, nlohmann::json::from_cbor(*encoded));
 
   const auto truncated = omni::cbor::deserialize(
     omni::type<models::measurement>,
-    std::string{"\xa1", 1});
+    std::span{bytes}.first(1));
 
   EXPECT_FALSE(truncated);
   if (!truncated) {
@@ -69,29 +83,18 @@ TEST(basics, deserialize_record) {
   }
 }
 
-/** Record fields become text-keyed map entries. Encoding returns owned bytes
- * without retaining the original record. The default operations share the
- * default record policy, excluding static members and functions. */
-TEST(basics, serialize_record) {
-  const auto encoded = omni::cbor::serialize(models::measurement{.value = 42});
-
-  EXPECT_TRUE(encoded);
-  if (encoded) {
-    EXPECT_EQ((std::string{"\xa1\x65value\x18\x2a", 9}), *encoded);
-  }
-}
-
-/** std::string means UTF-8 text. cbor::bytes carries arbitrary binary data,
- * including zero bytes and byte sequences that are not valid UTF-8. */
+/** std::string fields hold UTF-8 text. Contiguous uint8_t and std::byte
+ * ranges encode as byte strings, including embedded zero bytes. Other vectors
+ * such as vector<int> encode as arrays. Decode into a vector or an exact-size
+ * std::array. A span may supply input or a field to serialize. */
 TEST(basics, binary_and_text) {
-  const models::binary_payload source{
-    .value = {.value = std::string{"\0\xff", 2}}};
+  const models::binary_payload source{.value = {0, 0xff}};
   const auto encoded = omni::cbor::serialize(source);
 
   EXPECT_TRUE(encoded);
-  if (encoded) {
-    EXPECT_EQ((std::string{"\xa1\x65value\x42\0\xff", 10}), *encoded);
-  }
+  if (encoded)
+    EXPECT_EQ(nlohmann::json::binary(source.value),
+      nlohmann::json::from_cbor(*encoded).at("value"));
 }
 
 /** Null and omitted optional fields both produce a disengaged optional here.
@@ -100,10 +103,10 @@ TEST(basics, binary_and_text) {
 TEST(basics, optional_fields) {
   const auto absent = omni::cbor::deserialize(
     omni::type<models::optional_measurement>,
-    std::string{"\xa0", 1});
+    nlohmann::json::to_cbor(nlohmann::json::object()));
   const auto null = omni::cbor::deserialize(
     omni::type<models::optional_measurement>,
-    std::string{"\xa1\x65value\xf6", 8});
+    nlohmann::json::to_cbor({{"value", nullptr}}));
 
   EXPECT_TRUE(absent);
   EXPECT_TRUE(null);
@@ -176,10 +179,15 @@ TEST(advanced, shared_policy) {
   });
   const public_view::account source{.id = 7, .name = "Ada", .token = "private"};
 
-  EXPECT_EQ((std::string{"\xa2\x62id\x07\x64name\x63" "Ada", 14}),
-    serialize(source));
+  const auto encoded = serialize(source);
+
+  EXPECT_TRUE(encoded);
+  if (encoded)
+    EXPECT_EQ((nlohmann::json{{"id", 7}, {"name", "Ada"}}),
+      nlohmann::json::from_cbor(*encoded));
+
   const auto result = deserialize(omni::type<public_view::account>,
-    std::string{"\xa2\x66legacy\x07\x64name\x63" "Ada", 18});
+    nlohmann::json::to_cbor({{"legacy", 7}, {"name", "Ada"}}));
 
   EXPECT_TRUE(result);
   if (result) {
@@ -198,19 +206,11 @@ TEST(advanced, alias_conflicts) {
     return public_view::select_policy;
   });
   const auto conflict = deserialize(omni::type<public_view::account>,
-    std::string{"\xa2\x62id\x01\x66legacy\x02", 13});
+    nlohmann::json::to_cbor({{"id", 1}, {"legacy", 2}}));
 
   EXPECT_FALSE(conflict);
   if (!conflict) {
     EXPECT_EQ("conflicting CBOR field spellings", conflict.error());
-  }
-
-  const auto duplicate = deserialize(omni::type<public_view::account>,
-    std::string{"\xa2\x62id\x01\x62id\x02", 9});
-
-  EXPECT_TRUE(duplicate);
-  if (duplicate) {
-    EXPECT_EQ(2, duplicate->id);
   }
 }
 
@@ -276,7 +276,7 @@ TEST(advanced, validation) {
   EXPECT_EQ(source, deserialize(omni::type<validation::schedule>, *encoded));
 
   const auto negative = deserialize(omni::type<validation::range>,
-    "\xa1\x65" "begin" "\x20");
+    nlohmann::json::to_cbor({{"begin", -1}}));
 
   EXPECT_FALSE(negative);
   if (!negative)
