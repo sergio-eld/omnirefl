@@ -17,9 +17,6 @@ namespace omni {
 namespace mapping {
 namespace detail {
 
-// FIXME: [high] Apply traits::is_static_string to remaining name-provider
-// checks consistently. Audit validator/default keys and the Protobuf, CLI,
-// and CBOR branches.
 // TODO: [high] Reassess runtime-string acceptance in other name APIs and
 // whether their referenced lifetime requirements are intentional.
 // string-view-lite equality is not constexpr in C++11.

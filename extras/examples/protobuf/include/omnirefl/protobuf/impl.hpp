@@ -2,6 +2,7 @@
 
 #include <omnirefl/extensions/expect.hpp>
 #include <omnirefl/extensions/static_string.hpp>
+#include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
 
 #include <algorithm>
@@ -1766,16 +1767,16 @@ struct validate_group {
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Group),
-    (traits::is_specialization_of<omni::cpp11_static_string,
-      typename std::tuple_element<0, Group>::type>()))
+    (traits::is_static_string<
+      typename std::tuple_element<0, Group>::type>::value))
   auto operator()(compat::monostate, const Group &group) const
     -> compat::expected<compat::monostate, std::string> {
     return select(group);
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Group),
-    (!traits::is_specialization_of<omni::cpp11_static_string,
-      typename std::tuple_element<0, Group>::type>()))
+    (!traits::is_static_string<
+      typename std::tuple_element<0, Group>::type>::value))
   auto operator()(compat::monostate, const Group &group) const
     -> compat::expected<compat::monostate, std::string> {
     return compat::string_view{std::get<0>(group)}
@@ -2026,8 +2027,9 @@ struct append_enum_aliases {
   void operator()(const Pair<Key, std::tuple<Alias...>> &) const {
     if (!Key::equals(this->original))
       return;
-    for (const auto name :
-      std::array<compat::string_view, sizeof...(Alias)>{{Alias::view()...}})
+    const std::array<compat::string_view, sizeof...(Alias)> aliases{
+      {Alias::view()...}};
+    for (const auto name : aliases)
       this->symbols.emplace_back(std::string{name.data(), name.size()},
         this->number);
   }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <omnirefl/extensions/static_string.hpp>
+#include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
 #include <omnirefl/reflected_scope.hpp>
 #include <omnirefl/serialization/ryml/core.hpp>
@@ -237,8 +237,8 @@ struct validate_field_group {
     static_assert(std::tuple_size<Group>::value == 2,
       "Field validators require (name, validator) pairs; "
       "compose multiple checks with fn::expect::all or operator&&");
-    this->select(group, compat::bool_constant<traits::is_specialization_of<
-      omni::cpp11_static_string, decltype(std::get<0>(group))>()>{});
+    this->select(group,
+      traits::is_static_string<typename std::tuple_element<0, Group>::type>{});
   }
 };
 
