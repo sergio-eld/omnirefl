@@ -61,9 +61,9 @@ struct scalar<Value,
       || (negative && !std::is_signed<Value>::value))
       return compat::unexpected<std::string>{
         "invalid or out-of-range integer: " + text};
-    return negative
-      ? static_cast<Value>(
-          -static_cast<Value>(value - (value ? 1 : 0)) - (value ? 1 : 0))
+    // Subtract before casting so the magnitude of the signed minimum fits.
+    return negative && value
+      ? static_cast<Value>(-static_cast<Value>(value - 1) - 1)
       : static_cast<Value>(value);
   }
 };
@@ -80,7 +80,8 @@ struct scalar<Value,
     errno = saved;
     if (text.empty() || end != text.data() + text.size() || overflow
       || !std::isfinite(value) || value > (std::numeric_limits<Value>::max)()
-      || value < -(std::numeric_limits<Value>::max)())
+      || value < -(std::numeric_limits<Value>::max)()
+      || (value != 0 && static_cast<Value>(value) == 0))
       return compat::unexpected<std::string>{
         "invalid or out-of-range number: " + text};
     return static_cast<Value>(value);
@@ -155,7 +156,11 @@ inline auto prepare(std::vector<option> *options)
     const auto count = std::count_if(options->begin(),
       options->end(),
       [candidate](const option &o) { return candidate == o.name.front(); });
-    if (1 == count && 'h' != candidate)
+    // Numeric and dot-prefixed tokens can be negative positionals. Short
+    // options are single bytes, so only use ASCII letters.
+    if (1 == count && 'h' != candidate
+      && (('a' <= candidate && candidate <= 'z')
+        || ('A' <= candidate && candidate <= 'Z')))
       entry.short_name = candidate;
     // Only a trailing vector consumes a variadic positional tail.
     if (entry.positional && entry.repeated
@@ -267,7 +272,8 @@ compat::expected<void, std::string> parse(std::vector<option> *options,
       std::string value = negated ? "false" : "true";
       if (std::string::npos != split) {
         if (negated)
-          return compat::unexpected<std::string>{"negated flag takes no value"};
+          return compat::unexpected<std::string>{
+            "negated flag takes no value: " + token};
         value = token.substr(split + 1);
       } else if (!entry->flag) {
         if (++index >= argc || !argv[index])
@@ -512,41 +518,32 @@ auto prepare_options(const Policy &policy, Record *record)
   return options;
 }
 
-// Runtime validator keys still require guarding calls for unrelated field
-// types.
+// Runtime keys can pair a validator with unrelated fields during compilation.
 using mapping::reflected_scope::detail::policy_validator_for;
 
-template <bool AcceptsValue>
-struct validate_with_case;
+OMNI_CONSTRAINED_TEMPLATE((typename Check, typename Value),
+  (!policy_validator_for<const Check &, Value>::value))
+auto validate(const Check &, Value &&) -> compat::expected<Value, std::string> {
+  return compat::unexpected<std::string>{
+    "validator does not accept the configured value type"};
+}
 
-template <>
-struct validate_with_case<false> {
-  template <typename Check, typename Value>
-  auto operator()(const Check &, Value *) const
-    -> compat::expected<compat::monostate, std::string> {
+OMNI_CONSTRAINED_TEMPLATE((typename Check, typename Value),
+  (policy_validator_for<const Check &, Value>::value))
+auto validate(const Check &check, Value &&value)
+  -> compat::expected<Value, std::string> {
+  auto checked = compat::invoke(check, std::move(value));
+  static_assert(traits::is_expected_like<decltype(checked)>::value,
+    "CLI validators return expected<T, string-like Error>");
+  // Expected-like results do not require transform_error or owned error
+  // strings.
+  if (!checked) {
+    const compat::string_view error{checked.error()};
     return compat::unexpected<std::string>{
-      "field validator does not accept its configured value type"};
+      error.empty() ? std::string{} : std::string{error.data(), error.size()}};
   }
-};
-
-template <>
-struct validate_with_case<true> {
-  template <typename Check, typename Value>
-  auto operator()(const Check &check, Value *value) const
-    -> compat::expected<compat::monostate, std::string> {
-    auto checked = compat::invoke(check, std::move(*value));
-    static_assert(traits::is_expected_like<decltype(checked)>::value,
-      "CLI validators return expected<T, string-like Error>");
-    if (!checked) {
-      const compat::string_view error{checked.error()};
-      return compat::unexpected<std::string>{error.empty()
-          ? std::string{}
-          : std::string{error.data(), error.size()}};
-    }
-    *value = std::move(*checked);
-    return compat::monostate{};
-  }
-};
+  return std::move(*checked);
+}
 
 template <typename Meta, typename Value>
 struct validate_group {
@@ -563,10 +560,11 @@ struct validate_group {
   template <typename Group>
   auto selected(const Group &group, std::true_type) const
     -> compat::expected<compat::monostate, std::string> {
-    const auto &check = std::get<1>(group);
-    return validate_with_case<
-      policy_validator_for<decltype(check), Value>::value>{}(check,
-      this->value);
+    return validate(std::get<1>(group), std::move(*this->value))
+      .transform([this](Value validated) {
+        *this->value = std::move(validated);
+        return compat::monostate{};
+      });
   }
 
   template <typename Group>
@@ -640,7 +638,7 @@ struct record_validation {
   static auto apply(const Policy &policy,
     Value *value,
     const std::vector<omni::cli::detail::option> &options)
-    -> compat::expected<compat::monostate, std::string> {
+    -> compat::expected<Value, std::string> {
     const auto binding = omni::meta_for<Value>::bind(*value);
     const auto checked = omni::fn::try_fold(validate_field<Policy>{policy},
       compat::expected<typename validate_field<Policy>::iterator, std::string>{
@@ -655,16 +653,15 @@ struct record_validation {
       });
   }
 
-  static auto finish(const omni::fn::identity &, Value *)
-    -> compat::expected<compat::monostate, std::string> {
-    return compat::monostate{};
+  static auto finish(const omni::fn::identity &, Value *value)
+    -> compat::expected<Value, std::string> {
+    return std::move(*value);
   }
 
   template <typename Finalize>
   static auto finish(const Finalize &finalize, Value *value)
-    -> compat::expected<compat::monostate, std::string> {
-    return validate_with_case<
-      policy_validator_for<const Finalize &, Value>::value>{}(finalize, value);
+    -> compat::expected<Value, std::string> {
+    return validate(finalize, std::move(*value));
   }
 };
 
@@ -687,11 +684,7 @@ struct deserialize_record {
       this->argv);
     if (!parsed)
       return compat::unexpected<std::string>{parsed.error()};
-    const auto checked =
-      record_validation<Record>::apply(this->policy, &record, *options);
-    if (!checked)
-      return compat::unexpected<std::string>{checked.error()};
-    return record;
+    return record_validation<Record>::apply(this->policy, &record, *options);
   }
 };
 

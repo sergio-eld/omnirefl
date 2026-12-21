@@ -35,6 +35,7 @@ struct spelling_targets {
 };
 
 struct validated {
+  const int increment = 1; // Filtered state makes the record non-assignable.
   int lower_bound = -1; // An omitted default is checked by the field validator.
   int upper_bound = 10;
   std::vector<int> samples;
@@ -235,6 +236,8 @@ const auto bound_spellings = std::make_tuple(
     std::make_tuple(OMNI_META_STRING("end"))));
 
 const auto checked_options = omni::fn::constant(omni::mapping::record_policy
+    .tdm_filter_fields(
+      omni::fn::default_value<reflected_scope::public_fields>{})
     .tdm_aliases_by_name(omni::fn::constant(bound_spellings))
     .tdm_validate_fields(omni::fn::constant(bound_checks))
     .tdm_finalize(omni::fn::constant(&ordered)));
@@ -285,23 +288,27 @@ TEST(cli_validation, finalizes_the_completed_record) {
 TEST(cli_policy, overrides_primary_name_and_defaults_only_when_omitted) {
   const auto policy =
     public_policy
-      .tdm_name_overrides(omni::fn::constant(
-        std::make_tuple(std::make_pair(OMNI_META_STRING("input"),
-          OMNI_META_STRING("file_name")))))
-
+      .tdm_name_overrides(omni::fn::constant(std::make_tuple(
+        std::make_pair(OMNI_META_STRING("input"), OMNI_META_STRING("1_file")))))
       .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
         std::make_pair(OMNI_META_STRING("input"), [] {
           return std::string{"stdin"};
         }))));
   const auto read =
     omni::cli::deserialize.tdm_policy(omni::fn::constant(policy));
+  const auto help = omni::cli::render_help.tdm_policy(
+    omni::fn::constant(policy))(omni::type_t<models::filtered_command>{});
+  EXPECT_TRUE(help);
+  if (help) {
+    EXPECT_NE(std::string::npos, help->find("  --1_file VALUE"));
+  }
   const auto omitted = map_args<models::filtered_command>(read, {"tool"});
   EXPECT_TRUE(omitted);
   if (omitted) {
     EXPECT_EQ("stdin", omitted->input);
   }
   const auto supplied = map_args<models::filtered_command>(read,
-    {"tool", "--file_name=one", "--source=two"});
+    {"tool", "--1_file=one", "--source=two"});
   EXPECT_TRUE(supplied);
   if (supplied) {
     EXPECT_EQ("two", supplied->input);

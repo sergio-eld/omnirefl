@@ -22,8 +22,11 @@ if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
     check_cxx_source_compiles([[
+#include <array>
 #include <string_view>
-template <typename T = int> struct policy { T value; };
+constexpr std::array argv{"tool"};
+struct base {};
+template <typename T = int> struct policy : base { T value; };
 constexpr policy p{.value = 42L};
 static_assert([]<typename T>(T v) { return v.value == 42L; }(p));
 int main() {}

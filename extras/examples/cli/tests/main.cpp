@@ -36,10 +36,7 @@ struct bits {
   unsigned level : 2;
 };
 struct real_number {
-  double value;
-};
-struct negative_name {
-  bool no_cache = false;
+  float value;
 };
 struct invalid_name {
   int _value;
@@ -212,32 +209,41 @@ TEST(cli_mapping, validates_floating_values) {
   EXPECT_TRUE(valid);
   if (!valid)
     return;
-  EXPECT_DOUBLE_EQ(-2.5, valid->value);
+  EXPECT_FLOAT_EQ(-2.5, valid->value);
   EXPECT_FALSE(parse<cli_models::real_number>({"tool", "nan"}));
   EXPECT_FALSE(parse<cli_models::real_number>({"tool", "1e9999"}));
+  EXPECT_FALSE(parse<cli_models::real_number>({"tool", "1e-100"}));
   EXPECT_FALSE(parse<cli_models::real_number>({"tool", "1.5x"}));
 }
 
-TEST(cli_mapping, prefers_a_literal_no_prefix_field) {
-  const auto result = parse<cli_models::negative_name>({"tool", "--no-cache"});
-  EXPECT_TRUE(result);
-  if (!result)
-    return;
-  EXPECT_TRUE(result->no_cache);
-}
-
 TEST(cli_mapping, rejects_invalid_argv) {
-  EXPECT_FALSE(omni::cli::deserialize(omni::type_t<cli_models::signed_number>{},
-    1,
-    nullptr));
+  const auto type = omni::type_t<cli_models::signed_number>{};
+  const auto missing = omni::cli::deserialize(type, 1, nullptr);
+  EXPECT_FALSE(missing);
+  if (!missing) {
+    EXPECT_EQ("invalid argc/argv", missing.error());
+  }
   const char *args[] = {"tool", nullptr};
-  EXPECT_FALSE(
-    omni::cli::deserialize(omni::type_t<cli_models::signed_number>{}, 2, args));
+  const auto null_arg = omni::cli::deserialize(type, 2, args);
+  EXPECT_FALSE(null_arg);
+  if (!null_arg) {
+    EXPECT_EQ("null argument", null_arg.error());
+  }
 }
 
 TEST(cli_mapping, rejects_names_that_conflict_with_unix_option_syntax) {
-  EXPECT_FALSE(parse<cli_models::invalid_name>({"tool", "--value=1"}));
-  EXPECT_FALSE(parse<cli_models::reserved_name>({"tool", "--help"}));
+  const auto invalid =
+    omni::cli::render_help(omni::type_t<cli_models::invalid_name>{});
+  EXPECT_FALSE(invalid);
+  if (!invalid) {
+    EXPECT_EQ("invalid CLI field name: -value", invalid.error());
+  }
+  const auto reserved =
+    omni::cli::render_help(omni::type_t<cli_models::reserved_name>{});
+  EXPECT_FALSE(reserved);
+  if (!reserved) {
+    EXPECT_EQ("reserved CLI field name: help", reserved.error());
+  }
 }
 
 struct invalid_cli {
@@ -266,6 +272,8 @@ INSTANTIATE_TEST_SUITE_P(unix_arguments,
     invalid_cli{{"tool", "input", "--operation=unknown"}, "unknown enum value"},
     invalid_cli{{"tool", "input", "--define=bad"}, "KEY=VALUE"},
     invalid_cli{{"tool", "input", "--verbose=perhaps"}, "true or false"},
+    invalid_cli{{"tool", "input", "--no-verbose=1"},
+      "negated flag takes no value: --no-verbose=1"},
     invalid_cli{{"tool", "input", "--no-jobs"}, "unknown option"}));
 
 } // namespace

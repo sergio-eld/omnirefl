@@ -131,7 +131,7 @@ TEST(basics, diagnostics) {
 
 /** render_help returns expected<string, string> and checks the same option
  * layout as deserialization. Applications can handle standalone -h/--help
- * requests before mapping, as shown in examples/main.cpp. */
+ * requests before mapping, as shown in ../main.cpp. */
 TEST(basics, help) {
   const auto help = omni::cli::render_help(omni::type<models::command>);
   EXPECT_TRUE(help);
@@ -194,14 +194,11 @@ constexpr auto policy =
  * C++20 designated initialization configures both operations below.
  * .tdm_policy(updater) supplies the functional form across C++11 and later:
  *
- * struct use_public_policy {
- *   auto operator()(const omni::mapping::record_policy_t<> &) const
- *     -> decltype(public_view::policy) { return public_view::policy; }
- * };
- * const auto read = omni::cli::deserialize.tdm_policy(use_public_policy{});
+ * const auto read = omni::cli::deserialize.tdm_policy(
+ *   omni::fn::constant(public_view::policy));
  *
- * Before C++14, use named filter/updater structs too; tests/policy.cpp has
- * complete C++11 equivalents with typed name tokens for constant predicates.
+ * Before C++20, use a named predicate in place of the templated filter
+ * lambda. See ../tests/policy.cpp for the C++11 form.
  * Alias groups identify fields by original C++ names. Explicit spellings stay
  * literal, without leading --; only canonical names convert underscores to
  * hyphens. Overrides replace the canonical spelling. A missing jobs option
@@ -236,9 +233,8 @@ TEST(advanced, shared_policy) {
  * Explicit aliases do not create additional one-letter options.
  * Literal long spellings are tried before synthesized --no- flag negation. */
 TEST(advanced, aliases_and_repetition) {
-  const auto read = omni::cli::deserialize.tdm_policy([](auto) {
-    return public_view::policy;
-  });
+  const auto read =
+    omni::cli::deserialize.tdm_policy(omni::fn::constant(public_view::policy));
   const std::array argv{"tool",
     "report.txt",
     "--files=one",
@@ -262,8 +258,6 @@ TEST(advanced, aliases_and_repetition) {
 
 namespace validation {
 
-using namespace std::string_view_literals;
-
 struct bounds {
   int lower_bound = 0;
   int upper_bound = 10;
@@ -284,10 +278,9 @@ auto ordered(bounds v) -> omni::compat::expected<bounds, std::string> {
 constexpr auto policy =
   omni::mapping::record_policy
     .tdm_validate_fields([](auto) {
-      return std::tuple{
-        std::pair{"lower_bound"sv, &nonnegative},
-        std::pair{"upper_bound"sv, &nonnegative},
-      };
+      return omni::mapping::validators_dict(
+        std::pair{OMNI_META_STRING("lower_bound"), &nonnegative},
+        std::pair{OMNI_META_STRING("upper_bound"), &nonnegative});
     })
     .tdm_finalize([](auto) { return ordered; });
 
@@ -300,9 +293,8 @@ constexpr auto policy =
  * conversion errors still stop parsing first. Help does not run these checks.
  */
 TEST(advanced, validation) {
-  const auto read = omni::cli::deserialize.tdm_policy([](auto) {
-    return validation::policy;
-  });
+  const auto read =
+    omni::cli::deserialize.tdm_policy(omni::fn::constant(validation::policy));
   const std::array argv{"tool",
     "--lower-bound=-1",
     "--lower-bound=3",

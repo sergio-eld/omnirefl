@@ -51,7 +51,7 @@ By default, long names replace C++ underscores with hyphens. Use
 additional long options. Both tables use original C++ field names as keys.
 Use `OMNI_META_STRING` for keys, replacements and aliases. Spellings are literal
 and omit the leading `--`. Only primary names appear in help and generate
-short options from unique initials. The mapper reserves `-h` and `--help`.
+short options from unique initial ASCII letters. The mapper reserves `-h` and `--help`.
 
 The shared policy checks unknown fields and overlapping spellings. CLI also
 checks collisions after underscore conversion and rejects empty names, leading
@@ -72,8 +72,9 @@ long names are tried before synthesized --no- negation of Boolean flags.
 Conversion and missing-required errors stop parsing without returning a partial
 record. Shared field validators and record finalizers instead check completed
 values, including omitted defaults, after successful parsing. They preserve
-values and return `expected<T, Error>` with string-like errors. Field errors
-identify canonical options; finalizers report record errors. Help checks the
+values and return `expected<T, Error>` with string-like errors. Field validator
+errors identify primary options. Conversion errors for long options use the
+supplied spelling. Finalizers report record errors. Help checks the
 layout without running value validators.
 
 The current mapper supports flat, default-constructible records whose selected
