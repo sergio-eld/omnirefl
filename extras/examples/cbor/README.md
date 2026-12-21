@@ -110,3 +110,37 @@ The test build checks both directions against independent libcbor when its
 development package is discoverable through pkg-config in a native build;
 otherwise CMake emits a warning. That oracle also inspects customized filtered
 output. libcbor is never linked into the mapper itself.
+
+## CDDL schemas
+
+Call `write.render_cddl(omni::type<Record>)` and
+`read.render_cddl(omni::type<Record>)` on the configured serializer and
+deserializer. Both return `compat::expected<std::string, std::string>`.
+The first rule, `root`, describes the document. Nested records share numbered
+rules. See `advanced.cddl` in the [guide](guide/main.cpp).
+
+* Output uses the primary keys and requires every selected field, except
+  empty optionals omitted under `keep_nulls = false`.
+* Input permits missing fields. Each key accepts its primary spelling or
+  one alias. The default map is closed. Passing `unknown_policy::allow` to
+  both the reader and its renderer permits additional text keys.
+* Integer ranges follow the C++ type, including enum underlying types.
+  Input includes integral `fn::expect` bounds and their conjunctions, such
+  as `non_negative` and `in_range`. Output skips validation.
+* CDDL describes data items. It does not perform initialization, arbitrary
+  validation, or record finalization. The decoder additionally checks
+  wire lengths, nesting depth, floating-point overflow, and bit-field fit.
+  Known integral bit-field widths also narrow the schema range.
+  Duplicate occurrences of the same key are a decoder concern.
+
+To run the optional independent schema check, install the Ruby
+[cddl tool](https://rubygems.org/gems/cddl) before configuring a native build
+(tested with `gem install cddl -v 0.12.14`, plus `gem install base64` on
+Ruby 3.4). Run `ctest --test-dir build -R cbor.guide.cddl --output-on-failure`.
+It validates the writer's bytes and independently encoded maps against all
+three schemas, including rejected alias conflicts and type mismatches.
+
+The writer declares `float32` or `float64` according to its encoding.
+Ruby cddl 0.12.14 re-encodes a decoded float to infer its width. It can
+reject a correctly encoded double such as `1.5` that also fits in fewer
+bytes. Inspect the original CBOR bytes when checking float width.

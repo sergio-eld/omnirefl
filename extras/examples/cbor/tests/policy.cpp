@@ -159,6 +159,24 @@ TEST(cbor_policy, applies_nested_policies_through_containers_and_optionals) {
     omni::fn::default_value<cbor_test_models::public_selector>{});
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::public_selector>{});
+  const auto schema =
+    read.render_cddl(omni::type_t<cbor_test_models::directory>{});
+  ASSERT_TRUE(schema);
+  EXPECT_NE(std::string::npos, schema->find(R"("rows": [* record1])"));
+  EXPECT_NE(std::string::npos,
+    schema->find(R"key(("id" / "legacy" / "old"))key"));
+  EXPECT_EQ(std::string::npos, schema->find("secret"));
+
+  // {"rows": [{"secret": 1}]} contains a filtered field in a nested record.
+  const omni::compat::string_view extra{"\xa1\x64rows\x81\xa1\x66secret\x01",
+    16};
+  const auto type = omni::type_t<cbor_test_models::directory>{};
+  const auto rejected = read(type, extra);
+
+  ASSERT_FALSE(rejected);
+  EXPECT_NE(std::string::npos, rejected.error().find("secret"));
+  EXPECT_TRUE(read(type, extra, omni::cbor::unknown_policy::allow));
+
   const cbor_test_models::directory source{{{1, nullptr}},
     {{"k", {2, nullptr}}},
     omni::compat::make_optional<cbor_test_models::profile>(
@@ -429,6 +447,13 @@ struct fixed_flags {
 };
 
 TEST(cbor_mapping, retains_fixed_defaults_and_checks_bit_field_ranges) {
+  const auto schema =
+    omni::cbor::deserialize.render_cddl(omni::type_t<fixed_flags>{});
+
+  ASSERT_TRUE(schema);
+  EXPECT_NE(std::string::npos, schema->find(R"("version": any)"));
+  EXPECT_NE(std::string::npos, schema->find(R"("mode": 0..7)"));
+
   const auto value = omni::cbor::deserialize(omni::type_t<fixed_flags>{},
     omni::compat::string_view{"\xa2\x67version\x09\x64mode\x07", 16});
 
@@ -471,6 +496,9 @@ TEST(cbor_policy, reports_invalid_policy_names_in_both_operations) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<invalid_selector>{});
   const auto bytes = write(pair_record{});
+
+  EXPECT_FALSE(read.render_cddl(omni::type_t<pair_record>{}));
+  EXPECT_FALSE(write.render_cddl(omni::type_t<pair_record>{}));
 
   EXPECT_FALSE(bytes);
   if (!bytes) {

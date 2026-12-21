@@ -13,4 +13,9 @@ std::string from_cbor(const std::vector<std::uint8_t> &bytes);
 
 std::vector<std::uint8_t> binary_value(const std::vector<std::uint8_t> &bytes);
 
+void save_cddl_examples(const std::string &input,
+  const std::string &output,
+  const std::string &open,
+  const std::vector<std::uint8_t> &encoded);
+
 } // namespace oracle

@@ -63,3 +63,15 @@ target_sources(cbor.guide PRIVATE oracle.cpp)
 if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)
     add_test(NAME cbor.guide COMMAND cbor.guide)
 endif()
+
+# The Ruby cddl tool validates actual CBOR bytes against the rendered rules.
+if(NOT CMAKE_CROSSCOMPILING)
+    find_program(CDDL_EXECUTABLE cddl)
+    if(CDDL_EXECUTABLE)
+        add_test(NAME cbor.guide.cddl
+            COMMAND "${CMAKE_COMMAND}"
+                "-DGUIDE=$<TARGET_FILE:cbor.guide>"
+                "-DCDDL=${CDDL_EXECUTABLE}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/check_cddl.cmake")
+    endif()
+endif()

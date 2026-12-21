@@ -11,6 +11,7 @@
  * Advanced
  *   advanced.rename_key - read and write "reading" instead of "value"
  *   advanced.aliases - accept "value" from older devices
+ *   advanced.cddl - publish the reader and writer wire contracts
  *   advanced.exclude_field - keep an account token out of the CBOR map
  *   advanced.validation - check bounds, range order and conflicting keys
  *
@@ -18,11 +19,6 @@
  * uses nlohmann JSON in oracle.cpp to convert between that notation and
  * CBOR bytes. Applications only need the CBOR example library.
  */
-
-// TODO: [high] Generate CDDL (RFC 8610) from reflected types and their CBOR
-// policies so other languages can implement the same wire contract. Show
-// that the writer emits "reading" while the reader accepts either "reading"
-// or "value", never both in one map.
 
 #include "oracle.hpp"
 
@@ -42,7 +38,7 @@
 namespace models {
 
 struct measurement {
-  int value;
+  std::int32_t value;
 };
 
 struct binary_payload {
@@ -214,6 +210,43 @@ TEST(advanced, aliases) {
     EXPECT_EQ(42, result->value);
 }
 
+/** CDDL describes which CBOR items a peer can send or receive. Render it
+ * directly from the configured operations so their key names stay in sync.
+ * The reader accepts an omitted measurement (initialized to zero) or one
+ * spelling of its key. The writer always emits "reading". */
+TEST(advanced, cddl) {
+  const omni::cbor::deserialize_t read{
+    .select_policy = device::accept_legacy_keys};
+  const omni::cbor::serialize_t write{
+    .select_policy = device::accept_legacy_keys};
+  constexpr auto type = omni::type<models::measurement>;
+
+  const omni::compat::expected input = read.render_cddl(type);
+  const omni::compat::expected output = write.render_cddl(type);
+
+  ASSERT_TRUE(input);
+  ASSERT_TRUE(output);
+  EXPECT_EQ(R"cddl(root = {
+  ? ("reading" / "value") ^ => -2147483648..2147483647,
+}
+)cddl",
+    *input);
+  EXPECT_EQ(R"cddl(root = {
+  "reading": -2147483648..2147483647,
+}
+)cddl",
+    *output);
+
+  const omni::compat::expected open =
+    read.render_cddl(type, omni::cbor::unknown_policy::allow);
+  const omni::compat::expected encoded =
+    write(models::measurement{.value = 42});
+
+  ASSERT_TRUE(open);
+  ASSERT_TRUE(encoded);
+  oracle::save_cddl_examples(*input, *output, *open, *encoded);
+}
+
 struct account {
   std::string name;
   std::string token;
@@ -263,8 +296,8 @@ namespace validation {
 using namespace std::string_view_literals;
 
 struct range {
-  int begin;
-  int end;
+  std::int32_t begin;
+  std::int32_t end;
 
   bool operator==(const range &) const = default;
 };
@@ -307,6 +340,18 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
 TEST(advanced, validation) {
   const omni::cbor::deserialize_t deserialize{
     .select_policy = validation::select_policy};
+
+  // CDDL captures the two non-negative bounds. Comparing the endpoints
+  // still requires the C++ finalizer.
+  const omni::compat::expected schema =
+    deserialize.render_cddl(omni::type<validation::schedule>);
+
+  ASSERT_TRUE(schema);
+  EXPECT_NE(std::string::npos,
+    schema->find(R"("begin": (-2147483648..2147483647) .ge 0)"));
+  EXPECT_NE(std::string::npos,
+    schema->find(R"("end": (-2147483648..2147483647) .ge 0)"));
+
   const validation::schedule source{.windows = {{.begin = 2, .end = 7}}};
   const omni::compat::expected encoded = omni::cbor::serialize(source);
 

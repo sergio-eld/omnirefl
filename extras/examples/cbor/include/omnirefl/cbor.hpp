@@ -64,6 +64,11 @@ struct serialize_t final:
   auto operator()(const Value &value) const
     -> compat::expected<std::vector<std::uint8_t>, std::string>;
 
+  /** Describe the CBOR maps emitted by this writer. */
+  template <typename Record>
+  auto render_cddl(omni::type_t<Record> type) const
+    -> compat::expected<std::string, std::string>;
+
 // Before C++17, aggregate bases need constructors for functional updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr serialize_t(): select_policy{} {}
@@ -145,6 +150,12 @@ struct deserialize_t final:
       unknown_fields);
   }
 
+  /** Describe accepted inputs, including known integer bounds and aliases. */
+  template <typename Record>
+  auto render_cddl(omni::type_t<Record> type,
+    unknown_policy unknown_fields = unknown_policy::reject) const
+    -> compat::expected<std::string, std::string>;
+
 // Before C++17, aggregate bases need constructors for functional updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr deserialize_t(): select_policy{} {}
@@ -170,6 +181,7 @@ static constexpr const deserialize_t<> &deserialize =
 } // namespace omni
 
 #include <omnirefl/cbor/impl.hpp>
+#include <omnirefl/cbor/impl/cddl.hpp>
 
 #if defined(OMNI_TOOL_RUN)
 // Compatibility wrappers expose value_type/error_type dependencies; mapping

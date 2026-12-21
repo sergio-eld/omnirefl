@@ -194,6 +194,12 @@ template <typename Value>
 struct codec<Value,
   typename std::enable_if<std::is_integral<Value>::value
     && !std::is_same<bool, Value>::value>::type> {
+  template <typename Schema>
+  static std::string schema(Schema &) {
+    return std::to_string((std::numeric_limits<Value>::min)()) + ".."
+      + std::to_string((std::numeric_limits<Value>::max)());
+  }
+
   template <typename Selector>
   static bool write(writer<Selector> *output, Value value, unsigned) {
     const bool negative = std::is_signed<Value>::value && 0 > value;
@@ -224,6 +230,11 @@ struct codec<Value,
 
 template <>
 struct codec<bool> {
+  template <typename Schema>
+  static std::string schema(Schema &) {
+    return "bool";
+  }
+
   template <typename Selector>
   static bool write(writer<Selector> *output, bool value, unsigned) {
     output->bytes.push_back(value ? 0xf5 : 0xf4);
@@ -259,6 +270,14 @@ constexpr bool fixed_enum() {
 template <typename Value>
 struct codec<Value, typename std::enable_if<std::is_enum<Value>::value>::type> {
   using underlying = typename std::underlying_type<Value>::type;
+  template <typename Schema>
+  static std::string schema(Schema &context) {
+    if (context.input && !fixed_enum<Value>())
+      context.error =
+        "CBOR enum input requires a reflected enum with a fixed underlying type";
+    return codec<underlying>::schema(context);
+  }
+
   template <typename Selector>
   static bool write(writer<Selector> *output, Value value, unsigned depth) {
     return codec<underlying>::write(output,
@@ -289,6 +308,11 @@ struct codec<Value,
     "CBOR supports float and double");
   static_assert(std::numeric_limits<Value>::is_iec559,
     "CBOR requires IEEE 754 floats");
+
+  template <typename Schema>
+  static std::string schema(Schema &context) {
+    return context.input ? "float" : sizeof(Value) == 4 ? "float32" : "float64";
+  }
 
   template <typename Selector>
   static bool write(writer<Selector> *output, Value value, unsigned) {
@@ -345,6 +369,11 @@ struct codec<Value,
 
 template <>
 struct codec<std::string> {
+  template <typename Schema>
+  static std::string schema(Schema &) {
+    return "tstr";
+  }
+
   template <typename Selector>
   static bool
     write(writer<Selector> *output, compat::string_view value, unsigned) {
@@ -378,6 +407,21 @@ struct codec<std::string> {
 
 template <typename Value>
 struct codec<Value, compat::enable_if_t<traits::is_byte_array<Value>::value>> {
+  template <typename Schema>
+  static std::string schema(Schema &) {
+    return byte_string(omni::type_t<Value>{});
+  }
+
+  template <typename Buffer>
+  static std::string byte_string(omni::type_t<Buffer>) {
+    return "bstr";
+  }
+
+  template <typename Byte, std::size_t Size>
+  static std::string byte_string(omni::type_t<std::array<Byte, Size>>) {
+    return "bstr .size " + std::to_string(Size);
+  }
+
   template <typename Selector>
   static bool write(writer<Selector> *output, const Value &value, unsigned) {
     head(&output->bytes, 2, value.size());
@@ -410,6 +454,11 @@ struct codec<Value, compat::enable_if_t<traits::is_byte_array<Value>::value>> {
 
 template <typename Value>
 struct codec<compat::optional<Value>> {
+  template <typename Schema>
+  static std::string schema(Schema &context) {
+    return codec<Value>::schema(context) + " / null";
+  }
+
   template <typename Selector>
   static bool write(writer<Selector> *output,
     const compat::optional<Value> &value,
@@ -441,6 +490,11 @@ struct codec<compat::optional<Value>> {
 template <typename Value>
 struct codec<std::vector<Value>,
   compat::enable_if_t<!traits::is_byte_array<std::vector<Value>>::value>> {
+  template <typename Schema>
+  static std::string schema(Schema &context) {
+    return "[* " + codec<Value>::schema(context) + "]";
+  }
+
   template <typename Selector>
   static bool write(writer<Selector> *output,
     const std::vector<Value> &values,
@@ -486,6 +540,12 @@ struct codec<std::map<Key, Value>> {
   static_assert(std::is_integral<Key>::value || std::is_enum<Key>::value
       || std::is_same<Key, std::string>::value,
     "CBOR map keys must be integers, enums, or UTF-8 strings");
+
+  template <typename Schema>
+  static std::string schema(Schema &context) {
+    return "{* (" + codec<Key>::schema(context) + ") => "
+      + codec<Value>::schema(context) + "}";
+  }
 
   template <typename Selector>
   static bool write(writer<Selector> *output,
@@ -706,6 +766,11 @@ struct read_field {
 
 template <typename Value>
 struct record_codec {
+  template <typename Schema>
+  static std::string schema(Schema &context) {
+    return context.record(omni::type_t<Value>{});
+  }
+
   template <typename Selector>
   static bool
     write(writer<Selector> *output, const Value &value, unsigned depth) {
