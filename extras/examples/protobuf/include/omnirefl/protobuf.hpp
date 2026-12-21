@@ -10,7 +10,7 @@
 // contract; expected<Record, string> cannot preserve successful warnings.
 // Accept expected-returning validators until that contract is available.
 
-#include <omnirefl/extensions/traits.hpp>
+#include <omnirefl/extensions/byte_array.hpp>
 #include <omnirefl/protobuf/policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
 
@@ -76,8 +76,18 @@ struct deserialize_t final:
   OMNI_CONSTRAINED_TEMPLATE((typename Record),
     (std::is_class<Record>::value && !std::is_const<Record>::value
       && std::is_default_constructible<Record>::value))
-  auto operator()(omni::type_t<Record>, compat::string_view bytes) const
+  auto operator()(omni::type_t<Record>,
+    compat::span<const compat::byte> bytes) const
     -> compat::expected<Record, std::string>;
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Record),
+    (std::is_class<Record>::value && !std::is_const<Record>::value
+      && std::is_default_constructible<Record>::value))
+  auto operator()(omni::type_t<Record> type, compat::string_view bytes) const
+    -> compat::expected<Record, std::string> {
+    return (*this)(type,
+      compat::as_bytes(compat::span<const char>{bytes.data(), bytes.size()}));
+  }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Source),
     (std::is_class<Record>::value && !std::is_const<Record>::value
@@ -85,7 +95,10 @@ struct deserialize_t final:
       && traits::is_byte_array<Source>::value))
   auto operator()(omni::type_t<Record> type, const Source &source) const
     -> compat::expected<Record, std::string> {
-    return (*this)(type, adapt::byte_view(source));
+    using element = compat::range_value_t<Source>;
+    return (*this)(type,
+      compat::as_bytes(
+        compat::span<const element>{source.data(), source.size()}));
   }
 
 // Before C++17, aggregate bases need constructors for tdm_ updates.

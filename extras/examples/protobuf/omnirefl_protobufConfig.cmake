@@ -21,3 +21,5 @@ else()
         omni::refl tl::expected tl::optional nonstd::string-view-lite
         mpark_variant)
 endif()
+
+omnirefl_use_span(omni::protobuf)

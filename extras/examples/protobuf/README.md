@@ -23,6 +23,9 @@ and errors own their storage; input bytes are borrowed only during the call.
 `serialize` returns an owned `std::vector<std::uint8_t>`. Pass it directly to
 `deserialize`, or pass a byte span, a string view or Google's serialized string.
 
+The reader uses `std::span` when available. CMake fetches the header-only
+[TCB Span](https://github.com/tcbrindle/span) fallback for older libraries.
+
 Fields satisfying `omni::traits::byte_array_like` (`omni::traits::is_byte_array<T>`
 before C++20) map to Protobuf `bytes`. These are contiguous ranges of
 `std::uint8_t` or `std::byte` with `.data()` and `.size()`. Decode into a

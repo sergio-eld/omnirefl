@@ -70,3 +70,18 @@ if(_extensions_dependencies)
         unset(CMAKE_CXX_STANDARD)
     endif()
 endif()
+
+# Only binary examples need the C++11 span fallback. Upstream's top-level
+# project unconditionally enables its tests, so fetch the headers alone.
+function(omnirefl_use_span target)
+    if(NOT TARGET tcb::span)
+        FetchContent_Declare(tcb_span
+            URL https://github.com/tcbrindle/span/archive/836dc6a0efd9849cb194e88e4aa2387436bb079b.tar.gz
+            URL_HASH SHA256=66650479f85b92c6a6230706e4ac4a1bca18a7c7102fc7e02ad332f86548c9b6
+            SOURCE_SUBDIR include)
+        FetchContent_MakeAvailable(tcb_span)
+        add_library(tcb::span INTERFACE IMPORTED)
+        target_include_directories(tcb::span INTERFACE "${tcb_span_SOURCE_DIR}/include")
+    endif()
+    target_link_libraries(${target} INTERFACE tcb::span)
+endfunction()

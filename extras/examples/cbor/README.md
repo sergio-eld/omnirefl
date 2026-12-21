@@ -20,6 +20,9 @@ the input for the call. Pass a contiguous byte buffer, `std::string`, or
 `compat::string_view` (`std::string_view` in C++17 and later). Each input
 provides its length, preserving embedded zero bytes.
 
+The reader uses `std::span` when available. CMake fetches the header-only
+[TCB Span](https://github.com/tcbrindle/span) fallback for older libraries.
+
 Fields satisfying `omni::traits::byte_array_like` (the `omni::traits::is_byte_array<T>` trait
 before C++20) encode as byte strings. These include vectors, arrays and spans
 of `std::uint8_t` or `std::byte`. Decode into `std::vector` or an exact-size

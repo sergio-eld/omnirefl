@@ -29,7 +29,8 @@ namespace detail {
 
 constexpr unsigned nesting_limit = 64;
 
-inline bool utf8(compat::string_view data) {
+template <typename Range>
+bool utf8(const Range &data) {
   for (std::size_t index = 0; index < data.size();) {
     const auto first = static_cast<unsigned char>(data[index++]);
     if (0x80 > first)
@@ -91,7 +92,7 @@ struct writer {
 };
 
 struct reader {
-  compat::string_view source;
+  compat::span<const compat::byte> source;
   std::size_t position;
   unsigned depth;
   std::string error;
@@ -106,7 +107,7 @@ struct reader {
     if (this->position == this->source.size())
       return this->fail("truncated CBOR item");
     const auto byte =
-      static_cast<unsigned char>(this->source.data()[this->position++]);
+      static_cast<unsigned char>(this->source[this->position++]);
     *major = byte >> 5;
     const unsigned additional = byte & 31;
     if (24 > additional) {
@@ -122,7 +123,7 @@ struct reader {
     *argument = 0;
     for (unsigned index = 0; index < width; ++index)
       *argument = (*argument << 8)
-        | static_cast<unsigned char>(this->source.data()[this->position++]);
+        | static_cast<unsigned char>(this->source[this->position++]);
     return !(7 == *major && 24 == additional && 32 > *argument)
       || this->fail("invalid CBOR simple value");
   }
@@ -136,7 +137,7 @@ struct reader {
       if (argument > this->source.size() - this->position)
         return this->fail("truncated CBOR string");
       if (3 == major
-        && !utf8(this->source.substr(this->position,
+        && !utf8(this->source.subspan(this->position,
           static_cast<std::size_t>(argument))))
         return this->fail("invalid UTF-8 text");
       this->position += static_cast<std::size_t>(argument);
@@ -233,7 +234,7 @@ struct codec<bool> {
     if (input->position == input->source.size())
       return input->fail("truncated boolean");
     const auto tag =
-      static_cast<unsigned char>(input->source.data()[input->position++]);
+      static_cast<unsigned char>(input->source[input->position++]);
     if (0xf4 != tag && 0xf5 != tag)
       return input->fail("expected a boolean");
     *value = 0xf5 == tag;
@@ -306,8 +307,7 @@ struct codec<Value,
   static bool read(const Selector &, reader *input, Value *value) {
     if (input->position == input->source.size())
       return input->fail("truncated floating-point value");
-    const auto tag =
-      static_cast<unsigned char>(input->source.data()[input->position]);
+    const auto tag = static_cast<unsigned char>(input->source[input->position]);
     unsigned major = 0;
     std::uint64_t argument = 0;
     if (!input->head(&major, &argument))
@@ -362,11 +362,14 @@ struct codec<std::string> {
       return false;
     if (3 != major || length > input->source.size() - input->position)
       return input->fail("expected a complete text string");
-    if (!utf8(input->source.substr(input->position,
+    if (!utf8(input->source.subspan(input->position,
           static_cast<std::size_t>(length))))
       return input->fail("invalid UTF-8 text");
-    value->assign(input->source.data() + input->position,
-      static_cast<std::size_t>(length));
+    value->resize(static_cast<std::size_t>(length));
+    if (length)
+      std::memcpy(&(*value)[0],
+        input->source.data() + input->position,
+        value->size());
     input->position += static_cast<std::size_t>(length);
     return true;
   }
@@ -378,9 +381,9 @@ struct codec<Value, compat::enable_if_t<traits::is_byte_array<Value>::value>> {
   static bool write(writer<Selector> *output, const Value &value, unsigned) {
     head(&output->bytes, 2, value.size());
     if (value.size()) {
-      // std::byte does not implicitly convert to uint8_t.
-      const auto *first = reinterpret_cast<const unsigned char *>(value.data());
-      output->bytes.insert(output->bytes.end(), first, first + value.size());
+      const auto offset = output->bytes.size();
+      output->bytes.resize(offset + value.size());
+      std::memcpy(output->bytes.data() + offset, value.data(), value.size());
     }
     return true;
   }
@@ -421,8 +424,7 @@ struct codec<compat::optional<Value>> {
     reader *input,
     compat::optional<Value> *value) {
     if (input->position < input->source.size()
-      && 0xf6
-        == static_cast<unsigned char>(input->source.data()[input->position])) {
+      && 0xf6 == static_cast<unsigned char>(input->source[input->position])) {
       ++input->position;
       *value = compat::nullopt;
       return true;
@@ -1066,7 +1068,7 @@ struct serialize_record {
 
 template <typename Value, typename Selector>
 struct deserialize_record {
-  compat::string_view source;
+  compat::span<const compat::byte> source;
   const Selector &selector;
 
   template <typename _M>
@@ -1101,7 +1103,7 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Value),
   (std::is_class<Value>::value && !std::is_const<Value>::value
     && std::is_default_constructible<Value>::value))
 auto deserialize_t<SelectPolicy>::
-  operator()(omni::type_t<Value>, compat::string_view source) const
+  operator()(omni::type_t<Value>, compat::span<const compat::byte> source) const
   -> compat::expected<Value, std::string> {
   return omni::reflected_call(
     reflected_scope::detail::deserialize_record<Value, SelectPolicy>{source,

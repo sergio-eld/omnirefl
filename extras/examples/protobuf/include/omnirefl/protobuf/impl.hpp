@@ -55,7 +55,7 @@ inline std::size_t growing_capacity(std::size_t current,
 // Primitive parsing shares cursor/error state; public operations return
 // expected. Bounded views avoid owning unknown fields or nested payloads.
 struct reader {
-  compat::string_view bytes;
+  compat::span<const compat::byte> bytes;
   std::size_t position;
   unsigned depth;
   std::string error;
@@ -89,7 +89,7 @@ struct reader {
     if (length > this->bytes.size() - this->position)
       return this->fail("truncated length-delimited field");
     *child = {
-      /*bytes=*/this->bytes.substr(this->position,
+      /*bytes=*/this->bytes.subspan(this->position,
         static_cast<std::size_t>(length)),
       /*position=*/0,
       /*depth=*/this->depth,
@@ -720,13 +720,18 @@ struct codec<Value,
     return assign(input, value, text.bytes);
   }
 
-  static bool assign(reader *, std::string *value, compat::string_view text) {
-    value->assign(text.data(), text.size());
+  static bool assign(reader *,
+    std::string *value,
+    compat::span<const compat::byte> text) {
+    value->resize(text.size());
+    if (text.size())
+      std::memcpy(&(*value)[0], text.data(), text.size());
     return true;
   }
 
   template <typename Bytes>
-  static bool assign(reader *input, Bytes *value, compat::string_view text) {
+  static bool
+    assign(reader *input, Bytes *value, compat::span<const compat::byte> text) {
     if (!adapt::try_resize_bytes(value, text.size()))
       return input->fail("Protobuf bytes length " + std::to_string(text.size())
         + " does not match array size " + std::to_string(value->size()));
@@ -1420,12 +1425,13 @@ struct wire_occurrence {
   unsigned number;
   unsigned wire;
   // Value bytes, including a length prefix when present.
-  compat::string_view encoded;
+  compat::span<const compat::byte> encoded;
   // Message body for wire type 2; empty for other wire types.
-  compat::string_view payload;
+  compat::span<const compat::byte> payload;
 };
 
-inline auto scan_occurrences(const std::vector<compat::string_view> &fragments)
+inline auto scan_occurrences(
+  const std::vector<compat::span<const compat::byte>> &fragments)
   -> compat::expected<std::vector<wire_occurrence>, std::string> {
   std::vector<wire_occurrence> occurrences;
   for (const auto fragment : fragments) {
@@ -1441,16 +1447,18 @@ inline auto scan_occurrences(const std::vector<compat::string_view> &fragments)
       reader payload{};
       if (!(wire == 2 ? input.block(&payload) : input.skip(wire)))
         return compat::unexpected<std::string>{std::move(input.error)};
-      occurrences.push_back({static_cast<unsigned>(tag >> 3), wire,
-        fragment.substr(start, input.position - start), payload.bytes});
+      occurrences.push_back({static_cast<unsigned>(tag >> 3),
+        wire,
+        fragment.subspan(start, input.position - start),
+        payload.bytes});
     }
   }
   return occurrences;
 }
 
 inline auto message_fragments(const std::vector<wire_occurrence> &occurrences,
-  unsigned number) -> std::vector<compat::string_view> {
-  std::vector<compat::string_view> fragments;
+  unsigned number) -> std::vector<compat::span<const compat::byte>> {
+  std::vector<compat::span<const compat::byte>> fragments;
   for (const auto &occurrence : occurrences)
     if (occurrence.number == number && occurrence.wire == 2)
       fragments.push_back(occurrence.payload);
@@ -1463,8 +1471,8 @@ struct record_defaults;
 struct no_value_defaults {
   template <typename Selector, typename Value>
   static auto apply(const Selector &,
-    const std::vector<compat::string_view> &, Value *)
-    -> compat::expected<compat::monostate, std::string> {
+    const std::vector<compat::span<const compat::byte>> &,
+    Value *) -> compat::expected<compat::monostate, std::string> {
     return compat::monostate{};
   }
 };
@@ -1484,7 +1492,7 @@ struct value_defaults<std::vector<Value, Allocator>,
   Selector,
   compat::enable_if_t<omni::is_reflected_record<Value>::value>> {
   static auto apply(const Selector &selector,
-    const std::vector<compat::string_view> &fragments,
+    const std::vector<compat::span<const compat::byte>> &fragments,
     std::vector<Value, Allocator> *values)
     -> compat::expected<compat::monostate, std::string> {
     assert(fragments.size() <= values->size());
@@ -1492,9 +1500,11 @@ struct value_defaults<std::vector<Value, Allocator>,
     for (std::size_t index = 0; index != values->size(); ++index) {
       // Member-initialized elements have no wire occurrence. Every decoded
       // repeated message contributes one independent element afterward.
-      const std::vector<compat::string_view> input = index < initialized
-        ? std::vector<compat::string_view>{}
-        : std::vector<compat::string_view>{fragments[index - initialized]};
+      const std::vector<compat::span<const compat::byte>> input =
+        index < initialized
+        ? std::vector<compat::span<const compat::byte>>{}
+        : std::vector<compat::span<const compat::byte>>{
+            fragments[index - initialized]};
       const auto applied = value_defaults<Value, Selector>::apply(selector,
         input, std::addressof((*values)[index]));
       if (!applied)
@@ -1508,11 +1518,11 @@ template <typename Key, typename Value, typename Compare, typename Allocator,
   typename Selector>
 struct value_defaults<std::map<Key, Value, Compare, Allocator>, Selector> {
   static auto apply(const Selector &selector,
-    const std::vector<compat::string_view> &fragments,
+    const std::vector<compat::span<const compat::byte>> &fragments,
     std::map<Key, Value, Compare, Allocator> *values)
     -> compat::expected<compat::monostate, std::string> {
-    std::map<Key, std::vector<compat::string_view>, Compare> entries{
-      values->key_comp()};
+    std::map<Key, std::vector<compat::span<const compat::byte>>, Compare>
+      entries{values->key_comp()};
     for (const auto fragment : fragments) {
       const auto fields = scan_occurrences({fragment});
       if (!fields)
@@ -1530,7 +1540,7 @@ struct value_defaults<std::map<Key, Value, Compare, Allocator>, Selector> {
       // destination's comparator to preserve its key-equivalence behavior.
       entries[std::move(key)] = message_fragments(*fields, 2);
     }
-    const std::vector<compat::string_view> absent;
+    const std::vector<compat::span<const compat::byte>> absent;
     for (auto &entry : *values) {
       const auto found = entries.find(entry.first);
       const auto applied = value_defaults<Value, Selector>::apply(selector,
@@ -1546,7 +1556,7 @@ struct value_defaults<std::map<Key, Value, Compare, Allocator>, Selector> {
 template <typename Value, typename Selector>
 struct value_defaults<compat::optional<Value>, Selector> {
   static auto apply(const Selector &selector,
-    const std::vector<compat::string_view> &fragments,
+    const std::vector<compat::span<const compat::byte>> &fragments,
     compat::optional<Value> *value)
     -> compat::expected<compat::monostate, std::string> {
     return *value
@@ -1604,8 +1614,8 @@ struct apply_field_defaults {
 template <typename Value, typename Selector>
 struct record_defaults {
   static auto apply(const Selector &selector,
-    const std::vector<compat::string_view> &fragments, Value *value)
-    -> compat::expected<compat::monostate, std::string> {
+    const std::vector<compat::span<const compat::byte>> &fragments,
+    Value *value) -> compat::expected<compat::monostate, std::string> {
     const auto occurrences = scan_occurrences(fragments);
     if (!occurrences)
       return compat::unexpected<std::string>{occurrences.error()};
@@ -1880,14 +1890,15 @@ struct record_validation {
 // The default selector never supplies defaults. Retain the existing postpass
 // because it also checks field numbering for omitted nested records.
 template <typename Value>
-auto finish_read(const select_policy_t &selector, compat::string_view,
-  Value *value)
-  -> compat::expected<compat::monostate, std::string> {
+auto finish_read(const select_policy_t &selector,
+  compat::span<const compat::byte>,
+  Value *value) -> compat::expected<compat::monostate, std::string> {
   return validate_value<Value>::apply(selector, value);
 }
 
 template <typename Selector, typename Value>
-auto finish_read(const Selector &selector, compat::string_view bytes,
+auto finish_read(const Selector &selector,
+  compat::span<const compat::byte> bytes,
   Value *value) -> compat::expected<compat::monostate, std::string> {
   if (needs_defaults<Value, Selector>()) {
     const auto applied = record_defaults<Value, Selector>::apply(selector,
@@ -2297,7 +2308,7 @@ struct serialize_record {
 
 template <typename Record, typename Selector>
 struct deserialize_record {
-  compat::string_view bytes;
+  compat::span<const compat::byte> bytes;
   const Selector &selector;
 
   template <typename _M>
@@ -2347,7 +2358,7 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value
     && std::is_default_constructible<Record>::value))
 auto deserialize_t<SelectPolicy>::
-  operator()(omni::type_t<Record>, compat::string_view bytes) const
+  operator()(omni::type_t<Record>, compat::span<const compat::byte> bytes) const
   -> compat::expected<Record, std::string> {
   return omni::reflected_call(
     reflected_scope::detail::deserialize_record<Record, SelectPolicy>{bytes,
