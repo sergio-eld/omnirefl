@@ -20,7 +20,8 @@ struct endpoint { T port; };
 const auto endpoint_aliases =
   std::make_tuple(std::make_pair(OMNI_META_STRING("port"),
     std::make_tuple(OMNI_META_STRING("service_port"))));
-using endpoint_names = omni::compat::decay_t<decltype(endpoint_aliases)>;
+const auto endpoint_policy = omni::mapping::record_policy.tdm_aliases_by_name(
+  omni::fn::constant(endpoint_aliases));
 
 struct shifted_integer { int value; };
 
@@ -30,11 +31,9 @@ namespace omni {
 namespace ryml {
 namespace cp {
 
-constexpr auto endpoint_reader = compose::with_node_check<
-  core::expect_object_node>(reflected_scope::map_object_node_t<
-  mapping::record_policy_t<decltype(mapping::record_policy.filter_fields),
-    std::tuple<>,
-    endpoint_names>>{});
+const auto endpoint_reader = compose::with_node_check<core::expect_object_node>(
+  reflected_scope::map_object_node.tdm_policy(
+    omni::fn::constant(endpoint_policy)));
 
 // C++14 supports variable-template registration and partial specialization.
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates

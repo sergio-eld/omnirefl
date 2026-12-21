@@ -206,7 +206,8 @@ const auto endpoint_aliases = std::make_tuple(std::make_pair(
   std::make_tuple(OMNI_META_STRING("service_port"),
     OMNI_META_STRING("listen_port"),
     OMNI_META_STRING("legacy/port"))));
-using endpoint_names = omni::compat::decay_t<decltype(endpoint_aliases)>;
+const auto endpoint_policy = omni::mapping::record_policy.tdm_aliases_by_name(
+  omni::fn::constant(endpoint_aliases));
 
 } // namespace alias_models
 } // namespace
@@ -215,6 +216,10 @@ namespace omni {
 namespace ryml {
 namespace cp {
 
+const auto read_endpoint = compose::with_node_check<core::expect_object_node>(
+  reflected_scope::map_object_node.tdm_policy(
+    omni::fn::constant(alias_models::endpoint_policy)));
+
 template <>
 struct to_type_t<alias_models::endpoint> {
   template <typename State>
@@ -222,11 +227,7 @@ struct to_type_t<alias_models::endpoint> {
     ::ryml::ConstNodeRef node,
     alias_models::endpoint *into) const
     -> with_diagnostics_t<compat::monostate> {
-    return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<omni::mapping::record_policy_t<
-        decltype(omni::mapping::record_policy.filter_fields),
-        std::tuple<>,
-        alias_models::endpoint_names>>{})(std::move(state), node, into);
+    return read_endpoint(std::move(state), node, into);
   }
 };
 
@@ -237,11 +238,7 @@ struct to_type_t<alias_models::endpoint_with_retries> {
     ::ryml::ConstNodeRef node,
     alias_models::endpoint_with_retries *into) const
     -> with_diagnostics_t<compat::monostate> {
-    return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<omni::mapping::record_policy_t<
-        decltype(omni::mapping::record_policy.filter_fields),
-        std::tuple<>,
-        alias_models::endpoint_names>>{})(std::move(state), node, into);
+    return read_endpoint(std::move(state), node, into);
   }
 };
 
@@ -252,11 +249,7 @@ struct to_type_t<alias_models::optional_endpoint> {
     ::ryml::ConstNodeRef node,
     alias_models::optional_endpoint *into) const
     -> with_diagnostics_t<compat::monostate> {
-    return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<omni::mapping::record_policy_t<
-        decltype(omni::mapping::record_policy.filter_fields),
-        std::tuple<>,
-        alias_models::endpoint_names>>{})(std::move(state), node, into);
+    return read_endpoint(std::move(state), node, into);
   }
 };
 
