@@ -289,7 +289,10 @@ public:
   }
 
   static constexpr int compare(compat::string_view other) noexcept {
-#if defined(__cpp_lib_string_view) && 201606L <= __cpp_lib_string_view
+    // MSVC 19.43 evaluates string_view::compare with signed characters
+    // during constant evaluation, ordering 0xff before 0x7f.
+#if defined(__cpp_lib_string_view) && 201606L <= __cpp_lib_string_view \
+  && (!defined(_MSC_VER) || _MSC_VER != 1943)
     return view().compare(other);
 #else
     return compare_views(view(), other);

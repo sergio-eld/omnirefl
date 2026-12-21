@@ -150,6 +150,10 @@ else()
             URL https://github.com/protocolbuffers/protobuf/archive/refs/tags/v21.12.tar.gz
             URL_HASH SHA256=22fdaf641b31655d4b2297f9981fa5203b2866f8332d3c6333f6b0107bb320de)
         FetchContent_MakeAvailable(omnirefl_google_protobuf)
+        # Match installed Protobuf headers. MSVC 19.43 otherwise promotes
+        # C4267 in Google's has_bits.h to an error in generated consumers.
+        target_include_directories(libprotobuf SYSTEM INTERFACE
+            "${omnirefl_google_protobuf_SOURCE_DIR}/src")
         set_property(DIRECTORY "${omnirefl_google_protobuf_SOURCE_DIR}"
             PROPERTY EXCLUDE_FROM_ALL TRUE)
     endfunction()

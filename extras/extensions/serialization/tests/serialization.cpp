@@ -76,7 +76,7 @@ TEST(deserialization_config, default_configuration) {
 
 TEST(deserialization_config,
   transform_accepts_captures_and_preserves_the_source) {
-  const int limit = 3;
+  const std::uint16_t limit = 3;
   const auto source =
     serialization_test::deserialize.tdm_config(
       [limit](serialization_test::config s) {
@@ -1480,10 +1480,11 @@ TEST_P(parser_recovery, renders_parse_errors_with_the_standalone_parse_format) {
   EXPECT_EQ(expected.error(), retained.diagnostics);
 }
 
-class parse_failure_policies: public testing::TestWithParam<int> {};
+class parse_failure_policies:
+    public testing::TestWithParam<std::uint16_t> {};
 
 TEST_P(parse_failure_policies, preserves_policies_without_returning_a_value) {
-  const int error_limit = GetParam();
+  const auto error_limit = GetParam();
   const auto result = serialization_test::deserialize.tdm_config(
     [error_limit](serialization_test::config options) {
       options.error_policy.error_limit = error_limit;
@@ -1506,7 +1507,7 @@ TEST_P(parse_failure_policies, preserves_policies_without_returning_a_value) {
 INSTANTIATE_TEST_SUITE_P(configuration,
   parse_failure_policies,
   testing::Values(0, 1, 2),
-  [](const testing::TestParamInfo<int> &p) {
+  [](const testing::TestParamInfo<std::uint16_t> &p) {
     return std::to_string(p.param);
   });
 

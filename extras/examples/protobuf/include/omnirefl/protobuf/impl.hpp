@@ -271,7 +271,10 @@ template <typename Visit, typename Result, typename Record, typename... Meta>
 Result try_fold_members(const Visit &visit,
   Result result,
   Record *record,
-  omni::type_t<std::tuple<omni::data_member_binding_t<Record, Meta>...>>) {
+  // Deduce Record only from the pointer. MSVC 19.43 otherwise fails to
+  // match an empty binding pack when all selected fields are read-only.
+  omni::type_t<std::tuple<omni::data_member_binding_t<
+    typename compat::type_identity<Record>::type, Meta>...>>) {
   static_cast<void>(std::initializer_list<int>{(
     result = std::move(result).and_then(
       member_step<Visit, Result, omni::data_member_binding_t<Record, Meta>>{

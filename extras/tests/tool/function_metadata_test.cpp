@@ -50,6 +50,15 @@ int specialized_operation() {
   return Value;
 }
 
+#if defined(_MSC_VER) && _MSC_VER == 1943 && !defined(__clang__) \
+  && _MSVC_LANG < 202002L
+// FIXME: [high] MSVC 19.43 crashes with C1001 when the function tag is
+// the only use of an implicit specialization in C++14 or C++17. Remove
+// these explicit instantiations once that compiler no longer needs them.
+template int specialized_operation<1>();
+template int specialized_operation<2>();
+#endif
+
 int inaccessible_owner_only() {
   return 0;
 }
