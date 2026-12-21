@@ -59,13 +59,6 @@ struct policy_filter_for<Filter, Field, compat::void_t<
     compat::conjunction<omni::fn::detail::is_type_callable<Filter>,
       std::is_default_constructible<Filter>> {};
 
-template <typename Key, typename = void>
-struct is_policy_string_token: std::false_type {};
-
-template <typename Key>
-struct is_policy_string_token<Key, compat::void_t<
-    decltype(Key::equals(""))>>: std::true_type {};
-
 template <typename Field, typename Group>
 constexpr bool valid_selected_validators(std::false_type) { return true; }
 
@@ -94,7 +87,7 @@ OMNI_CPP14_CONSTEXPR bool valid_field_callbacks(const Groups &groups,
   compat::index_sequence<Index...>) {
   const bool valid[] = {true,
     valid_named_validators<Field>(std::get<Index>(groups),
-      is_policy_string_token<typename std::tuple_element<0,
+      traits::is_static_string<typename std::tuple_element<0,
         typename std::tuple_element<Index, Groups>::type>::type>{})...};
   for (const bool entry : valid)
     if (!entry)
@@ -168,8 +161,8 @@ struct record_field_default {
 
   template <typename Group>
   void operator()(const Group &group) {
-    this->select(group, is_policy_string_token<
-      typename std::tuple_element<0, Group>::type>{});
+    this->select(group,
+      traits::is_static_string<typename std::tuple_element<0, Group>::type>{});
   }
 };
 
@@ -200,7 +193,7 @@ OMNI_CPP14_CONSTEXPR bool valid_field_defaults(const Groups &groups,
   compat::index_sequence<Index...>) {
   const bool valid[] = {true,
     valid_named_default<Field>(std::get<Index>(groups),
-      is_policy_string_token<typename std::tuple_element<0,
+      traits::is_static_string<typename std::tuple_element<0,
         typename std::tuple_element<Index, Groups>::type>::type>{})...};
   for (const bool entry : valid)
     if (!entry)

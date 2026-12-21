@@ -1,4 +1,5 @@
 #include "defaulted_record.pb.h"
+#include "enum_names.pb.h"
 #include "packet.pb.h"
 #include "policy_model.hpp"
 
@@ -27,6 +28,17 @@ TEST(protobuf_interoperability,
   EXPECT_TRUE(zero);
   if (zero)
     EXPECT_EQ(0, zero->count);
+}
+
+TEST(protobuf_interoperability, enum_aliases_preserve_the_wire_number) {
+  wire_models__alert google;
+  google.set_rank(wire_models__priority_standard);
+  EXPECT_EQ("wire_models__priority_normal",
+    wire_models__priority_Name(google.rank()));
+
+  const auto bytes = omni::protobuf::serialize(
+    wire_models::alert{wire_models::priority::standard});
+  EXPECT_EQ(google.SerializeAsString(), bytes);
 }
 
 TEST(protobuf_interoperability, skips_incompatible_wire_occurrences) {

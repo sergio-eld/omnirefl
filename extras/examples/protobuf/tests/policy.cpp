@@ -33,12 +33,12 @@ INSTANTIATE_TEST_SUITE_P(records,
         return omni::protobuf::render_proto(
           omni::type_t<wire_models::packet>{});
       }},
-    schema_case{"configured_layout",
-      expected_schemas::custom_packet,
+    schema_case{"enum_names",
+      expected_schemas::enum_names,
       [] {
         return omni::protobuf::render_proto.tdm_select_policy(
           omni::fn::default_value<wire_models::custom_select_policy>{})(
-          omni::type_t<wire_models::custom_packet>{});
+          omni::type_t<wire_models::alert>{});
       }},
     schema_case{"explicit_presence",
       expected_schemas::defaulted_record,
@@ -120,20 +120,7 @@ TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
       EXPECT_EQ(7, result->fallback->count);
     }
   }
-  const std::string expected_schema =
-    "syntax = \"proto3\";\n\n"
-    "message wire_models__custom_location {\n"
-    "  string city = 1;\n"
-    "  int32 count = 9;\n"
-    "}\n"
-    "message wire_models__custom_packet {\n"
-    "  int32 id = 17;\n"
-    "  wire_models__custom_location nested = 3;\n"
-    "  repeated wire_models__custom_location places = 4;\n"
-    "  map<string, wire_models__custom_location> routes = 5;\n"
-    "  optional wire_models__custom_location fallback = 6;\n"
-    "}\n";
-  EXPECT_EQ(expected_schema,
+  EXPECT_EQ(expected_schemas::custom_packet,
     render(omni::type_t<wire_models::custom_packet>{}));
   // The original binding still has declaration-order defaults.
   EXPECT_EQ((std::string{"\x08\x04\x10\x05", 4}),

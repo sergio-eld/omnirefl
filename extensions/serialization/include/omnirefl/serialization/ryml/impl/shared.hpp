@@ -1,15 +1,15 @@
 #pragma once
 
-// TODO: [medium] Validate aliases_dict against other aliases and reflected
-// canonical names, possibly inline when constructing a dictionary.
-
+#include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
+#include <omnirefl/reflected_scope.hpp>
 #include <omnirefl/serialization/ryml/core.hpp>
 #include <omnirefl/serialization/ryml/with_diagnostics.hpp>
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -362,6 +362,33 @@ auto read_into(State state,
 
 namespace reflected_scope {
 namespace detail {
+
+// Names depend only on token and metadata types. Do not construct policy
+// callbacks merely to validate their tables, especially in C++11.
+// Select the empty case before expanding metadata. The Boolean also avoids
+// competing variadic partial specializations in C++11.
+template <typename Fields,
+  typename Names,
+  typename Aliases,
+  bool Empty = (std::tuple_size<Names>::value == 0
+    && std::tuple_size<Aliases>::value == 0)>
+struct valid_bound_record_names;
+
+template <typename... Meta, typename Names, typename... Pair>
+struct valid_bound_record_names<std::tuple<omni::data_member_meta_t<Meta>...>,
+  Names,
+  std::tuple<Pair...>,
+  false> {
+  using table = mapping::detail::policy_names<std::tuple<Pair...>, Names>;
+  static constexpr bool value =
+    table::matches(omni::detail::dictionary::key_names<sizeof...(Meta)>{
+      {omni::data_member_meta_t<Meta>::name()...}});
+};
+
+// The ordinary policy needs no name checks or per-field instantiation.
+template <typename Fields, typename Names, typename Aliases>
+struct valid_bound_record_names<Fields, Names, Aliases, true>:
+    std::true_type {};
 
 // Select field types from the pack; elements are never accessed by index.
 template <typename Predicate, typename Selected, typename... Field>

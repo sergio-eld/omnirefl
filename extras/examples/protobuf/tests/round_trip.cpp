@@ -270,7 +270,7 @@ struct compare_custom_packet {
   using google_t = wire_models__custom_packet;
 
   void operator()(const record_t &expected, const google_t &result) const {
-    EXPECT_EQ(expected.id, result.id());
+    EXPECT_EQ(expected.id, result.packet_id());
     EXPECT_EQ(expected.nested.city, result.nested().city());
     EXPECT_EQ(expected.nested.count, result.nested().count());
     EXPECT_EQ(expected.places.size(),
@@ -347,14 +347,10 @@ struct public_fields {
   }
 };
 
-struct public_record {
-  template <typename Policy>
-  auto operator()(const Policy &policy) const
-    -> decltype(policy.tdm_filter_fields(
-      omni::fn::default_value<public_fields>{})) {
-    return policy.tdm_filter_fields(omni::fn::default_value<public_fields>{});
-  }
-};
+const auto public_record = omni::fn::constant(omni::mapping::record_policy
+    .tdm_filter_fields(omni::fn::default_value<public_fields>{})
+    .tdm_name_overrides(omni::fn::constant(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet_id"))))));
 
 using number_table = std::tuple<std::pair<omni::compat::string_view, unsigned>>;
 
@@ -376,9 +372,9 @@ struct custom_select_policy {
   }
 
   auto operator()(omni::type_t<wire_models::custom_packet>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(public_record{})
+    -> decltype(omni::protobuf::message_policy.tdm_record(public_record)
         .tdm_field_numbers(packet_numbers)) {
-    return omni::protobuf::message_policy.tdm_record(public_record{})
+    return omni::protobuf::message_policy.tdm_record(public_record)
       .tdm_field_numbers(packet_numbers);
   }
 
@@ -405,7 +401,7 @@ message wire_models__custom_location {
   int32 count = 9;
 }
 message wire_models__custom_packet {
-  int32 id = 17;
+  int32 packet_id = 17;
   wire_models__custom_location nested = 3;
   repeated wire_models__custom_location places = 4;
   map<string, wire_models__custom_location> routes = 5;

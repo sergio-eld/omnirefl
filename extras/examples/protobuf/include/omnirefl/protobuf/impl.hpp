@@ -2,6 +2,7 @@
 
 #include <omnirefl/extensions/expect.hpp>
 #include <omnirefl/extensions/static_string.hpp>
+#include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
 
 #include <algorithm>
@@ -192,6 +193,9 @@ OMNI_CONSTRAINED_TEMPLATE((typename Field),
 struct field_name_text {
   static constexpr auto str() -> decltype(Field::name()) {
     return Field::name();
+  }
+  static constexpr compat::string_view view() {
+    return omni::detail::static_text_view::of<field_name_text>();
   }
 };
 
@@ -1763,16 +1767,16 @@ struct validate_group {
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Group),
-    (traits::is_specialization_of<omni::cpp11_static_string,
-      typename std::tuple_element<0, Group>::type>()))
+    (traits::is_static_string<
+      typename std::tuple_element<0, Group>::type>::value))
   auto operator()(compat::monostate, const Group &group) const
     -> compat::expected<compat::monostate, std::string> {
     return select(group);
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Group),
-    (!traits::is_specialization_of<omni::cpp11_static_string,
-      typename std::tuple_element<0, Group>::type>()))
+    (!traits::is_static_string<
+      typename std::tuple_element<0, Group>::type>::value))
   auto operator()(compat::monostate, const Group &group) const
     -> compat::expected<compat::monostate, std::string> {
     return compat::string_view{std::get<0>(group)}
@@ -1866,13 +1870,24 @@ auto finish_read(const Selector &selector, compat::string_view bytes,
   return validate_value<Value>::apply(selector, value);
 }
 
+constexpr bool identifier_character(char c, bool first) {
+  return ('a' <= c && 'z' >= c) || ('A' <= c && 'Z' >= c) || '_' == c
+    || (!first && '0' <= c && '9' >= c);
+}
+
+constexpr bool valid_identifier(compat::string_view name,
+  std::size_t index = 0) {
+  return index == name.size()
+    ? index != 0
+    : identifier_character(name[index], index == 0)
+      && valid_identifier(name, index + 1);
+}
+
 // TODO: [high] Use shared type/component-name overrides, with this sanitized
-// name as the default. Apply shared field/enumerator overrides in schemas
-// without changing field numbers or enum values.
+// name as the default.
 inline std::string identifier(std::string text) {
   for (auto &c : text) {
-    if (!(('a' <= c && 'z' >= c) || ('A' <= c && 'Z' >= c)
-          || ('0' <= c && '9' >= c) || '_' == c))
+    if (!identifier_character(c, false))
       c = '_';
   }
   if (text.empty() || ('0' <= text.front() && '9' >= text.front()))
@@ -1969,6 +1984,57 @@ struct schema<std::string> {
   }
 };
 
+// Keep declaration order. ProtoJSON emits the first name for each number.
+using enum_symbols = std::vector<std::pair<std::string, std::int64_t>>;
+
+// protoc compares the suffix after removing the enum prefix and converting
+// underscore-separated words to PascalCase. BUSY and busy collide, but
+// un_specified and unspecified remain distinct.
+inline std::string enum_symbol_key(const std::string &name) {
+  std::string key;
+  bool first = true;
+  for (char c : name) {
+    if ('_' == c) {
+      first = true;
+      continue;
+    }
+    if (first && 'a' <= c && c <= 'z')
+      c = static_cast<char>(c - 'a' + 'A');
+    else if (!first && 'A' <= c && c <= 'Z')
+      c = static_cast<char>(c - 'A' + 'a');
+    key += c;
+    first = false;
+  }
+  return key;
+}
+
+template <typename Names>
+struct valid_enum_identifiers;
+
+template <typename... Names>
+struct valid_enum_identifiers<std::tuple<Names...>>:
+    compat::conjunction<
+      compat::bool_constant<valid_identifier(Names::view())>...> {};
+
+struct append_enum_aliases {
+  enum_symbols &symbols;
+  compat::string_view original;
+  std::int64_t number;
+
+  template <typename Key,
+    typename... Alias,
+    template <typename, typename> class Pair>
+  void operator()(const Pair<Key, std::tuple<Alias...>> &) const {
+    if (!Key::equals(this->original))
+      return;
+    const std::array<compat::string_view, sizeof...(Alias)> aliases{
+      {Alias::view()...}};
+    for (const auto name : aliases)
+      this->symbols.emplace_back(std::string{name.data(), name.size()},
+        this->number);
+  }
+};
+
 template <typename Value>
 struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
   static std::string name() {
@@ -1976,7 +2042,7 @@ struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
   }
 
   template <typename Selector>
-  static auto define(const Selector &, schema_output *output)
+  static auto define(const Selector &selector, schema_output *output)
     -> compat::expected<compat::monostate, std::string> {
     const auto type = name();
     const auto entered =
@@ -1988,29 +2054,58 @@ struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
     const auto error = representation<Value>::error();
     if (!error.empty())
       return compat::unexpected<std::string>{error};
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    using policy_type = compat::remove_cvref_t<decltype(policy)>;
+    static_assert(mapping::is_enum_policy<policy_type>::value,
+      "Select an enum_policy for Protobuf enum types");
+    static_assert(
+      mapping::reflected_scope::detail::valid_bound_enum_policy<Value,
+        policy_type>::value,
+      "Enum policy keys or aliases conflict with enumerators");
+    using table =
+      mapping::detail::policy_names<decltype(policy.aliases_by_name),
+        decltype(policy.name_overrides)>;
+    static_assert(
+      valid_enum_identifiers<typename table::external_strings>::value,
+      "Protobuf enum names and aliases must match [A-Za-z_][A-Za-z0-9_]*");
     constexpr auto names = omni::meta_for<Value>::enumerators();
+    enum_symbols symbols;
     std::set<std::int64_t> values;
-    for (const auto &entry : names)
-      values.insert(static_cast<std::int64_t>(entry.first));
+    for (const auto &entry : names) {
+      const auto number = static_cast<std::int64_t>(entry.first);
+      values.insert(number);
+      const auto name =
+        mapping::resolve_name(policy.name_overrides, entry.second);
+      symbols.emplace_back(identifier(std::string{name.data(), name.size()}),
+        number);
+      policy.aliases_by_name
+        | omni::fn::each(append_enum_aliases{symbols, entry.second, number});
+    }
+    std::map<std::string, const enum_symbols::value_type *> reserved;
+    for (const auto &symbol : symbols) {
+      const auto inserted =
+        reserved.emplace(enum_symbol_key(symbol.first), &symbol);
+      const auto &previous = *inserted.first->second;
+      if (!inserted.second
+        && (previous.second != symbol.second || previous.first == symbol.first))
+        return compat::unexpected<std::string>{
+          "Conflicting Protobuf enum names in " + type + ": " + previous.first
+          + " and " + symbol.first};
+    }
     output->text += "enum " + type + " {\n";
-    if (values.size() != names.size())
+    if (values.size() != symbols.size())
       output->text += "  option allow_alias = true;\n";
     if (!values.count(0)) {
       std::string zero = "unspecified";
-      while (compat::invoke([names, &zero] {
-        for (const auto &entry : names)
-          if (identifier(entry.second) == zero)
-            return true;
-        return false;
-      }))
-        zero += '_';
+      for (unsigned suffix = 1; reserved.count(enum_symbol_key(zero)); ++suffix)
+        zero = "unspecified" + std::to_string(suffix);
       output->text += "  " + type + '_' + zero + " = 0;\n";
     }
     for (const bool zero : {true, false}) {
-      for (const auto &entry : names) {
-        if (zero == (0 == static_cast<std::int64_t>(entry.first)))
-          output->text += "  " + type + '_' + identifier(entry.second) + " = "
-            + std::to_string(static_cast<std::int64_t>(entry.first)) + ";\n";
+      for (const auto &symbol : symbols) {
+        if (zero == (0 == symbol.second))
+          output->text += "  " + type + '_' + symbol.first + " = "
+            + std::to_string(symbol.second) + ";\n";
       }
     }
     output->text += "}\n";
@@ -2067,11 +2162,11 @@ struct schema<compat::optional<Value>> {
   }
 };
 
-template <typename Selector, typename Layout, typename Defaults>
+template <typename Selector, typename Layout, typename RecordPolicy>
 struct schema_field {
   const Selector &selector;
   const Layout &layout;
-  const Defaults &defaults;
+  const RecordPolicy &record;
   schema_output *output;
   std::string *fields;
 
@@ -2089,13 +2184,22 @@ struct schema_field {
     mapping::reflected_scope::detail::record_field_default<Field> configured{
       nullptr,
       false};
-    this->defaults | omni::fn::each(std::ref(configured));
+    this->record.defaults_by_name | omni::fn::each(std::ref(configured));
     const bool explicit_presence = configured.found
       && (std::is_arithmetic<value_type>::value
         || std::is_enum<value_type>::value
         || std::is_same<std::string, value_type>::value);
+    // Only the selected token type matters. Evaluating the lookup emits
+    // per-field calls even for empty policies in unoptimized builds.
+    using token = compat::remove_cvref_t<decltype(omni::lookup_dict(
+      this->record.name_overrides,
+      field,
+      field_name_text<Field>{}))>;
+    constexpr auto name = token::str();
+    static_assert(valid_identifier(token::view()),
+      "Protobuf field names must match [A-Za-z_][A-Za-z0-9_]*");
     *this->fields += std::string{"  "} + (explicit_presence ? "optional " : "")
-      + schema<value_type>::name() + " " + field.name() + " = "
+      + schema<value_type>::name() + " " + name + " = "
       + std::to_string(this->layout.template number<Field>()) + ";\n";
     return compat::monostate{};
   }
@@ -2130,9 +2234,9 @@ struct record_schema {
     const auto defined = try_fold_members(
       schema_field<Selector,
         typename decltype(layout)::value_type,
-        decltype(policy.record.defaults_by_name)>{selector,
+        decltype(policy.record)>{selector,
         *layout,
-        policy.record.defaults_by_name,
+        policy.record,
         output,
         &fields},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},

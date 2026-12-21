@@ -9,8 +9,9 @@
  *   basics.round_trip_record - schema and a round trip through Google Protobuf
  *   basics.mapping_result - complete values or owned error messages
  * Advanced
+ *   advanced.enum_names - primary names and aliases for one wire value
  *   advanced.registered_field_numbers - one registration for wire and schema
- *   advanced.shared_policy - filtering and explicit IDs shared by all paths
+ *   advanced.shared_policy - filtering, field names, and wire numbers
  *   advanced.designated_configuration - bind the same per-type selector
  *   advanced.wire_occurrences - unknown fields and last singular occurrence
  *   advanced.missing_field_defaults - fallback values before validation
@@ -47,6 +48,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -208,6 +210,48 @@ TEST_F(basics, mapping_result) {
     EXPECT_EQ("truncated varint", invalid.error());
 }
 
+namespace jobs {
+
+enum class status { unspecified, busy };
+struct job {
+  status state;
+};
+
+} // namespace jobs
+
+/** `render_proto` selects a shared `enum_policy_t` for each enum.
+ * Rename `busy` to `working` and accept the old spelling as an alias.
+ * ProtoJSON writes the first spelling for value 1. Both names carry the
+ * enum prefix because Protobuf enumerators share the enclosing scope. */
+TEST(advanced, enum_names) {
+  constexpr omni::mapping::enum_policy_t policy{
+    .name_overrides = std::make_tuple(
+      std::pair{OMNI_META_STRING("busy"), OMNI_META_STRING("working")}),
+    .aliases_by_name = std::make_tuple(std::pair{OMNI_META_STRING("busy"),
+      std::make_tuple(OMNI_META_STRING("busy"))})};
+  const omni::protobuf::render_proto_t render{
+    .select_policy = [policy]<typename T>(omni::type_t<T> type) {
+      if constexpr (std::is_same_v<T, jobs::status>)
+        return policy;
+      else
+        return omni::protobuf::select_policy(type);
+    }};
+
+  constexpr std::string_view expected = R"proto(syntax = "proto3";
+
+enum jobs__status {
+  option allow_alias = true;
+  jobs__status_unspecified = 0;
+  jobs__status_working = 1;
+  jobs__status_busy = 1;
+}
+message jobs__job {
+  jobs__status state = 1;
+}
+)proto";
+  EXPECT_EQ(expected, render(omni::type<jobs::job>));
+}
+
 namespace registered_numbers {
 
 struct counter {
@@ -266,7 +310,9 @@ constexpr auto public_fields = //
 constexpr omni::protobuf::message_policy_t profile_policy{
   .record =
     omni::mapping::record_policy_t{
-      .filter_fields = reflected_scope::public_fields},
+      .filter_fields = reflected_scope::public_fields,
+      .name_overrides = std::make_tuple(
+        std::pair{OMNI_META_STRING("id"), OMNI_META_STRING("profile_id")})},
   .field_numbers = omni::protobuf::field_numbers_dict(std::pair{"id"sv, 17u})};
 
 constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
@@ -285,7 +331,9 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
  * shared `mapping::record_policy_t`; `.field_numbers` is protobuf-specific.
  *
  * Reuse the selector across wire reading, writing, and schema generation.
- * Filtering leaves gaps; numbering uses canonical C++ names, not aliases.
+ * `.name_overrides` renders `id` as `profile_id` in the schema. The number
+ * table still uses the C++ name `id`, so the wire field stays 17.
+ * Filtering leaves gaps in the numbering.
  * The C++11 example in `tests/policy_model.hpp` delegates unmatched types to
  * `select_policy` without inheriting from the default selector. */
 TEST(advanced, shared_policy) {
@@ -320,7 +368,7 @@ TEST(advanced, shared_policy) {
   EXPECT_EQ(R"(syntax = "proto3";
 
 message public_view__profile {
-  uint32 id = 17;
+  uint32 profile_id = 17;
   string name = 2;
 }
 )",
@@ -511,5 +559,4 @@ TEST(advanced, record_validation) {
 #  pragma GCC diagnostic pop
 #endif
 
-// TODO: [high] Demonstrate shared name overrides for fields, enumerators,
-// and schema types/components before custom field numbers.
+// TODO: [high] Demonstrate schema type/component overrides once available.
