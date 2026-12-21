@@ -48,6 +48,13 @@ struct text_record {
 };
 
 // The leading byte prevents aligned reference access to the string.
+#if defined(_MSC_VER) && !defined(__clang__)
+// FIXME: [high] MSVC 19.43 reports C4315 for the unaligned members these
+// tests deliberately exercise. Keep the suppression local until a portable
+// fixture can exercise the same layout without triggering the warning.
+#  pragma warning(push)
+#  pragma warning(disable : 4315)
+#endif
 #pragma pack(push, 1)
 struct packed_text {
   char prefix;
@@ -58,6 +65,9 @@ struct packed_nested {
   wire_models::location value;
 };
 #pragma pack(pop)
+#if defined(_MSC_VER) && !defined(__clang__)
+#  pragma warning(pop)
+#endif
 
 TEST(protobuf_mapping, reads_and_defaults_packed_text) {
   const auto policy = omni::mapping::record_policy.tdm_defaults_by_name(

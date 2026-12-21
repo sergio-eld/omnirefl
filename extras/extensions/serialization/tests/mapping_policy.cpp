@@ -105,10 +105,12 @@ struct include_statics {
 };
 
 struct without_label {
+  // FIXME: [high] MSVC 19.43 rejects the temporary in `{}.name()[0]` with
+  // C2059 for both filters. Revisit them when field-name filters are available.
   template <typename _F>
   constexpr auto operator()(omni::data_member_meta_t<_F>) const
     -> omni::compat::bool_constant<
-      'l' != omni::data_member_meta_t<_F>{}.name()[0]> { return {}; }
+      'l' != omni::data_member_meta_t<_F>::name()[0]> { return {}; }
 };
 
 struct select_static_writer {
@@ -243,7 +245,7 @@ struct parsed_only {
   template <typename _F>
   constexpr auto operator()(omni::data_member_meta_t<_F>) const
     -> omni::compat::bool_constant<
-      'p' == omni::data_member_meta_t<_F>{}.name()[0]> { return {}; }
+      'p' == omni::data_member_meta_t<_F>::name()[0]> { return {}; }
 };
 
 } // namespace filtered_root_examples
