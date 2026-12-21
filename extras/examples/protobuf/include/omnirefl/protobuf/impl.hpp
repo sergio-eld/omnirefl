@@ -193,6 +193,9 @@ struct field_name_text {
   static constexpr auto str() -> decltype(Field::name()) {
     return Field::name();
   }
+  static constexpr compat::string_view view() {
+    return omni::detail::static_text_view::of<field_name_text>();
+  }
 };
 
 // Type-only selection avoids indexed tuple access and tuple constructors.
@@ -2184,14 +2187,18 @@ struct schema_field {
       && (std::is_arithmetic<value_type>::value
         || std::is_enum<value_type>::value
         || std::is_same<std::string, value_type>::value);
-    const auto name = omni::lookup_dict(this->record.name_overrides,
+    // Only the selected token type matters. Evaluating the lookup emits
+    // per-field calls even for empty policies in unoptimized builds.
+    using token = compat::remove_cvref_t<decltype(omni::lookup_dict(
+      this->record.name_overrides,
       field,
-      cpp11_static_string<field_name_text<Field>>{});
-    static_assert(valid_identifier(name.view()),
+      field_name_text<Field>{}))>;
+    constexpr auto name = token::str();
+    static_assert(valid_identifier(token::view()),
       "Protobuf field names must match [A-Za-z_][A-Za-z0-9_]*");
     *this->fields += std::string{"  "} + (explicit_presence ? "optional " : "")
-      + schema<value_type>::name() + " " + std::string{name.data(), name.size()}
-      + " = " + std::to_string(this->layout.template number<Field>()) + ";\n";
+      + schema<value_type>::name() + " " + name + " = "
+      + std::to_string(this->layout.template number<Field>()) + ";\n";
     return compat::monostate{};
   }
 };
