@@ -89,8 +89,9 @@ can check absence. Serialization does not run these validators.
 
 The [executable guide](guide/main.cpp) teaches default calls, binary/text values,
 shared strategies, alias conflicts, and nested validation. Its C++20 examples
-include C++11 alternatives. The [example](examples/main.cpp) demonstrates a
-nested document. [Policy tests](tests/policy.cpp) exercise the C++11 baseline,
+include C++11 alternatives. The [example](examples/main.cpp) shows how the same
+two bytes encode as UTF-8 text and binary data.
+[Policy tests](tests/policy.cpp) exercise the C++11 baseline,
 known wire bytes, replacement semantics, and validation.
 
 This subset supports definite-length items. Indefinite-length items and semantic

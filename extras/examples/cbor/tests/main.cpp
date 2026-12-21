@@ -1,5 +1,3 @@
-#include "model.hpp"
-
 #include <omnirefl/cbor.hpp>
 
 #include <gtest/gtest.h>
@@ -8,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
+#include <string>
 #include <vector>
 
 #if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
@@ -20,21 +20,49 @@
 
 namespace {
 
+enum class phase { waiting = 0, complete = 3 };
+
+struct position {
+  int row;
+  int column;
+};
+
+struct document {
+  int id;
+  std::string label;
+  bool active;
+  double reading;
+  phase state;
+  position origin;
+  std::vector<int> samples;
+  std::map<std::string, int> counts;
+};
+
+document sample() {
+  return {-7,
+    "CBOR sample",
+    true,
+    1.5,
+    phase::complete,
+    {4, -2},
+    {1, -2, 300},
+    {{"x", 2}, {"y", -3}}};
+}
+
 TEST(cbor_mapping, round_trips_nested_records_arrays_maps_and_enums) {
-  const auto bytes = omni::cbor::serialize(cbor_models::sample());
+  const auto bytes = omni::cbor::serialize(sample());
 
   EXPECT_TRUE(bytes) << bytes.error();
   if (!bytes)
     return;
 
-  const auto result =
-    omni::cbor::deserialize(omni::type_t<cbor_models::document>{}, *bytes);
+  const auto result = omni::cbor::deserialize(omni::type_t<document>{}, *bytes);
 
   EXPECT_TRUE(result) << result.error();
   if (!result)
     return;
 
-  const auto expected = cbor_models::sample();
+  const auto expected = sample();
 
   EXPECT_EQ(expected.id, result->id);
   EXPECT_EQ(expected.label, result->label);
@@ -262,7 +290,7 @@ TEST(cbor_mapping, does_not_confuse_half_float_bits_with_a_boolean) {
 }
 
 TEST(cbor_mapping, rejects_every_truncated_prefix_of_a_record) {
-  const auto encoded = omni::cbor::serialize(cbor_models::sample());
+  const auto encoded = omni::cbor::serialize(sample());
 
   EXPECT_TRUE(encoded) << encoded.error();
   if (!encoded)
@@ -270,7 +298,7 @@ TEST(cbor_mapping, rejects_every_truncated_prefix_of_a_record) {
 
   for (std::size_t cut = 0; cut < encoded->size(); ++cut) {
     SCOPED_TRACE(cut);
-    EXPECT_FALSE(omni::cbor::deserialize(omni::type_t<cbor_models::document>{},
+    EXPECT_FALSE(omni::cbor::deserialize(omni::type_t<document>{},
       omni::compat::string_view{reinterpret_cast<const char *>(encoded->data()),
         cut}));
   }
@@ -383,7 +411,7 @@ INSTANTIATE_TEST_SUITE_P(wire,
 
 #if defined(OMNI_CBOR_ORACLE)
 TEST(cbor_interoperability, libcbor_reads_omnirefl_output) {
-  const auto bytes = omni::cbor::serialize(cbor_models::sample());
+  const auto bytes = omni::cbor::serialize(sample());
 
   EXPECT_TRUE(bytes) << bytes.error();
   if (!bytes)
@@ -395,15 +423,14 @@ TEST(cbor_interoperability, libcbor_reads_omnirefl_output) {
 }
 
 TEST(cbor_interoperability, omnirefl_reads_libcbor_output) {
-  const auto result = omni::cbor::deserialize(
-    omni::type_t<cbor_models::document>{},
-    libcbor_encode_sample());
+  const auto result =
+    omni::cbor::deserialize(omni::type_t<document>{}, libcbor_encode_sample());
 
   EXPECT_TRUE(result) << result.error();
   if (!result)
     return;
 
-  const auto expected = cbor_models::sample();
+  const auto expected = sample();
 
   EXPECT_EQ(expected.id, result->id);
   EXPECT_EQ(expected.label, result->label);
