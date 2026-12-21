@@ -340,6 +340,9 @@ compat::string_view byte_view(const Source &source) {
         source.size()};
 }
 
+// REFACTORME: [medium] Separate fixed-size length checks from resizing.
+// A vector always reports success unless resize throws. An array can only
+// report whether its existing size matches the incoming length.
 // Decode only into owning storage. A span would borrow the input or
 // overwrite caller-owned memory while constructing a fresh record.
 template <typename Byte, typename Allocator>
