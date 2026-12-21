@@ -93,6 +93,7 @@ struct writer {
 
 struct reader {
   compat::span<const compat::byte> source;
+  unknown_policy unknown_fields;
   std::size_t position;
   unsigned depth;
   std::string error;
@@ -672,6 +673,26 @@ struct read_field {
       return compat::unexpected<std::string>{
         "conflicting CBOR field spellings"};
     previous = this->spelling;
+    return read(field);
+  }
+
+  // A selected read-only member is a known key. Avoid instantiating a
+  // decoder and setter for a value the reader cannot replace.
+  OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Meta),
+    (!omni::fn::is_assignable_t<
+      omni::data_member_binding_t<Record, Meta>>::value))
+  auto read(omni::data_member_binding_t<Record, Meta>) const
+    -> compat::expected<bool, std::string> {
+    if (!this->input->skip())
+      return compat::unexpected<std::string>{this->input->error};
+    return true;
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Meta),
+    (omni::fn::is_assignable_t<
+      omni::data_member_binding_t<Record, Meta>>::value))
+  auto read(omni::data_member_binding_t<Record, Meta> field) const
+    -> compat::expected<bool, std::string> {
     // Each occurrence is a replacement value. Reusing field.ref() would merge
     // duplicate nested records and retain members from an overwritten value.
     using value_type = typename omni::data_member_meta_t<Meta>::type;
@@ -741,8 +762,7 @@ struct record_codec {
     const auto binding = omni::meta_for<Value>::bind(*value);
     const auto fields = binding.accessible_data_members()
       | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
-      | omni::fn::filter(policy.filter_fields)
-      | omni::fn::filter(omni::fn::is_assignable);
+      | omni::fn::filter(policy.filter_fields);
     // The first recognized spelling distinguishes duplicate identical keys
     // from conflicting canonical/alias keys without giving map order priority.
     std::array<compat::optional<std::string>,
@@ -767,8 +787,13 @@ struct record_codec {
         fields);
       if (!found)
         return input->fail(found.error());
-      if (!*found && !input->skip())
-        return false;
+      if (!*found) {
+        if (input->unknown_fields == unknown_policy::reject)
+          return input->fail("unknown CBOR field '" + name + "' in "
+            + omni::meta_for<Value>::qualified_type_name());
+        if (!input->skip())
+          return false;
+      }
     }
     --input->depth;
     if (std::tuple_size<decltype(policy.defaults_by_name)>::value) {
@@ -778,7 +803,7 @@ struct record_codec {
           names,
           spellings},
         compat::expected<compat::monostate, std::string>{compat::monostate{}},
-        fields);
+        fields | omni::fn::filter(omni::fn::is_assignable));
       if (!result)
         return input->fail(result.error());
     }
@@ -1069,13 +1094,14 @@ struct serialize_record {
 template <typename Value, typename Selector>
 struct deserialize_record {
   compat::span<const compat::byte> source;
+  unknown_policy unknown_fields;
   const Selector &selector;
 
   template <typename _M>
   auto operator()(omni::record_meta_t<_M>) const
     -> compat::expected<Value, std::string> {
     Value value{};
-    reader input{this->source, 0, 0, {}};
+    reader input{this->source, this->unknown_fields, 0, 0, {}};
     if (!codec<Value>::read(this->selector, &input, &value))
       return compat::unexpected<std::string>{std::move(input.error)};
     if (input.position != input.source.size())
@@ -1103,10 +1129,13 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Value),
   (std::is_class<Value>::value && !std::is_const<Value>::value
     && std::is_default_constructible<Value>::value))
 auto deserialize_t<SelectPolicy>::
-  operator()(omni::type_t<Value>, compat::span<const compat::byte> source) const
+  operator()(omni::type_t<Value>,
+    compat::span<const compat::byte> source,
+    unknown_policy unknown_fields) const
   -> compat::expected<Value, std::string> {
   return omni::reflected_call(
     reflected_scope::detail::deserialize_record<Value, SelectPolicy>{source,
+      unknown_fields,
       this->select_policy},
     omni::type_t<Value>{});
 }

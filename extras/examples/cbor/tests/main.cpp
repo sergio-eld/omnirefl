@@ -275,7 +275,8 @@ TEST(cbor_mapping, maps_null_and_present_optional_values) {
 TEST(cbor_mapping, skips_unknown_nested_values_and_keeps_the_last_duplicate) {
   const auto result = omni::cbor::deserialize(omni::type_t<integer_record>{},
     omni::compat::string_view("\xa3\x65value\x01\x61x\x82\xa0\xf6\x65value\x02",
-      20));
+      20),
+    omni::cbor::unknown_policy::allow);
 
   EXPECT_TRUE(result) << result.error();
   if (!result)
@@ -299,8 +300,7 @@ TEST(cbor_mapping, rejects_every_truncated_prefix_of_a_record) {
   for (std::size_t cut = 0; cut < encoded->size(); ++cut) {
     SCOPED_TRACE(cut);
     EXPECT_FALSE(omni::cbor::deserialize(omni::type_t<document>{},
-      omni::compat::string_view{reinterpret_cast<const char *>(encoded->data()),
-        cut}));
+      omni::compat::span<const std::uint8_t>{encoded->data(), cut}));
   }
 }
 
@@ -326,8 +326,9 @@ TEST(cbor_mapping, skips_unknown_scalars_at_the_nesting_limit) {
   encoded.insert(encoded.end(), omni::cbor::detail::nesting_limit - 1, 0x81);
   encoded.insert(encoded.end(), {0xf6, 0x65, 'v', 'a', 'l', 'u', 'e', 2});
 
-  const auto result =
-    omni::cbor::deserialize(omni::type_t<integer_record>{}, encoded);
+  const auto result = omni::cbor::deserialize(omni::type_t<integer_record>{},
+    encoded,
+    omni::cbor::unknown_policy::allow);
 
   EXPECT_TRUE(result) << result.error();
   if (result)
@@ -339,8 +340,9 @@ TEST(cbor_mapping, bounds_unknown_field_nesting) {
   encoded.insert(encoded.end(), omni::cbor::detail::nesting_limit + 1, 0x81);
   encoded.push_back(0);
 
-  const auto result =
-    omni::cbor::deserialize(omni::type_t<integer_record>{}, encoded);
+  const auto result = omni::cbor::deserialize(omni::type_t<integer_record>{},
+    encoded,
+    omni::cbor::unknown_policy::allow);
 
   EXPECT_FALSE(result);
   if (!result) {

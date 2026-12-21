@@ -75,7 +75,11 @@ struct serialize_t final:
 #endif
 };
 
-/** Decode one complete CBOR record using shared mapping strategies. */
+// TODO: [medium] Add warnings for unknown keys when the reader can return
+// diagnostics alongside a successfully decoded record.
+enum class unknown_policy { reject, allow };
+
+/** Decode one complete CBOR record using shared mapping policies. */
 template <typename SelectPolicy = select_policy_t>
 struct deserialize_t final:
     detail::select_policy_updates<deserialize_t, SelectPolicy> {
@@ -86,14 +90,16 @@ struct deserialize_t final:
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_select_policy;
 
-  /** deserialize :: (type<Record>, byte_array_like | string_view) ->
+  /** deserialize :: (type<Record>, byte_array_like | string_view,
+   *   unknown_policy = reject) ->
    * expected<Record, string> Selected writable field types must support value
    * initialization. Enums require metadata and a fixed underlying type. Input
    * accepts primary names and aliases. Missing fields use defaults_by_name or
    * retain Record{} defaults. Present nested maps decode as fresh nested
    * values. Identical duplicate keys keep the last value. Distinct spellings
    * resolving to the same field report an alias conflict. Unknown and filtered
-   * fields are skipped. Nonassignable fields retain defaults and are excluded
+   * keys fail unless unknown_policy::allow is passed for this document.
+   * Nonassignable fields retain defaults and are excluded
    * from individual validation.
    *
    * Structural/type decoding errors fail immediately. Shared field validators
@@ -108,28 +114,35 @@ struct deserialize_t final:
     (std::is_class<Value>::value && !std::is_const<Value>::value
       && std::is_default_constructible<Value>::value))
   auto operator()(omni::type_t<Value>,
-    compat::span<const compat::byte> source) const
+    compat::span<const compat::byte> source,
+    unknown_policy unknown_fields = unknown_policy::reject) const
     -> compat::expected<Value, std::string>;
 
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (std::is_class<Value>::value && !std::is_const<Value>::value
       && std::is_default_constructible<Value>::value))
-  auto operator()(omni::type_t<Value> type, compat::string_view source) const
+  auto operator()(omni::type_t<Value> type,
+    compat::string_view source,
+    unknown_policy unknown_fields = unknown_policy::reject) const
     -> compat::expected<Value, std::string> {
     return (*this)(type,
-      compat::as_bytes(compat::span<const char>{source.data(), source.size()}));
+      compat::as_bytes(compat::span<const char>{source.data(), source.size()}),
+      unknown_fields);
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Value, typename Source),
     (std::is_class<Value>::value && !std::is_const<Value>::value
       && std::is_default_constructible<Value>::value
       && traits::is_byte_array<Source>::value))
-  auto operator()(omni::type_t<Value> type, const Source &source) const
+  auto operator()(omni::type_t<Value> type,
+    const Source &source,
+    unknown_policy unknown_fields = unknown_policy::reject) const
     -> compat::expected<Value, std::string> {
     using element = compat::range_value_t<Source>;
     return (*this)(type,
       compat::as_bytes(
-        compat::span<const element>{source.data(), source.size()}));
+        compat::span<const element>{source.data(), source.size()}),
+      unknown_fields);
   }
 
 // Before C++17, aggregate bases need constructors for functional updates.

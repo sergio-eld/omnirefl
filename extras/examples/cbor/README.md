@@ -62,7 +62,10 @@ Each operation binds a `.select_policy` selector returning that record type's
 shared `mapping::record_policy_t`. Configure it through `.tdm_select_policy` or
 C++20 designated initialization, and reuse the same selector for reading and
 writing. Shared filtering, aliases, field validation, and record finalization
-apply to nested records too. Filtered keys are skipped on input and output.
+apply to nested records too. The writer omits filtered fields.
+The reader rejects unknown keys, including filtered fields, by default.
+Pass `omni::cbor::unknown_policy::allow` as the third argument to
+`deserialize` to skip them throughout the document.
 
 * `name_overrides` sets the primary input and output key. To keep accepting a
   replaced C++ name, include it in `aliases_by_name`. Both tables use static
@@ -77,8 +80,8 @@ allocating, and limits nesting to 64 levels. Other omitted fields retain their
 `Record{}` member defaults. Present nested maps start with their nested type's
 own defaults; selected writable field types must support value initialization.
 Identical duplicate keys replace the previous value, including
-nested records; unknown keys are skipped. Distinct spellings resolving to the
-same selected writable field report an alias conflict. This is the mapper's
+nested records. Distinct spellings resolving to the
+same selected field report an alias conflict. This is the mapper's
 conflict policy, not a universal CBOR duplicate-key rule. Nonassignable fields
 retain defaults without individual validation.
 

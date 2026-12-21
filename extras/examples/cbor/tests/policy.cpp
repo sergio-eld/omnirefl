@@ -408,7 +408,8 @@ TEST(cbor_policy, uses_external_keys_and_defaults_only_missing_fields) {
 
   const auto supplied = read(type, bytes);
   const auto null = read(type, "\xa1\x63old\xf6");
-  const auto missing = read(type, "\xa1\x65value\x02");
+  const auto missing =
+    read(type, "\xa1\x65value\x02", omni::cbor::unknown_policy::allow);
 
   EXPECT_TRUE(supplied);
   EXPECT_TRUE(null);

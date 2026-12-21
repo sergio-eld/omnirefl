@@ -219,8 +219,9 @@ struct account {
   std::string token;
 };
 
-/** Keep the token local. Omit it when sending an account and ignore an
- * incoming "token" key even when the sender supplies one. */
+/** Keep the token local. The writer omits it and the reader treats it
+ * like any other unknown key. By default this rejects the document.
+ * Pass unknown_policy::allow to skip unknown keys throughout the document. */
 TEST(advanced, exclude_field) {
   constexpr auto public_account =
     omni::mapping::record_policy.tdm_filter_fields([](auto /*previous*/) {
@@ -242,8 +243,13 @@ TEST(advanced, exclude_field) {
   if (encoded)
     EXPECT_EQ(R"({"name":"Ada"})", oracle::from_cbor(*encoded));
 
-  const omni::compat::expected result = read(omni::type<account>,
-    oracle::to_cbor(R"({"name":"Ada","token":"untrusted"})"));
+  const std::vector<std::uint8_t> input =
+    oracle::to_cbor(R"({"name":"Ada","token":"untrusted"})");
+
+  EXPECT_FALSE(read(omni::type<account>, input));
+
+  const omni::compat::expected result =
+    read(omni::type<account>, input, omni::cbor::unknown_policy::allow);
 
   EXPECT_TRUE(result);
   if (result) {
