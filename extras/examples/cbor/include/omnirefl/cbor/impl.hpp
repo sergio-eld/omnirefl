@@ -373,7 +373,7 @@ struct codec<std::string> {
 };
 
 template <typename Value>
-struct codec<Value, compat::enable_if_t<is_byte_array<Value>::value>> {
+struct codec<Value, compat::enable_if_t<traits::is_byte_array<Value>::value>> {
   template <typename Selector>
   static bool write(writer<Selector> *output, const Value &value, unsigned) {
     head(&output->bytes, 2, value.size());
@@ -385,19 +385,6 @@ struct codec<Value, compat::enable_if_t<is_byte_array<Value>::value>> {
     return true;
   }
 
-  // Decode only into owning storage. A span would borrow the input or
-  // overwrite caller-owned memory while constructing a fresh record.
-  template <typename Byte, typename Allocator>
-  static bool prepare(std::vector<Byte, Allocator> *value, std::size_t size) {
-    value->resize(size);
-    return true;
-  }
-
-  template <typename Byte, std::size_t N>
-  static bool prepare(std::array<Byte, N> *, std::size_t size) {
-    return size == N;
-  }
-
   template <typename Selector>
   static bool read(const Selector &, reader *input, Value *value) {
     unsigned major = 0;
@@ -407,7 +394,7 @@ struct codec<Value, compat::enable_if_t<is_byte_array<Value>::value>> {
     if (2 != major || length > input->source.size() - input->position)
       return input->fail("expected a complete byte string");
     const auto size = static_cast<std::size_t>(length);
-    if (!prepare(value, size))
+    if (!adapt::prepare_bytes(value, size))
       return input->fail("CBOR byte string length " + std::to_string(size)
         + " does not match array size " + std::to_string(value->size()));
     if (size)
@@ -450,7 +437,7 @@ struct codec<compat::optional<Value>> {
 
 template <typename Value>
 struct codec<std::vector<Value>,
-  compat::enable_if_t<!is_byte_array<std::vector<Value>>::value>> {
+  compat::enable_if_t<!traits::is_byte_array<std::vector<Value>>::value>> {
   template <typename Selector>
   static bool write(writer<Selector> *output,
     const std::vector<Value> &values,
@@ -819,12 +806,14 @@ struct validate_value:
       scalar_validation<Value>> {};
 
 template <typename Value>
-struct validate_value<Value, compat::enable_if_t<is_byte_array<Value>::value>>:
+struct validate_value<Value,
+  compat::enable_if_t<traits::is_byte_array<Value>::value>>:
     scalar_validation<Value> {};
 
 template <typename Value, typename Allocator>
 struct validate_value<std::vector<Value, Allocator>,
-  compat::enable_if_t<!is_byte_array<std::vector<Value, Allocator>>::value>> {
+  compat::enable_if_t<
+    !traits::is_byte_array<std::vector<Value, Allocator>>::value>> {
   template <typename Selector>
   static auto apply(const Selector &selector,
     std::vector<Value, Allocator> *values)

@@ -19,6 +19,17 @@ const auto schema = omni::protobuf::render_proto(omni::type<packet>);
 
 All three operations return `compat::expected<result, std::string>`. Results
 and errors own their storage; input bytes are borrowed only during the call.
+
+`serialize` returns an owned `std::vector<std::uint8_t>`. Pass it directly to
+`deserialize`, or pass a byte span, a string view or Google's serialized string.
+
+Fields satisfying `omni::traits::byte_array_like` (`omni::traits::is_byte_array<T>`
+before C++20) map to Protobuf `bytes`. These are contiguous ranges of
+`std::uint8_t` or `std::byte` with `.data()` and `.size()`. Decode into a
+vector or an exact-size `std::array`. A span can supply bytes for encoding.
+Use `std::string` for text and `std::vector<std::uint32_t>` for repeated
+unsigned integers.
+
 The [executable guide](guide/main.cpp) starts with schema comparison and a
 round trip through protoc-generated Google C++ classes, then introduces errors,
 shared configuration, explicit field numbers, filtering, and nested validation.
@@ -122,8 +133,8 @@ owned constraint-failure message. Serialization does not run these validators.
 Enums require a fixed underlying type (`enum class` or an explicit `: type`);
 unknown wire values are preserved within that underlying type's range.
 
-Groups, extensions, oneofs, zig-zag `sint` types, and a distinct `bytes` mapping
-are not implemented. Collections inside other collections or optionals require
+Groups, extensions, oneofs and zig-zag `sint` types are not implemented.
+Collections inside other collections or optionals require
 wrapper records. Deleted field numbers cannot yet be reserved. Custom byte
 mappings need a corresponding schema contract. Custom defaults and runtime
 validators are not translated into proto3 options; diagnostics-bearing

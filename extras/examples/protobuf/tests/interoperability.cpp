@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -38,7 +39,8 @@ TEST(protobuf_interoperability, enum_aliases_preserve_the_wire_number) {
 
   const auto bytes = omni::protobuf::serialize(
     wire_models::alert{wire_models::priority::standard});
-  EXPECT_EQ(google.SerializeAsString(), bytes);
+  const auto expected = google.SerializeAsString();
+  EXPECT_EQ(std::vector<std::uint8_t>(expected.begin(), expected.end()), bytes);
 }
 
 TEST(protobuf_interoperability, skips_incompatible_wire_occurrences) {

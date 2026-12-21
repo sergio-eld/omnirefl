@@ -57,7 +57,7 @@ struct numbered_record {
 };
 
 TEST(protobuf_policy, registered_numbers_are_shared_by_default_operations) {
-  const std::string bytes{"\x88\x01\x04\x20\x05", 5};
+  const std::vector<std::uint8_t> bytes{0x88, 1, 4, 0x20, 5};
   EXPECT_EQ(bytes, omni::protobuf::serialize(
     wire_models::registered_record{4, 5}));
 
@@ -84,14 +84,15 @@ TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
     omni::fn::default_value<wire_models::custom_select_policy>{});
   const auto render = omni::protobuf::render_proto.tdm_select_policy(
     omni::fn::default_value<wire_models::custom_select_policy>{});
-  const std::string expected_bytes{
-    "\x88\x01\x07\x1a\x05\x0a\x01x\x48\x04"
-    "\x22\x05\x0a\x01y\x48\x05"
-    "\x2a\x0a\x0a\x01k\x12\x05\x0a\x01z\x48\x06"
-    "\x32\x05\x0a\x01"
-    "f"
-    "\x48\x07",
-    36};
+  // One line per field in custom_packet.proto.
+  // clang-format off
+  const std::vector<std::uint8_t> expected_bytes{
+    0x88, 1, 7,
+    0x1a, 5, 0x0a, 1, 'x', 0x48, 4,
+    0x22, 5, 0x0a, 1, 'y', 0x48, 5,
+    0x2a, 10, 0x0a, 1, 'k', 0x12, 5, 0x0a, 1, 'z', 0x48, 6,
+    0x32, 5, 0x0a, 1, 'f', 0x48, 7};
+  // clang-format on
 
   const auto source = wire_models::custom_sample();
   EXPECT_EQ(expected_bytes, write(source));
@@ -123,7 +124,7 @@ TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
   EXPECT_EQ(expected_schemas::custom_packet,
     render(omni::type_t<wire_models::custom_packet>{}));
   // The original binding still has declaration-order defaults.
-  EXPECT_EQ((std::string{"\x08\x04\x10\x05", 4}),
+  EXPECT_EQ((std::vector<std::uint8_t>{8, 4, 16, 5}),
     omni::protobuf::serialize(numbered_record{4, 5}));
 }
 
@@ -448,7 +449,7 @@ struct fixed_record {
 };
 
 TEST(protobuf_policy, retains_nonassignable_defaults_and_excludes_statics) {
-  EXPECT_EQ((std::string{"\x08\x03\x10\x00", 4}),
+  EXPECT_EQ((std::vector<std::uint8_t>{8, 3, 16, 0}),
     omni::protobuf::serialize(fixed_record{}));
   const auto result = omni::protobuf::deserialize(omni::type_t<fixed_record>{},
     std::string{"\x08\x09\x10\x07", 4});

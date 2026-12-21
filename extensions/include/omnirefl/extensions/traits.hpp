@@ -8,14 +8,45 @@
 #include <omnirefl/extensions/static_string.hpp>
 #include <omnirefl/functional.hpp>
 
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace omni {
 namespace traits {
+
+/** A sized contiguous range of uint8_t or std::byte. */
+template <typename T, typename = void>
+struct is_byte_array: std::false_type {};
+
+template <typename T>
+struct is_byte_array<T,
+  compat::void_t<
+    compat::enable_if_t<
+      std::is_same<compat::range_value_t<T>, std::uint8_t>::value
+#if defined(__cpp_lib_byte) && __cpp_lib_byte >= 201603L
+      || std::is_same<compat::range_value_t<T>, std::byte>::value
+#endif
+      >,
+    decltype(std::declval<const T &>().data()),
+    decltype(std::declval<const T &>().size())>>:
+    compat::bool_constant<
+#if defined(__cpp_lib_ranges) && __cpp_lib_ranges >= 201911L
+      std::ranges::contiguous_range<const T> &&
+#endif
+      std::is_convertible<decltype(std::declval<const T &>().data()),
+        const compat::range_value_t<T> *>::value> {
+};
+
+#if defined(__cpp_concepts) && 201907L <= __cpp_concepts
+template <typename T>
+concept byte_array_like = is_byte_array<T>::value;
+#endif
 
 /** Whether T is a library compile-time string token. */
 template <typename T>
@@ -298,6 +329,29 @@ struct variant_access<compat::variant<Alternatives...>> {
 } // namespace traits
 
 namespace adapt {
+
+/** Borrow binary input for readers that slice both bytes and text. */
+OMNI_CONSTRAINED_TEMPLATE((typename Source),
+  (traits::is_byte_array<Source>::value))
+compat::string_view byte_view(const Source &source) {
+  return source.size() == 0
+    ? compat::string_view{}
+    : compat::string_view{reinterpret_cast<const char *>(source.data()),
+        source.size()};
+}
+
+// Decode only into owning storage. A span would borrow the input or
+// overwrite caller-owned memory while constructing a fresh record.
+template <typename Byte, typename Allocator>
+bool prepare_bytes(std::vector<Byte, Allocator> *value, std::size_t size) {
+  value->resize(size);
+  return true;
+}
+
+template <typename Byte, std::size_t N>
+bool prepare_bytes(std::array<Byte, N> *, std::size_t size) {
+  return size == N;
+}
 
 /** Deduce the source type and invoke its string adapter. */
 template <typename String>

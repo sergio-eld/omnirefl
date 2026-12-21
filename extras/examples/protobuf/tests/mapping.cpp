@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include <array>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <map>
@@ -145,6 +146,22 @@ TEST(protobuf_mapping, preserves_unknown_values_of_fixed_enums) {
     EXPECT_EQ(-1, static_cast<int>(negative->value));
 }
 
+struct digest {
+  std::array<std::uint8_t, 2> bytes;
+};
+
+TEST(protobuf_mapping, reads_exact_size_bytes_without_varint_conversion) {
+  const std::vector<std::uint8_t> input{0x0a, 2, 0, 0xff};
+  const auto result =
+    omni::protobuf::deserialize(omni::type_t<digest>{}, input);
+  ASSERT_TRUE(result) << result.error();
+  EXPECT_EQ((std::array<std::uint8_t, 2>{{0, 0xff}}), result->bytes);
+
+  // A complete wire value can still be too short for the destination.
+  EXPECT_FALSE(omni::protobuf::deserialize(omni::type_t<digest>{},
+    std::vector<std::uint8_t>{0x0a, 1, 0}));
+}
+
 struct boolean_sequence {
   std::vector<bool> values;
 };
@@ -197,7 +214,7 @@ TEST(protobuf_mapping, matches_the_published_varint_example) {
   EXPECT_TRUE(bytes);
   if (!bytes)
     return;
-  EXPECT_EQ(std::string("\x08\x96\x01", 3), *bytes);
+  EXPECT_EQ((std::vector<std::uint8_t>{8, 0x96, 1}), *bytes);
 }
 
 TEST(protobuf_mapping, reads_a_bounded_input_view) {
@@ -237,7 +254,8 @@ TEST(protobuf_mapping, exchanges_packed_and_unpacked_floating_point_values) {
 
   EXPECT_TRUE(bytes);
   if (bytes)
-    EXPECT_EQ(expected, *bytes);
+    EXPECT_EQ(std::vector<std::uint8_t>(expected.begin(), expected.end()),
+      *bytes);
 
   // Another packed float block, an unpacked double, and an empty block append
   // to the preceding repetitions without overwriting them.
@@ -341,7 +359,8 @@ TEST(protobuf_mapping, accepts_scalar_payloads_at_the_message_depth_limit) {
     omni::protobuf::deserialize(omni::type_t<recursive_message>{}, input);
   EXPECT_TRUE(result) << result.error();
   if (result)
-    EXPECT_EQ(canonical, omni::protobuf::serialize(*result));
+    EXPECT_EQ(std::vector<std::uint8_t>(canonical.begin(), canonical.end()),
+      omni::protobuf::serialize(*result));
 }
 
 TEST(protobuf_mapping, bounds_nested_map_messages_consistently) {
@@ -374,7 +393,7 @@ TEST(protobuf_mapping, rejects_every_truncated_length_delimited_value) {
   for (std::size_t cut = 1; cut < encoded->size(); ++cut) {
     SCOPED_TRACE(cut);
     EXPECT_FALSE(omni::protobuf::deserialize(omni::type_t<text_record>{},
-      encoded->substr(0, cut)));
+      std::vector<std::uint8_t>(encoded->begin(), encoded->begin() + cut)));
   }
 }
 

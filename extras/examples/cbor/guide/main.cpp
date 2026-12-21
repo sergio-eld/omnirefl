@@ -54,10 +54,10 @@ struct optional_measurement {
  * the decoded value or an owned error string.
  *
  * `deserialize` borrows the encoded bytes only for the call. It accepts
- * a `byte_array_like` range such as `std::vector<std::uint8_t>` or
- * `std::span<const std::byte>`. If the bytes already live in a string,
- * pass a `std::string_view` or a `const std::string&` directly. The length
- * includes embedded zero bytes.
+ * a `omni::traits::byte_array_like` range such as `std::vector<std::uint8_t>`
+ * or `std::span<const std::byte>`. If the bytes already live in a string, pass
+ * a `std::string_view` or a `const std::string&` directly. The length includes
+ * embedded zero bytes.
  *
  * Before C++14, replace `omni::type<T>` with `omni::type_t<T>{}`. */
 TEST(basics, deserialize_record) {
