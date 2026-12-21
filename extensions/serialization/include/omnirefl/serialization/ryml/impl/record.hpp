@@ -481,8 +481,11 @@ auto map_record_fields(State context, ::ryml::ConstNodeRef node,
     const compat::string_view input_name{name.str, name.len};
     const auto original =
       mapping::detail::original_name(policy.name_overrides, input_name);
+    // With no overrides, skip comparing each input name against itself.
     const std::size_t direct = original ? table::find(*original)
-      : mapping::resolve_name(policy.name_overrides, input_name) == input_name
+      : std::tuple_size<decltype(policy.name_overrides)>::value == 0
+        || mapping::resolve_name(policy.name_overrides, input_name)
+          == input_name
       ? table::find(input_name)
       : table::count;
     const bool is_direct = direct != table::count;
