@@ -41,6 +41,13 @@ if(NOT TARGET gtest_main)
         PROPERTY EXCLUDE_FROM_ALL TRUE)
 endif()
 
+# Keep nlohmann JSON out of reflection. Clang rejects the conflicting
+# valarray and range_access.h noexcept declarations in MinGW libstdc++ 10.
+add_library(cbor.guide.oracle STATIC oracle.cpp)
+target_link_libraries(cbor.guide.oracle PRIVATE nlohmann_json::nlohmann_json)
+set_target_properties(cbor.guide.oracle PROPERTIES
+    CXX_STANDARD 20 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+
 add_executable(cbor.guide main.cpp)
 # The guide uses designated initialization; the mapper stays C++11.
 set_target_properties(cbor.guide PROPERTIES
@@ -49,7 +56,7 @@ set_target_properties(cbor.guide PROPERTIES
     CXX_STANDARD_REQUIRED YES
     CXX_EXTENSIONS NO)
 target_link_libraries(cbor.guide PRIVATE omni::cbor gtest_main
-    nlohmann_json::nlohmann_json)
+    cbor.guide.oracle)
 omni_reflected_target(cbor.guide)
 
 if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)

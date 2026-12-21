@@ -1,4 +1,5 @@
 #include <omnirefl/cbor.hpp>
+#include <omnirefl/extensions/expect.hpp>
 
 #include <gtest/gtest.h>
 
@@ -98,24 +99,9 @@ struct windows {
   std::map<std::string, window> values;
 };
 
-struct nonnegative {
-  template <typename T>
-  auto operator()(T v) const -> omni::compat::expected<T, std::string> {
-    if (v < 0)
-      return omni::compat::unexpected<std::string>{"negative bound"};
-    return v;
-  }
-};
-
-const auto begin_key = OMNI_META_STRING("begin");
-const auto end_key = OMNI_META_STRING("end");
-
-auto field_checks(const std::tuple<> &)
-  -> decltype(std::make_tuple(std::make_tuple(begin_key, nonnegative{}),
-    std::make_tuple(end_key, nonnegative{}))) {
-  return std::make_tuple(std::make_tuple(begin_key, nonnegative{}),
-    std::make_tuple(end_key, nonnegative{}));
-}
+const auto field_checks = omni::fn::constant(omni::mapping::validators_dict(
+  std::make_pair(OMNI_META_STRING("begin"), omni::fn::expect::non_negative),
+  std::make_pair(OMNI_META_STRING("end"), omni::fn::expect::non_negative)));
 
 auto ordered(window v) -> omni::compat::expected<window, std::string> {
   if (v.end < v.begin)
@@ -123,9 +109,9 @@ auto ordered(window v) -> omni::compat::expected<window, std::string> {
   return v;
 }
 
-auto finish_window(const omni::fn::identity &) -> decltype(&ordered) {
-  return &ordered;
-}
+const auto window_policy =
+  omni::mapping::record_policy.tdm_validate_fields(field_checks)
+    .tdm_finalize(omni::fn::constant(&ordered));
 
 struct checked_selector {
   template <typename T>
@@ -134,19 +120,14 @@ struct checked_selector {
     return omni::cbor::select_policy(type);
   }
 
-  auto operator()(omni::type_t<window>) const
-    -> decltype(omni::mapping::record_policy.tdm_validate_fields(field_checks)
-        .tdm_finalize(finish_window)) {
-    return omni::mapping::record_policy.tdm_validate_fields(field_checks)
-      .tdm_finalize(finish_window);
+  auto operator()(omni::type_t<window>) const -> decltype(window_policy) {
+    return window_policy;
   }
 };
 
 struct required_window {
   omni::compat::optional<window> value;
 };
-
-const auto value_key = OMNI_META_STRING("value");
 
 auto require_present(omni::compat::optional<window> v)
   -> omni::compat::expected<omni::compat::optional<window>, std::string> {
@@ -155,18 +136,16 @@ auto require_present(omni::compat::optional<window> v)
   return v;
 }
 
-auto required_fields(const std::tuple<> &)
-  -> decltype(std::make_tuple(std::make_tuple(value_key, &require_present))) {
-  return std::make_tuple(std::make_tuple(value_key, &require_present));
-}
+const auto required_policy = omni::mapping::record_policy.tdm_validate_fields(
+  omni::fn::constant(omni::mapping::validators_dict(
+    std::make_pair(OMNI_META_STRING("value"), &require_present))));
 
 struct required_selector: checked_selector {
   using checked_selector::operator();
 
   auto operator()(omni::type_t<required_window>) const
-    -> decltype(omni::mapping::record_policy.tdm_validate_fields(
-      required_fields)) {
-    return omni::mapping::record_policy.tdm_validate_fields(required_fields);
+    -> decltype(required_policy) {
+    return required_policy;
   }
 };
 
@@ -376,7 +355,7 @@ TEST(cbor_validation, returns_field_and_record_errors) {
 
   EXPECT_FALSE(negative);
   if (!negative) {
-    EXPECT_EQ("negative bound", negative.error());
+    EXPECT_EQ("begin: below minimum", negative.error());
   }
 
   const auto reversed = read(omni::type_t<cbor_test_models::window>{},

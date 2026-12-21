@@ -20,11 +20,12 @@
  * diagnostics contract. Runtime validation is separate from wire decoding.
  */
 
+#include "oracle.hpp"
+
 #include <omnirefl/cbor.hpp>
 #include <omnirefl/extensions/expect.hpp>
 
 #include <gtest/gtest.h>
-#include <nlohmann/json.hpp>
 
 #include <cstdint>
 #include <span>
@@ -52,10 +53,11 @@ struct optional_measurement {
 
 /** A type tag selects the destination record. expected contains the decoded
  * value or an owned error string. Input bytes are borrowed only for the call.
+ * oracle.cpp uses nlohmann JSON to encode and decode independently.
  * Before C++14, replace omni::type<T> with omni::type_t<T>{}. */
 TEST(basics, deserialize_record) {
-  const nlohmann::json document{{"value", 42}};
-  const auto bytes = nlohmann::json::to_cbor(document);
+  constexpr std::string_view document = R"({"value":42})";
+  const auto bytes = oracle::to_cbor(document);
   const auto result =
     omni::cbor::deserialize(omni::type<models::measurement>, bytes);
 
@@ -71,7 +73,7 @@ TEST(basics, deserialize_record) {
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ(document, nlohmann::json::from_cbor(*encoded));
+    EXPECT_EQ(document, oracle::from_cbor(*encoded));
 
   const auto truncated = omni::cbor::deserialize(
     omni::type<models::measurement>,
@@ -93,8 +95,7 @@ TEST(basics, binary_and_text) {
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ(nlohmann::json::binary(source.value),
-      nlohmann::json::from_cbor(*encoded).at("value"));
+    EXPECT_EQ(source.value, oracle::binary_value(*encoded));
 }
 
 /** Null and omitted optional fields both produce a disengaged optional here.
@@ -103,10 +104,10 @@ TEST(basics, binary_and_text) {
 TEST(basics, optional_fields) {
   const auto absent = omni::cbor::deserialize(
     omni::type<models::optional_measurement>,
-    nlohmann::json::to_cbor(nlohmann::json::object()));
+    oracle::to_cbor("{}"));
   const auto null = omni::cbor::deserialize(
     omni::type<models::optional_measurement>,
-    nlohmann::json::to_cbor({{"value", nullptr}}));
+    oracle::to_cbor(R"({"value":null})"));
 
   EXPECT_TRUE(absent);
   EXPECT_TRUE(null);
@@ -183,11 +184,10 @@ TEST(advanced, shared_policy) {
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ((nlohmann::json{{"id", 7}, {"name", "Ada"}}),
-      nlohmann::json::from_cbor(*encoded));
+    EXPECT_EQ(R"({"id":7,"name":"Ada"})", oracle::from_cbor(*encoded));
 
   const auto result = deserialize(omni::type<public_view::account>,
-    nlohmann::json::to_cbor({{"legacy", 7}, {"name", "Ada"}}));
+    oracle::to_cbor(R"({"legacy":7,"name":"Ada"})"));
 
   EXPECT_TRUE(result);
   if (result) {
@@ -206,7 +206,7 @@ TEST(advanced, alias_conflicts) {
     return public_view::select_policy;
   });
   const auto conflict = deserialize(omni::type<public_view::account>,
-    nlohmann::json::to_cbor({{"id", 1}, {"legacy", 2}}));
+    oracle::to_cbor(R"({"id":1,"legacy":2})"));
 
   EXPECT_FALSE(conflict);
   if (!conflict) {
@@ -241,10 +241,9 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
   if constexpr (std::is_same_v<T, range>) {
     return omni::mapping::record_policy
       .tdm_validate_fields([](auto) {
-        return std::tuple{
-          std::tuple{"begin"sv, omni::fn::expect::non_negative},
-          std::tuple{"end"sv, omni::fn::expect::non_negative},
-        };
+        return omni::mapping::validators_dict(
+          std::pair{"begin"sv, omni::fn::expect::non_negative},
+          std::pair{"end"sv, omni::fn::expect::non_negative});
       })
       .tdm_finalize([](auto) { return ordered; });
   } else {
@@ -276,7 +275,7 @@ TEST(advanced, validation) {
   EXPECT_EQ(source, deserialize(omni::type<validation::schedule>, *encoded));
 
   const auto negative = deserialize(omni::type<validation::range>,
-    nlohmann::json::to_cbor({{"begin", -1}}));
+    oracle::to_cbor(R"({"begin":-1})"));
 
   EXPECT_FALSE(negative);
   if (!negative)
