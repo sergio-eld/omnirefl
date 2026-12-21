@@ -330,6 +330,9 @@ struct variant_access<compat::variant<Alternatives...>> {
 
 namespace adapt {
 
+// FIXME: [high] Keep binary input in a span of its original element type.
+// Casting to char* does not create a char array. Indexing the resulting
+// view can therefore invoke undefined behavior (see WG21 P1839).
 /** Borrow binary input for readers that slice both bytes and text. */
 OMNI_CONSTRAINED_TEMPLATE((typename Source),
   (traits::is_byte_array<Source>::value))
