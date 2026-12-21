@@ -175,6 +175,32 @@ TEST(cbor_mapping, rejects_every_truncated_prefix_of_a_record) {
   }
 }
 
+enum flag { off, on };
+struct flag_record {
+  flag value;
+};
+
+TEST(cbor_mapping, rejects_out_of_range_unfixed_enums) {
+  const auto result =
+    omni::cbor::deserialize(omni::type_t<flag_record>{}, "\xa1\x65value\x09");
+  EXPECT_FALSE(result);
+  if (!result) {
+    EXPECT_NE(std::string::npos, result.error().find("fixed underlying type"));
+    EXPECT_NE(std::string::npos, result.error().find("9"));
+  }
+}
+
+TEST(cbor_mapping, skips_unknown_scalars_at_the_nesting_limit) {
+  const std::string encoded = "\xa2\x61x"
+    + std::string(omni::cbor::detail::nesting_limit - 1, '\x81')
+    + "\xf6\x65value\x02";
+  const auto result =
+    omni::cbor::deserialize(omni::type_t<integer_record>{}, encoded);
+  EXPECT_TRUE(result) << result.error();
+  if (result)
+    EXPECT_EQ(2, result->value);
+}
+
 TEST(cbor_mapping, bounds_unknown_field_nesting) {
   std::string encoded("\xa1\x61x", 3);
   encoded.append(omni::cbor::detail::nesting_limit + 1, '\x81');
@@ -229,7 +255,7 @@ INSTANTIATE_TEST_SUITE_P(wire,
     std::string("\xa1\x65value\x61x", 9), // Incorrect field kind.
     std::string("\xa0\x00", 2), // Trailing data.
     std::string("\xbf\xff", 2), // Indefinite map: outside the PoC subset.
-    std::string("\xa1\x61x\x63\xed\xa0\x80", 8), // UTF-8 surrogate.
+    std::string("\xa1\x61x\x63\xed\xa0\x80", 7), // UTF-8 surrogate.
     std::string("\xa1\x61x\xf8\x14", 5), // Invalid simple-value encoding.
     std::string("\xa1\x61x\x5b\xff\xff\xff\xff\xff\xff\xff\xff", 12)));
 

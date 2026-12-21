@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <omnirefl/extensions/expect.hpp>
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
 
@@ -126,8 +127,6 @@ struct reader {
   }
 
   bool skip() {
-    if (nesting_limit <= this->depth)
-      return this->fail("CBOR nesting exceeds 64 levels");
     unsigned major = 0;
     std::uint64_t argument = 0;
     if (!this->head(&major, &argument))
@@ -143,6 +142,8 @@ struct reader {
       return true;
     }
     if (4 == major || 5 == major || 6 == major) {
+      if (nesting_limit <= this->depth)
+        return this->fail("CBOR nesting exceeds 64 levels");
       if (6 != major
         && argument
           > (this->source.size() - this->position) / (5 == major ? 2 : 1))
@@ -238,6 +239,19 @@ struct codec<bool> {
   }
 };
 
+// Unfixed enums cannot be forward declared for generated metadata.
+OMNI_CONSTRAINED_TEMPLATE((typename Value),
+  (!omni::is_reflected_enum<Value>::value))
+constexpr bool fixed_enum() {
+  return false;
+}
+
+OMNI_CONSTRAINED_TEMPLATE((typename Value),
+  (omni::is_reflected_enum<Value>::value))
+constexpr bool fixed_enum() {
+  return omni::meta_for<Value>::has_fixed_underlying_type();
+}
+
 template <typename Value>
 struct codec<Value, typename std::enable_if<std::is_enum<Value>::value>::type> {
   using underlying = typename std::underlying_type<Value>::type;
@@ -252,6 +266,10 @@ struct codec<Value, typename std::enable_if<std::is_enum<Value>::value>::type> {
     underlying number{};
     if (!codec<underlying>::read(selector, input, &number))
       return false;
+    // Converting out-of-range integers to an unfixed enum is undefined.
+    if (!fixed_enum<Value>())
+      return input->fail("CBOR enum value " + std::to_string(number)
+        + " requires a reflected enum with fixed underlying type");
     *value = static_cast<Value>(number);
     return true;
   }
@@ -443,6 +461,12 @@ struct codec<std::vector<Value>> {
 
 template <typename Key, typename Value>
 struct codec<std::map<Key, Value>> {
+  // NaNs break key ordering, and record keys cannot undergo in-place
+  // validation.
+  static_assert(std::is_integral<Key>::value || std::is_enum<Key>::value
+      || std::is_same<Key, std::string>::value,
+    "CBOR map keys must be integers, enums, or UTF-8 strings");
+
   template <typename Selector>
   static bool write(writer<Selector> *output,
     const std::map<Key, Value> &values,
@@ -832,33 +856,57 @@ struct is_validator_for<Check,
       typename compat::decay_t<
         compat::invoke_result_t<Check, Value &&>>::value_type> {};
 
+inline std::string validation_error(compat::string_view name,
+  fn::expect::error error) {
+  const std::string field{name.data(), name.size()};
+  switch (error) {
+  case fn::expect::error::min:
+    return field + ": below minimum";
+  case fn::expect::error::max:
+    return field + ": above maximum";
+  case fn::expect::error::gt:
+    return field + ": must exceed lower bound";
+  case fn::expect::error::lt:
+    return field + ": must be below upper bound";
+  case fn::expect::error::negated:
+    return field + ": matched excluded value";
+  }
+  return field + ": unknown expectation";
+}
+
+inline std::string validation_error(compat::string_view,
+  compat::string_view error) {
+  return error.empty()
+    ? std::string{}
+    : std::string{error.data(), error.size()};
+}
+
 template <bool AcceptsValue>
 struct validate_with_case;
 
 template <>
 struct validate_with_case<false> {
   template <typename Check, typename Value>
-  auto operator()(const Check &, Value *) const
+  auto operator()(const Check &, Value *, compat::string_view name) const
     -> compat::expected<compat::monostate, std::string> {
     return compat::unexpected<std::string>{
-      "field validator does not accept its configured value type"};
+      std::string{name.data(), name.size()} + ": validator rejects this type"};
   }
 };
 
 template <>
 struct validate_with_case<true> {
   template <typename Check, typename Value>
-  auto operator()(const Check &check, Value *value) const
+  auto
+    operator()(const Check &check, Value *value, compat::string_view name) const
     -> compat::expected<compat::monostate, std::string> {
     auto checked = compat::invoke(check, std::move(*value));
     static_assert(traits::is_expected_like<decltype(checked)>::value,
-      "CBOR validators return expected<T, string-like Error>");
-    if (!checked) {
-      const compat::string_view error{checked.error()};
-      return compat::unexpected<std::string>{error.empty()
-          ? std::string{}
-          : std::string{error.data(), error.size()}};
-    }
+      "CBOR validators return expected<T, Error>");
+    // Third-party expected-like results need not expose transform_error.
+    if (!checked)
+      return compat::unexpected<std::string>{
+        validation_error(name, checked.error())};
     *value = std::move(*checked);
     return compat::monostate{};
   }
@@ -881,7 +929,9 @@ struct validate_group {
   auto selected(const Group &group, std::true_type) const
     -> compat::expected<compat::monostate, std::string> {
     return validate_with_case<is_validator_for<decltype(std::get<1>(group)),
-      typename Field::type>::value>{}(std::get<1>(group), this->value);
+      typename Field::type>::value>{}(std::get<1>(group),
+      this->value,
+      Field::name());
   }
 
   template <typename Group>
@@ -971,7 +1021,9 @@ struct record_validation {
   static auto finish(const Finalize &finalize, Value *value)
     -> compat::expected<compat::monostate, std::string> {
     return validate_with_case<
-      is_validator_for<const Finalize &, Value>::value>{}(finalize, value);
+      is_validator_for<const Finalize &, Value>::value>{}(finalize,
+      value,
+      omni::meta_for<Value>::qualified_type_name());
   }
 };
 

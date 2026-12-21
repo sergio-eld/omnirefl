@@ -20,6 +20,7 @@
  */
 
 #include <omnirefl/cbor.hpp>
+#include <omnirefl/extensions/expect.hpp>
 
 #include <gtest/gtest.h>
 
@@ -135,11 +136,11 @@ constexpr auto account_policy =
         std::tuple{OMNI_META_STRING("legacy")}});
     });
 
-constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
+constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
   if constexpr (std::is_same_v<T, account>)
     return account_policy;
   else
-    return omni::mapping::record_policy;
+    return omni::cbor::select_policy(type);
 };
 
 } // namespace public_view
@@ -220,37 +221,32 @@ struct schedule {
   bool operator==(const schedule &) const = default;
 };
 
-auto nonnegative(int v) -> omni::compat::expected<int, std::string_view> {
-  if (v < 0)
-    return omni::compat::unexpected{"negative bound"sv};
-  return v;
-}
-
 auto ordered(range v) -> omni::compat::expected<range, std::string_view> {
   if (v.end < v.begin)
     return omni::compat::unexpected{"reversed range"sv};
   return v;
 }
 
-constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
+constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
   if constexpr (std::is_same_v<T, range>) {
     return omni::mapping::record_policy
       .tdm_validate_fields([](auto) {
         return std::tuple{
-          std::tuple{"begin"sv, &nonnegative},
-          std::tuple{"end"sv, &nonnegative},
+          std::tuple{"begin"sv, omni::fn::expect::non_negative},
+          std::tuple{"end"sv, omni::fn::expect::non_negative},
         };
       })
       .tdm_finalize([](auto) { return ordered; });
   } else {
-    return omni::mapping::record_policy;
+    return omni::cbor::select_policy(type);
   }
 };
 
 } // namespace validation
 
 /** Shared field validators and finalizers preserve values and return
- * expected<T, Error>; string-like errors become owned result strings.
+ * expected<T, Error>. Use built-in expectations for numeric constraints
+ * and return string-like errors for custom diagnostics.
  * The complete root decodes before validation of surviving values. Earlier
  * malformed/type-incompatible input still fails during decoding. Field checks
  * see omitted defaults; optionals recurse only when engaged, while their own
@@ -266,6 +262,12 @@ TEST(advanced, validation) {
   if (!encoded)
     return;
   EXPECT_EQ(source, deserialize(omni::type<validation::schedule>, *encoded));
+
+  const auto negative = deserialize(omni::type<validation::range>,
+    "\xa1\x65" "begin" "\x20");
+  EXPECT_FALSE(negative);
+  if (!negative)
+    EXPECT_EQ("begin: below minimum", negative.error());
 
   const auto reversed = omni::cbor::serialize(
     validation::schedule{.windows = {{.begin = 7, .end = 2}}});

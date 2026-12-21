@@ -38,7 +38,9 @@ CMake skips the guide if the compiler lacks its C++20 features.
 Records become maps keyed by C++ field names by default. Supported values include
 integers, booleans, floats, enums as underlying integers, UTF-8 strings, explicit
 `omni::cbor::bytes`, optional values, nested records, vectors, and maps. Static
-members and functions are excluded.
+members and functions are excluded. Map keys may be integral, enum, or UTF-8
+string values. Decoding an enum requires reflection metadata and a fixed
+underlying type.
 
 Each operation binds a `.select_policy` selector returning that record type's
 shared `mapping::record_policy_t`. Configure it through `.tdm_select_policy` or
@@ -67,7 +69,8 @@ retain defaults without individual validation.
 Structural/type decoding failures remain errors even if a later value could
 replace that occurrence. Expected-returning shared validators instead check
 only surviving values after the complete root has decoded, including omitted
-defaults. They preserve values; string-like errors become owned diagnostics.
+defaults. The mapper reports built-in expectation failures by field and preserves
+custom string-like errors as owned diagnostics.
 Optionals recurse only when engaged, while an optional field's own validator
 can check absence. Serialization does not run these validators.
 

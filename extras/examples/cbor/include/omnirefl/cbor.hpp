@@ -52,12 +52,13 @@ struct serialize_t final:
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_select_policy;
 
-  /** serialize :: Record -> expected<bytes, string>
+  /** serialize :: Record -> expected<string, string>
    * The policy selects fields and overrides their names. Empty optional
    * fields encode as null unless keep_nulls is false.
    * Scalars, enum integers, UTF-8 text, cbor::bytes, optional values, vectors,
-   * maps, and nested records are supported. Floating-point output preserves
-   * the C++ width; it is not canonical CBOR. Validators do not run on output.
+   * maps with integral, enum or string keys, and nested records are supported.
+   * Floating-point output preserves the C++ width. Encoding is noncanonical.
+   * Validators do not run on output.
    * Results own their storage; borrowed policy names must outlive the call.
    */
   OMNI_CONSTRAINED_TEMPLATE((typename Value), (std::is_class<Value>::value))
@@ -86,8 +87,9 @@ struct deserialize_t final:
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_select_policy;
 
-  /** deserialize :: (type<Record>, bytes) -> expected<Record, string>
+  /** deserialize :: (type<Record>, string_view) -> expected<Record, string>
    * Selected writable field types must support value initialization.
+   * Enums require metadata and a fixed underlying type.
    * Input accepts primary names and aliases. Missing fields use
    * defaults_by_name or retain Record{} defaults.
    * Present nested maps decode as fresh nested values.
@@ -98,7 +100,8 @@ struct deserialize_t final:
    *
    * Structural/type decoding errors fail immediately. Shared field validators
    * and record finalizers check surviving values after the complete root has
-   * decoded. They preserve values and return expected<T, string-like Error>.
+   * decoded. They return expected<T, Error>, preserving values and reporting
+   * fn::expect::error or string-like errors.
    * Input is borrowed only during the call; results and errors own storage.
    * Only definite-length items are mapped; semantic tags are unsupported. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
