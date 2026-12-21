@@ -67,7 +67,28 @@ struct default_record_policy {
   }
 };
 
+enum class priority { standard = 1, high = 2 };
+struct alert {
+  priority rank;
+};
+
+// Keep the old spelling as an alias. The synthetic zero must also avoid
+// "unspecified", which already denotes the standard priority.
+const auto priority_policy =
+  omni::mapping::enum_policy
+    .tdm_name_overrides(omni::fn::constant(
+      std::make_tuple(std::make_pair(OMNI_META_STRING("standard"),
+        OMNI_META_STRING("normal")))))
+    .tdm_aliases_by_name(omni::fn::constant(std::make_tuple(std::make_pair(
+      OMNI_META_STRING("standard"),
+      std::make_tuple(OMNI_META_STRING("standard"),
+        OMNI_META_STRING("unspecified"))))));
+
 struct custom_select_policy {
+  auto operator()(omni::type_t<priority>) const -> decltype(priority_policy) {
+    return priority_policy;
+  }
+
   template <typename T>
   constexpr auto operator()(omni::type_t<T> type) const
     -> decltype(omni::protobuf::select_policy(type)) {

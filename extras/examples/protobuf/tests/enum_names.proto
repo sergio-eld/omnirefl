@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+enum wire_models__priority {
+  option allow_alias = true;
+  wire_models__priority_unspecified1 = 0;
+  wire_models__priority_normal = 1;
+  wire_models__priority_standard = 1;
+  wire_models__priority_unspecified = 1;
+  wire_models__priority_high = 2;
+}
+message wire_models__alert {
+  wire_models__priority rank = 1;
+}

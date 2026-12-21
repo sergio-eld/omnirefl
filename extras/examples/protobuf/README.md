@@ -74,8 +74,17 @@ explicit IDs for published schemas. Static members and functions are excluded.
 checks each emitted name against `[A-Za-z_][A-Za-z0-9_]*` at compile time. If a
 shared policy uses `packet-id`, replace it with `packet_id` in the Protobuf
 selector via `.tdm_name_overrides`. Field numbers and defaults use C++ names, so
-renaming a field leaves its wire encoding unchanged. Input aliases do not
+renaming a field leaves its wire encoding unchanged. Record aliases do not
 affect schema rendering.
+
+For each enum, `render_proto` calls the same selector with `type<Enum>` and
+expects a shared `mapping::enum_policy_t`. Delegate unhandled types to
+`omni::protobuf::select_policy`. The renderer prefixes each primary name and
+alias with the enum type name. For example, changing `busy` to `working` and
+listing `busy` as an alias emits `status_working` followed by `status_busy`
+with the same number. ProtoJSON writes the first name for each number.
+Binary reads and writes use only the number. See `advanced.enum_names` in
+the guide.
 
 Unknown wire fields are skipped. The last singular scalar wins; repeated values
 append; occurrences of a singular embedded message merge. Repeated message

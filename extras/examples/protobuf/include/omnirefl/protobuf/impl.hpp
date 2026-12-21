@@ -1980,6 +1980,35 @@ struct schema<std::string> {
   }
 };
 
+// Keep declaration order. ProtoJSON emits the first name for each number.
+using enum_symbols = std::vector<std::pair<std::string, std::int64_t>>;
+
+template <typename Names>
+struct valid_enum_identifiers;
+
+template <typename... Names>
+struct valid_enum_identifiers<std::tuple<Names...>>:
+    compat::conjunction<
+      compat::bool_constant<valid_identifier(Names::view())>...> {};
+
+struct append_enum_aliases {
+  enum_symbols &symbols;
+  compat::string_view original;
+  std::int64_t number;
+
+  template <typename Key,
+    typename... Alias,
+    template <typename, typename> class Pair>
+  void operator()(const Pair<Key, std::tuple<Alias...>> &) const {
+    if (!Key::equals(this->original))
+      return;
+    for (const auto name :
+      std::array<compat::string_view, sizeof...(Alias)>{{Alias::view()...}})
+      this->symbols.emplace_back(std::string{name.data(), name.size()},
+        this->number);
+  }
+};
+
 template <typename Value>
 struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
   static std::string name() {
@@ -1987,7 +2016,7 @@ struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
   }
 
   template <typename Selector>
-  static auto define(const Selector &, schema_output *output)
+  static auto define(const Selector &selector, schema_output *output)
     -> compat::expected<compat::monostate, std::string> {
     const auto type = name();
     const auto entered =
@@ -1999,31 +2028,57 @@ struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
     const auto error = representation<Value>::error();
     if (!error.empty())
       return compat::unexpected<std::string>{error};
-    // TODO: [high] Select the shared enum policy for schema rendering and
-    // apply enumerator overrides before checking the synthetic zero name.
+    const auto policy = compat::invoke(selector, omni::type_t<Value>{});
+    using policy_type = compat::remove_cvref_t<decltype(policy)>;
+    static_assert(mapping::is_enum_policy<policy_type>::value,
+      "Select an enum_policy for Protobuf enum types");
+    static_assert(
+      mapping::reflected_scope::detail::valid_bound_enum_policy<Value,
+        policy_type>::value,
+      "Enum policy keys or aliases conflict with enumerators");
+    using table =
+      mapping::detail::policy_names<decltype(policy.aliases_by_name),
+        decltype(policy.name_overrides)>;
+    static_assert(
+      valid_enum_identifiers<typename table::external_strings>::value,
+      "Protobuf enum names and aliases must match [A-Za-z_][A-Za-z0-9_]*");
     constexpr auto names = omni::meta_for<Value>::enumerators();
+    enum_symbols symbols;
     std::set<std::int64_t> values;
-    for (const auto &entry : names)
-      values.insert(static_cast<std::int64_t>(entry.first));
+    for (const auto &entry : names) {
+      const auto number = static_cast<std::int64_t>(entry.first);
+      values.insert(number);
+      const auto name =
+        mapping::resolve_name(policy.name_overrides, entry.second);
+      symbols.emplace_back(identifier(std::string{name.data(), name.size()}),
+        number);
+      policy.aliases_by_name
+        | omni::fn::each(append_enum_aliases{symbols, entry.second, number});
+    }
     output->text += "enum " + type + " {\n";
-    if (values.size() != names.size())
+    if (values.size() != symbols.size())
       output->text += "  option allow_alias = true;\n";
     if (!values.count(0)) {
+      // protoc ignores case and trailing underscores when comparing these
+      // names. Reserve a distinct numeric suffix for the synthetic zero.
+      std::set<std::string> reserved;
+      for (const auto &symbol : symbols) {
+        std::string key;
+        for (char c : symbol.first)
+          if (c != '_')
+            key += 'A' <= c && c <= 'Z' ? static_cast<char>(c + 'a' - 'A') : c;
+        reserved.insert(key);
+      }
       std::string zero = "unspecified";
-      while (compat::invoke([names, &zero] {
-        for (const auto &entry : names)
-          if (identifier(entry.second) == zero)
-            return true;
-        return false;
-      }))
-        zero += '_';
+      for (unsigned suffix = 1; reserved.count(zero); ++suffix)
+        zero = "unspecified" + std::to_string(suffix);
       output->text += "  " + type + '_' + zero + " = 0;\n";
     }
     for (const bool zero : {true, false}) {
-      for (const auto &entry : names) {
-        if (zero == (0 == static_cast<std::int64_t>(entry.first)))
-          output->text += "  " + type + '_' + identifier(entry.second) + " = "
-            + std::to_string(static_cast<std::int64_t>(entry.first)) + ";\n";
+      for (const auto &symbol : symbols) {
+        if (zero == (0 == symbol.second))
+          output->text += "  " + type + '_' + symbol.first + " = "
+            + std::to_string(symbol.second) + ";\n";
       }
     }
     output->text += "}\n";

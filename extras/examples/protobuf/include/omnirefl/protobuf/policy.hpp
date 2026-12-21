@@ -105,11 +105,17 @@ const auto field_numbers = field_numbers_t<Record>{}();
 
 } // namespace cp
 
-/** Default per-record policy selection.
+/** Default policy selection.
  * Uses cp::field_numbers when available; otherwise declaration-order numbers.
- * select_policy :: type<Record> -> message_policy */
+ * select_policy :: type<Record> -> message_policy
+ * select_policy :: type<Enum> -> enum_policy */
 struct select_policy_t final {
-  template <typename T>
+  OMNI_CONSTRAINED_TEMPLATE((typename T), (std::is_enum<T>::value))
+  constexpr mapping::enum_policy_t<> operator()(omni::type_t<T>) const {
+    return {};
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename T), (!std::is_enum<T>::value))
   constexpr auto operator()(omni::type_t<T>) const
     -> message_policy_t<mapping::record_policy_t<>, compat::decay_t<decltype(
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates

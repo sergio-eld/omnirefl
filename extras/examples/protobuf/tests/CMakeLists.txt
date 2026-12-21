@@ -5,9 +5,14 @@ if(NOT TARGET omni::protobuf)
         PATHS "${_protobuf_example}" NO_DEFAULT_PATH)
 endif()
 # The expected files feed both protoc and the C++ schema comparisons.
-foreach(_model packet custom_packet defaulted_record)
+set(_schemas)
+set(_generated)
+foreach(_model enum_names packet custom_packet defaulted_record)
     configure_file("${_model}.proto" "${_model}.proto" @ONLY NEWLINE_STYLE LF)
-    file(READ "${CMAKE_CURRENT_BINARY_DIR}/${_model}.proto" "${_model}_schema")
+    set(_base "${CMAKE_CURRENT_BINARY_DIR}/${_model}")
+    file(READ "${_base}.proto" "${_model}_schema")
+    list(APPEND _schemas "${_base}.proto")
+    list(APPEND _generated "${_base}.pb.cc" "${_base}.pb.h")
 endforeach()
 configure_file(expected_schemas.hpp.in expected_schemas.hpp @ONLY NEWLINE_STYLE LF)
 
@@ -16,26 +21,13 @@ set(_protobuf_google_require_cxx11 TRUE)
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/google.cmake")
 unset(_protobuf_google_require_cxx11)
 add_custom_command(
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/packet.pb.cc"
-        "${CMAKE_CURRENT_BINARY_DIR}/packet.pb.h"
-        "${CMAKE_CURRENT_BINARY_DIR}/custom_packet.pb.cc"
-        "${CMAKE_CURRENT_BINARY_DIR}/custom_packet.pb.h"
-        "${CMAKE_CURRENT_BINARY_DIR}/defaulted_record.pb.cc"
-        "${CMAKE_CURRENT_BINARY_DIR}/defaulted_record.pb.h"
+    OUTPUT ${_generated}
     COMMAND "${_protobuf_protoc}" --cpp_out "${CMAKE_CURRENT_BINARY_DIR}"
-        -I "${CMAKE_CURRENT_BINARY_DIR}"
-        "${CMAKE_CURRENT_BINARY_DIR}/packet.proto"
-        "${CMAKE_CURRENT_BINARY_DIR}/custom_packet.proto"
-        "${CMAKE_CURRENT_BINARY_DIR}/defaulted_record.proto"
-    DEPENDS ${_protobuf_protoc_dependencies}
-        "${CMAKE_CURRENT_BINARY_DIR}/packet.proto"
-        "${CMAKE_CURRENT_BINARY_DIR}/custom_packet.proto"
-        "${CMAKE_CURRENT_BINARY_DIR}/defaulted_record.proto" VERBATIM)
+        -I "${CMAKE_CURRENT_BINARY_DIR}" ${_schemas}
+    DEPENDS ${_protobuf_protoc_dependencies} ${_schemas}
+    VERBATIM)
 # The independent Google oracle covers every supported C++ standard.
-add_library(protobuf.test.generated STATIC
-    "${CMAKE_CURRENT_BINARY_DIR}/packet.pb.cc"
-    "${CMAKE_CURRENT_BINARY_DIR}/custom_packet.pb.cc"
-    "${CMAKE_CURRENT_BINARY_DIR}/defaulted_record.pb.cc")
+add_library(protobuf.test.generated STATIC ${_generated})
 set_target_properties(protobuf.test.generated PROPERTIES
     CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
 target_include_directories(protobuf.test.generated PUBLIC

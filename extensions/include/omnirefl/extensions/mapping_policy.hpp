@@ -452,10 +452,11 @@ static constexpr const from_member_initializer_t &from_member_initializer =
 } // namespace reflected_scope
 } // namespace omni
 
-// Record-aware checks require generated metadata; plain policy configuration
+// Record and enum checks require generated metadata; plain policy configuration
 // remains available without instrumentation.
 #if defined(OMNI_TOOL_RUN) \
   || defined(OMNI_INCLUDED_GENERATED_REFLECTION_HEADER)
+#  include <omnirefl/extensions/impl/enum_policy.hpp>
 #  include <omnirefl/extensions/impl/record_policy.hpp>
 
 namespace omni {

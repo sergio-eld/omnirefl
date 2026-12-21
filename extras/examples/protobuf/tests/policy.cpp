@@ -40,6 +40,13 @@ INSTANTIATE_TEST_SUITE_P(records,
           omni::fn::default_value<wire_models::custom_select_policy>{})(
           omni::type_t<wire_models::custom_packet>{});
       }},
+    schema_case{"enum_names",
+      expected_schemas::enum_names,
+      [] {
+        return omni::protobuf::render_proto.tdm_select_policy(
+          omni::fn::default_value<wire_models::custom_select_policy>{})(
+          omni::type_t<wire_models::alert>{});
+      }},
     schema_case{"explicit_presence",
       expected_schemas::defaulted_record,
       [] {

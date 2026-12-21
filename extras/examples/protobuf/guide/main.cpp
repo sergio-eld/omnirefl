@@ -9,6 +9,7 @@
  *   basics.round_trip_record - schema and a round trip through Google Protobuf
  *   basics.mapping_result - complete values or owned error messages
  * Advanced
+ *   advanced.enum_names - primary names and aliases for one wire value
  *   advanced.registered_field_numbers - one registration for wire and schema
  *   advanced.shared_policy - filtering, field names, and wire numbers
  *   advanced.designated_configuration - bind the same per-type selector
@@ -47,6 +48,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -206,6 +208,48 @@ TEST_F(basics, mapping_result) {
   EXPECT_FALSE(invalid);
   if (!invalid)
     EXPECT_EQ("truncated varint", invalid.error());
+}
+
+namespace jobs {
+
+enum class status { unspecified, busy };
+struct job {
+  status state;
+};
+
+} // namespace jobs
+
+/** `render_proto` selects a shared `enum_policy_t` for each enum.
+ * Rename `busy` to `working` and accept the old spelling as an alias.
+ * ProtoJSON writes the first spelling for value 1. Both names carry the
+ * enum prefix because Protobuf enumerators share the enclosing scope. */
+TEST(advanced, enum_names) {
+  constexpr omni::mapping::enum_policy_t policy{
+    .name_overrides = std::make_tuple(
+      std::pair{OMNI_META_STRING("busy"), OMNI_META_STRING("working")}),
+    .aliases_by_name = std::make_tuple(std::pair{OMNI_META_STRING("busy"),
+      std::make_tuple(OMNI_META_STRING("busy"))})};
+  const omni::protobuf::render_proto_t render{
+    .select_policy = [policy]<typename T>(omni::type_t<T> type) {
+      if constexpr (std::is_same_v<T, jobs::status>)
+        return policy;
+      else
+        return omni::protobuf::select_policy(type);
+    }};
+
+  constexpr std::string_view expected = R"proto(syntax = "proto3";
+
+enum jobs__status {
+  option allow_alias = true;
+  jobs__status_unspecified = 0;
+  jobs__status_working = 1;
+  jobs__status_busy = 1;
+}
+message jobs__job {
+  jobs__status state = 1;
+}
+)proto";
+  EXPECT_EQ(expected, render(omni::type<jobs::job>));
 }
 
 namespace registered_numbers {
@@ -515,5 +559,4 @@ TEST(advanced, record_validation) {
 #  pragma GCC diagnostic pop
 #endif
 
-// TODO: [high] Demonstrate shared name overrides for fields, enumerators,
-// and schema types/components before custom field numbers.
+// TODO: [high] Demonstrate schema type/component overrides once available.

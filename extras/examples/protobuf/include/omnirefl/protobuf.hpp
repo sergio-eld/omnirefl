@@ -94,6 +94,7 @@ struct render_proto_t final:
     detail::select_policy_updates<render_proto_t, SelectPolicy>;
 
   // select_policy :: type<Record> -> message_policy
+  // select_policy :: type<Enum> -> enum_policy
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_select_policy;
 
