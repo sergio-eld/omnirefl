@@ -19,6 +19,11 @@
  * CBOR bytes. Applications only need the CBOR example library.
  */
 
+// TODO: [high] Generate CDDL (RFC 8610) from reflected types and their CBOR
+// policies so other languages can implement the same wire contract. Show
+// that the writer emits "reading" while the reader accepts either "reading"
+// or "value", never both in one map.
+
 #include "oracle.hpp"
 
 #include <omnirefl/cbor.hpp>
