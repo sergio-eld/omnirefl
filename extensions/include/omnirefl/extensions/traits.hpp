@@ -343,13 +343,13 @@ compat::string_view byte_view(const Source &source) {
 // Decode only into owning storage. A span would borrow the input or
 // overwrite caller-owned memory while constructing a fresh record.
 template <typename Byte, typename Allocator>
-bool prepare_bytes(std::vector<Byte, Allocator> *value, std::size_t size) {
+bool try_resize_bytes(std::vector<Byte, Allocator> *value, std::size_t size) {
   value->resize(size);
   return true;
 }
 
 template <typename Byte, std::size_t N>
-bool prepare_bytes(std::array<Byte, N> *, std::size_t size) {
+bool try_resize_bytes(std::array<Byte, N> *, std::size_t size) {
   return size == N;
 }
 
