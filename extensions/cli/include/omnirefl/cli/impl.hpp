@@ -1,6 +1,6 @@
 #pragma once
 
-#include <omnirefl/extensions/static_string.hpp>
+#include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
 
 #include <algorithm>
@@ -621,9 +621,7 @@ struct validate_group {
   auto operator()(compat::monostate, const Group &group) const
     -> compat::expected<compat::monostate, std::string> {
     return this->select(group,
-      compat::bool_constant<
-        traits::is_specialization_of<omni::cpp11_static_string,
-          decltype(std::get<0>(group))>()>{});
+      traits::is_static_string<typename std::tuple_element<0, Group>::type>{});
   }
 };
 
