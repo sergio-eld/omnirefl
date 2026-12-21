@@ -70,8 +70,10 @@ starting at one. Filtering leaves gaps; explicit overrides are checked against
 all original fields, including retained default numbers and filtered fields.
 Reordering or deleting declarations still changes implicit numbering. Use
 explicit IDs for published schemas. Static members and functions are excluded.
-`.record.name_overrides` changes field names in the rendered `.proto`. Use valid
-Protobuf identifiers. Field numbers and defaults still use C++ names, so
+`.record.name_overrides` changes field names in the rendered `.proto`. `render_proto`
+checks each emitted name against `[A-Za-z_][A-Za-z0-9_]*` at compile time. If a
+shared policy uses `packet-id`, replace it with `packet_id` in the Protobuf
+selector via `.tdm_name_overrides`. Field numbers and defaults use C++ names, so
 renaming a field leaves its wire encoding unchanged. Input aliases do not
 affect schema rendering.
 

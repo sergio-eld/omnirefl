@@ -31,11 +31,17 @@ struct public_fields {
 
 } // namespace reflected_scope
 
-const auto public_record = omni::fn::constant(omni::mapping::record_policy
+// The shared spelling is legal in JSON. Only the Protobuf selector replaces it.
+const auto shared_record =
+  omni::mapping::record_policy
     .tdm_filter_fields(
       omni::fn::default_value<reflected_scope::public_fields>{})
     .tdm_name_overrides(omni::fn::constant(std::make_tuple(
-      std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet_id"))))));
+      std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet-id")))));
+
+const auto public_record = omni::fn::constant(
+  shared_record.tdm_name_overrides(omni::fn::constant(std::make_tuple(
+    std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet_id"))))));
 
 inline auto packet_numbers(const std::tuple<> &)
   -> std::tuple<std::pair<omni::compat::string_view, unsigned>> {

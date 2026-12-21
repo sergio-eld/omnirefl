@@ -43,6 +43,20 @@ target_include_directories(protobuf.test.generated PUBLIC
 target_link_libraries(protobuf.test.generated PUBLIC
     protobuf.example.google)
 foreach(_standard IN LISTS _supported_cpp_standards)
+    set(_negative "cpp_${_standard}.negative.protobuf.invalid_field_name")
+    add_executable(${_negative} EXCLUDE_FROM_ALL invalid_field_name.cpp)
+    set_target_properties(${_negative} PROPERTIES
+        CXX_STANDARD ${_standard} CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
+    target_link_libraries(${_negative} PRIVATE omni::protobuf)
+    omni_reflected_target(${_negative})
+    add_test(NAME "${_negative}.build"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DBUILD_DIR=${CMAKE_BINARY_DIR}"
+            "-DTARGET=${_negative}"
+            "-DEXPECTED_MESSAGE=Protobuf field names must match"
+            -P "${omnirefl_PROJECTS_DIR}/tests/tool/expect_compile_failure.cmake")
+    set_tests_properties("${_negative}.build" PROPERTIES RUN_SERIAL TRUE)
+
     set(_mapping_target "cpp_${_standard}.protobuf.test")
     add_executable(${_mapping_target} mapping.cpp policy.cpp interoperability.cpp)
     set_target_properties(${_mapping_target} PROPERTIES

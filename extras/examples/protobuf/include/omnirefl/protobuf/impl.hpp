@@ -1866,13 +1866,24 @@ auto finish_read(const Selector &selector, compat::string_view bytes,
   return validate_value<Value>::apply(selector, value);
 }
 
+constexpr bool identifier_character(char c, bool first) {
+  return ('a' <= c && 'z' >= c) || ('A' <= c && 'Z' >= c) || '_' == c
+    || (!first && '0' <= c && '9' >= c);
+}
+
+constexpr bool valid_identifier(compat::string_view name,
+  std::size_t index = 0) {
+  return index == name.size()
+    ? index != 0
+    : identifier_character(name[index], index == 0)
+      && valid_identifier(name, index + 1);
+}
+
 // TODO: [high] Use shared type/component-name overrides, with this sanitized
-// name as the default. Apply shared field/enumerator overrides in schemas
-// without changing field numbers or enum values.
+// name as the default.
 inline std::string identifier(std::string text) {
   for (auto &c : text) {
-    if (!(('a' <= c && 'z' >= c) || ('A' <= c && 'Z' >= c)
-          || ('0' <= c && '9' >= c) || '_' == c))
+    if (!identifier_character(c, false))
       c = '_';
   }
   if (text.empty() || ('0' <= text.front() && '9' >= text.front()))
@@ -2096,10 +2107,11 @@ struct schema_field {
       && (std::is_arithmetic<value_type>::value
         || std::is_enum<value_type>::value
         || std::is_same<std::string, value_type>::value);
-    // TODO: [high] Reject invalid Protobuf identifiers with a diagnostic
-    // naming the C++ field and its replacement (e.g. "retry-count").
-    const auto name =
-      mapping::resolve_name(this->record.name_overrides, field.name());
+    const auto name = omni::lookup_dict(this->record.name_overrides,
+      field,
+      cpp11_static_string<field_name_text<Field>>{});
+    static_assert(valid_identifier(name.view()),
+      "Protobuf field names must match [A-Za-z_][A-Za-z0-9_]*");
     *this->fields += std::string{"  "} + (explicit_presence ? "optional " : "")
       + schema<value_type>::name() + " " + std::string{name.data(), name.size()}
       + " = " + std::to_string(this->layout.template number<Field>()) + ";\n";
