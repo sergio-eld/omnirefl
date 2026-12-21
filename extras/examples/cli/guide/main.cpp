@@ -1,5 +1,5 @@
 /** Executable command-line mapping guide.
- * Examples use C++20; the public interface supports C++11 and later.
+ * This guide uses C++20. The mapper supports C++11 and later.
  * Search for TEST(suite, topic), or use --gtest_filter=suite.topic.
  *
  * Basics

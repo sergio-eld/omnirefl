@@ -1,4 +1,6 @@
-// Standalone CLI: names, enum choices and help come from this record.
+/** This example uses C++11, the minimum standard for the CLI mapper. */
+
+// Option names, enum choices and help come from the reflected record.
 #include <omnirefl/cli.hpp>
 
 #include <iostream>
