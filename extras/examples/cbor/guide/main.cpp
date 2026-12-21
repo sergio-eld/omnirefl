@@ -9,10 +9,10 @@
  *   basics.optional_fields - null and omitted optional fields
  *
  * Advanced
- *   advanced.rename_key - write "reading" and still accept "value"
- *   advanced.alias_conflicts - reject distinct spellings of one field
+ *   advanced.rename_key - read and write "reading" instead of "value"
+ *   advanced.aliases - accept "value" from older devices
  *   advanced.exclude_field - keep an account token out of the CBOR map
- *   advanced.validation - reject negative bounds and reversed ranges
+ *   advanced.validation - check bounds, range order and conflicting keys
  *
  * The examples show CBOR maps in JSON notation for readability. The guide
  * uses nlohmann JSON in oracle.cpp to convert between that notation and
@@ -126,16 +126,14 @@ TEST(basics, optional_fields) {
 }
 
 /** By default, the C++ field `measurement::value` becomes the CBOR map key
- * "value". Suppose a new device sends "reading" while older devices still
- * send "value". We want to read either spelling and always write "reading".
+ * "value". A device that uses "reading" instead needs a name override
+ * for both reading and writing.
  *
  * A record policy tells CBOR how to map the fields of one C++ record.
  * Start with the default rules and change only the key names. Each `.tdm_`
  * call returns a copy with the specified setting updated. */
 namespace device {
 
-// An override changes the key for both reading and writing. An alias adds
-// an input spelling only. Both tables identify the field by its C++ name.
 // Before C++20, use OMNI_META_STRING("value") for a compile-time name.
 // See tests/policy.cpp for the C++11 spelling.
 constexpr auto value = omni::nttp_string<"value">{};
@@ -147,9 +145,6 @@ constexpr auto measurement_policy =
   omni::mapping::record_policy
     .tdm_name_overrides([](auto /*previous*/) {
       return std::make_tuple(std::pair{value, reading});
-    })
-    .tdm_aliases_by_name([](auto /*previous*/) {
-      return std::make_tuple(std::pair{value, std::tuple{value}});
     });
 
 // CBOR asks for a policy for each record it encounters, including nested
@@ -171,7 +166,7 @@ TEST(advanced, rename_key) {
   const omni::cbor::serialize_t write{.select_policy = device::select_policy};
 
   const omni::compat::expected result =
-    read(omni::type<models::measurement>, oracle::to_cbor(R"({"value":42})"));
+    read(omni::type<models::measurement>, oracle::to_cbor(R"({"reading":42})"));
 
   EXPECT_TRUE(result);
   if (!result)
@@ -186,16 +181,32 @@ TEST(advanced, rename_key) {
     EXPECT_EQ(R"({"reading":42})", oracle::from_cbor(*encoded));
 }
 
-/** Sending both spellings assigns the same field twice. Omnirefl rejects
- * this ambiguity. Repeating an identical key instead keeps its last value. */
-TEST(advanced, alias_conflicts) {
-  const omni::cbor::deserialize_t read{.select_policy = device::select_policy};
-  const omni::compat::expected conflict = read(omni::type<models::measurement>,
-    oracle::to_cbor(R"({"reading":1,"value":2})"));
+/** An alias adds a spelling for input only. Keep writing "reading" but
+ * also accept "value" from older devices. The table key is the C++ field
+ * name, even when its wire name has changed. */
+namespace device {
 
-  EXPECT_FALSE(conflict);
-  if (!conflict)
-    EXPECT_EQ("conflicting CBOR field spellings", conflict.error());
+constexpr auto accept_legacy_keys = []<typename T>(omni::type_t<T> type) {
+  if constexpr (std::is_same_v<T, models::measurement>) {
+    return measurement_policy.tdm_aliases_by_name([](auto /*previous*/) {
+      return std::make_tuple(std::pair{value, std::tuple{value}});
+    });
+  } else {
+    return omni::cbor::select_policy(type);
+  }
+};
+
+} // namespace device
+
+TEST(advanced, aliases) {
+  const omni::cbor::deserialize_t read{
+    .select_policy = device::accept_legacy_keys};
+  const omni::compat::expected result =
+    read(omni::type<models::measurement>, oracle::to_cbor(R"({"value":42})"));
+
+  EXPECT_TRUE(result);
+  if (result)
+    EXPECT_EQ(42, result->value);
 }
 
 struct account {
@@ -316,4 +327,15 @@ TEST(advanced, validation) {
   if (!result) {
     EXPECT_EQ("reversed range", result.error());
   }
+
+  // A name conflict fails during decoding, before any field validator runs.
+  // Use the measurement policy from advanced.aliases.
+  const omni::cbor::deserialize_t read{
+    .select_policy = device::accept_legacy_keys};
+  const omni::compat::expected conflict = read(omni::type<models::measurement>,
+    oracle::to_cbor(R"({"reading":1,"value":2})"));
+
+  EXPECT_FALSE(conflict);
+  if (!conflict)
+    EXPECT_EQ("conflicting CBOR field spellings", conflict.error());
 }
