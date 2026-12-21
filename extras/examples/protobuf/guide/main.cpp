@@ -10,7 +10,7 @@
  *   basics.mapping_result - complete values or owned error messages
  * Advanced
  *   advanced.registered_field_numbers - one registration for wire and schema
- *   advanced.shared_policy - filtering and explicit IDs shared by all paths
+ *   advanced.shared_policy - filtering, field names, and wire numbers
  *   advanced.designated_configuration - bind the same per-type selector
  *   advanced.wire_occurrences - unknown fields and last singular occurrence
  *   advanced.missing_field_defaults - fallback values before validation
@@ -266,7 +266,9 @@ constexpr auto public_fields = //
 constexpr omni::protobuf::message_policy_t profile_policy{
   .record =
     omni::mapping::record_policy_t{
-      .filter_fields = reflected_scope::public_fields},
+      .filter_fields = reflected_scope::public_fields,
+      .name_overrides = std::make_tuple(
+        std::pair{OMNI_META_STRING("id"), OMNI_META_STRING("profile_id")})},
   .field_numbers = omni::protobuf::field_numbers_dict(std::pair{"id"sv, 17u})};
 
 constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
@@ -285,7 +287,9 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
  * shared `mapping::record_policy_t`; `.field_numbers` is protobuf-specific.
  *
  * Reuse the selector across wire reading, writing, and schema generation.
- * Filtering leaves gaps; numbering uses canonical C++ names, not aliases.
+ * `.name_overrides` renders `id` as `profile_id` in the schema. The number
+ * table still uses the C++ name `id`, so the wire field stays 17.
+ * Filtering leaves gaps in the numbering.
  * The C++11 example in `tests/policy_model.hpp` delegates unmatched types to
  * `select_policy` without inheriting from the default selector. */
 TEST(advanced, shared_policy) {
@@ -320,7 +324,7 @@ TEST(advanced, shared_policy) {
   EXPECT_EQ(R"(syntax = "proto3";
 
 message public_view__profile {
-  uint32 id = 17;
+  uint32 profile_id = 17;
   string name = 2;
 }
 )",

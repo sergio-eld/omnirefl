@@ -1988,6 +1988,8 @@ struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
     const auto error = representation<Value>::error();
     if (!error.empty())
       return compat::unexpected<std::string>{error};
+    // TODO: [high] Select the shared enum policy for schema rendering and
+    // apply enumerator overrides before checking the synthetic zero name.
     constexpr auto names = omni::meta_for<Value>::enumerators();
     std::set<std::int64_t> values;
     for (const auto &entry : names)
@@ -2067,11 +2069,11 @@ struct schema<compat::optional<Value>> {
   }
 };
 
-template <typename Selector, typename Layout, typename Defaults>
+template <typename Selector, typename Layout, typename RecordPolicy>
 struct schema_field {
   const Selector &selector;
   const Layout &layout;
-  const Defaults &defaults;
+  const RecordPolicy &record;
   schema_output *output;
   std::string *fields;
 
@@ -2089,14 +2091,18 @@ struct schema_field {
     mapping::reflected_scope::detail::record_field_default<Field> configured{
       nullptr,
       false};
-    this->defaults | omni::fn::each(std::ref(configured));
+    this->record.defaults_by_name | omni::fn::each(std::ref(configured));
     const bool explicit_presence = configured.found
       && (std::is_arithmetic<value_type>::value
         || std::is_enum<value_type>::value
         || std::is_same<std::string, value_type>::value);
+    // TODO: [high] Reject invalid Protobuf identifiers with a diagnostic
+    // naming the C++ field and its replacement (e.g. "retry-count").
+    const auto name =
+      mapping::resolve_name(this->record.name_overrides, field.name());
     *this->fields += std::string{"  "} + (explicit_presence ? "optional " : "")
-      + schema<value_type>::name() + " " + field.name() + " = "
-      + std::to_string(this->layout.template number<Field>()) + ";\n";
+      + schema<value_type>::name() + " " + std::string{name.data(), name.size()}
+      + " = " + std::to_string(this->layout.template number<Field>()) + ";\n";
     return compat::monostate{};
   }
 };
@@ -2130,9 +2136,9 @@ struct record_schema {
     const auto defined = try_fold_members(
       schema_field<Selector,
         typename decltype(layout)::value_type,
-        decltype(policy.record.defaults_by_name)>{selector,
+        decltype(policy.record)>{selector,
         *layout,
-        policy.record.defaults_by_name,
+        policy.record,
         output,
         &fields},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},

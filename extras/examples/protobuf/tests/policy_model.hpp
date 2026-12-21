@@ -31,15 +31,11 @@ struct public_fields {
 
 } // namespace reflected_scope
 
-struct public_record {
-  template <typename Policy>
-  constexpr auto operator()(const Policy &s) const
-    -> decltype(s.tdm_filter_fields(
-      omni::fn::default_value<reflected_scope::public_fields>{})) {
-    return s.tdm_filter_fields(
-      omni::fn::default_value<reflected_scope::public_fields>{});
-  }
-};
+const auto public_record = omni::fn::constant(omni::mapping::record_policy
+    .tdm_filter_fields(
+      omni::fn::default_value<reflected_scope::public_fields>{})
+    .tdm_name_overrides(omni::fn::constant(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet_id"))))));
 
 inline auto packet_numbers(const std::tuple<> &)
   -> std::tuple<std::pair<omni::compat::string_view, unsigned>> {
@@ -73,9 +69,9 @@ struct custom_select_policy {
   }
 
   auto operator()(omni::type_t<custom_packet>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(public_record{})
+    -> decltype(omni::protobuf::message_policy.tdm_record(public_record)
         .tdm_field_numbers(packet_numbers)) {
-    return omni::protobuf::message_policy.tdm_record(public_record{})
+    return omni::protobuf::message_policy.tdm_record(public_record)
       .tdm_field_numbers(packet_numbers);
   }
 

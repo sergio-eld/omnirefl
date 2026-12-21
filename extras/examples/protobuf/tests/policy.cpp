@@ -127,7 +127,7 @@ TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
     "  int32 count = 9;\n"
     "}\n"
     "message wire_models__custom_packet {\n"
-    "  int32 id = 17;\n"
+    "  int32 packet_id = 17;\n"
     "  wire_models__custom_location nested = 3;\n"
     "  repeated wire_models__custom_location places = 4;\n"
     "  map<string, wire_models__custom_location> routes = 5;\n"

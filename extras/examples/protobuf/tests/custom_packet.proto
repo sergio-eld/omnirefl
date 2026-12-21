@@ -5,7 +5,7 @@ message wire_models__custom_location {
   int32 count = 9;
 }
 message wire_models__custom_packet {
-  int32 id = 17;
+  int32 packet_id = 17;
   wire_models__custom_location nested = 3;
   repeated wire_models__custom_location places = 4;
   map<string, wire_models__custom_location> routes = 5;
