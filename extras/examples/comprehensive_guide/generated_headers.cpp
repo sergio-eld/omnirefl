@@ -1,4 +1,5 @@
 /** Reflect declarations produced by a build-time generator.
+ * This guide uses C++20. The reflection API supports C++11 and later.
  * CMakeLists.txt generates this header before reflection and compilation.
  * Register the generating target with add_dependencies before calling
  * omni_reflected_target; the same ordering applies to .omni.force.
