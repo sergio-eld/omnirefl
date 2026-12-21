@@ -9,15 +9,14 @@
  *   basics.optional_fields - null and omitted optional fields
  *
  * Advanced
- *   advanced.shared_policy - shared field selection and accepted aliases
+ *   advanced.rename_key - write "reading" and still accept "value"
  *   advanced.alias_conflicts - reject distinct spellings of one field
- *   advanced.validation - field checks and nested record finalizers
+ *   advanced.exclude_field - keep an account token out of the CBOR map
+ *   advanced.validation - reject negative bounds and reversed ranges
  *
- * The mapper supports definite-length items. Semantic tags on mapped fields,
- * custom byte mappings, and indefinite-length output are not implemented.
- * Encoding preserves float width and is not canonical CBOR. Expected-returning
- * validators are supported; retaining successful warnings requires a shared
- * diagnostics contract. Runtime validation is separate from wire decoding.
+ * The examples show CBOR maps in JSON notation for readability. The guide
+ * uses nlohmann JSON in oracle.cpp to convert between that notation and
+ * CBOR bytes. Applications only need the CBOR example library.
  */
 
 #include "oracle.hpp"
@@ -53,7 +52,6 @@ struct optional_measurement {
 
 /** A type tag selects the destination record. expected contains the decoded
  * value or an owned error string. Input bytes are borrowed only for the call.
- * oracle.cpp uses nlohmann JSON to encode and decode independently.
  * Before C++14, replace omni::type<T> with omni::type_t<T>{}. */
 TEST(basics, deserialize_record) {
   constexpr std::string_view document = R"({"value":42})";
@@ -120,97 +118,111 @@ TEST(basics, optional_fields) {
   }
 }
 
-namespace public_view {
+/** By default, the C++ field `measurement::value` becomes the CBOR map key
+ * "value". Suppose a new device sends "reading" while older devices still
+ * send "value". We want to read either spelling and always write "reading".
+ *
+ * A record policy tells CBOR how to map the fields of one C++ record.
+ * Start with the default rules and change only the key names. Each `.tdm_`
+ * call returns a copy with the specified setting updated. */
+namespace device {
 
-struct account {
-  int id;
-  std::string name;
-  std::string token;
-};
-
-namespace reflected_scope {
-
-constexpr auto public_fields = //
-  []<typename _F>(omni::data_member_meta_t<_F>) {
-    return std::bool_constant< //
-      std::string_view{omni::data_member_meta_t<_F>{}.name()} != "token">{};
-  };
-
-} // namespace reflected_scope
-
-constexpr auto account_policy =
+// An override changes the key for both reading and writing. An alias adds
+// an input spelling only. Both tables identify the field by its C++ name.
+// OMNI_META_STRING makes each name available at compile time.
+constexpr auto measurement_policy =
   omni::mapping::record_policy
-    .tdm_filter_fields([](auto) { return reflected_scope::public_fields; })
-    .tdm_aliases_by_name([](auto) {
-      return std::make_tuple(std::pair{OMNI_META_STRING("id"),
-        std::tuple{OMNI_META_STRING("legacy")}});
+    .tdm_name_overrides([](auto /*previous*/) {
+      return std::make_tuple(
+        std::pair{OMNI_META_STRING("value"), OMNI_META_STRING("reading")});
+    })
+    .tdm_aliases_by_name([](auto /*previous*/) {
+      return std::make_tuple(std::pair{OMNI_META_STRING("value"),
+        std::tuple{OMNI_META_STRING("value")}});
     });
 
+// CBOR asks for a policy for each record it encounters, including nested
+// records. Change only measurement and keep the defaults for other types.
 constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
-  if constexpr (std::is_same_v<T, account>)
-    return account_policy;
+  if constexpr (std::is_same_v<T, models::measurement>)
+    return measurement_policy;
   else
     return omni::cbor::select_policy(type);
 };
 
-} // namespace public_view
+} // namespace device
 
-/** `.select_policy` selects a shared mapping::record_policy_t for each
- * record type, including records reached through vectors, maps, and optionals.
- * CBOR needs no extra numbering policy: records already have text keys.
- * The same selector configures both operations, with the same shared policy
- * usable by other protocols. By default, CBOR uses the C++ name as the key.
- * Set name_overrides to change both input and output. To continue accepting
- * the C++ name after renaming, list it as an alias.
- * Use static string tokens for both the C++ key and each alias.
- *
- * C++20 designated initialization binds the selector directly. In C++11
- * and later, use .tdm_select_policy with an updater returning the selector.
- * Custom selectors delegate unmatched types to `omni::cbor::select_policy`.
- *
- * Before C++14, name the filter and updater callables as structs as well;
- * tests/policy.cpp provides executable C++11 equivalents. Typed name tokens
- * avoid string-view constant-expression restrictions in that language version.
- */
-TEST(advanced, shared_policy) {
-  const omni::cbor::serialize_t serialize{
-    .select_policy = public_view::select_policy};
-  const auto deserialize = omni::cbor::deserialize.tdm_select_policy([](auto) {
-    return public_view::select_policy;
-  });
-  const public_view::account source{.id = 7, .name = "Ada", .token = "private"};
+/** Give the reader and writer the same rules. The default operations in
+ * `basics.deserialize_record` still use "value". For the C++11 spelling
+ * with `.tdm_select_policy`, see tests/policy.cpp. */
+TEST(advanced, rename_key) {
+  const omni::cbor::deserialize_t read{.select_policy = device::select_policy};
+  const omni::cbor::serialize_t write{.select_policy = device::select_policy};
 
-  const auto encoded = serialize(source);
+  const auto result =
+    read(omni::type<models::measurement>, oracle::to_cbor(R"({"value":42})"));
+
+  EXPECT_TRUE(result);
+  if (!result)
+    return;
+
+  EXPECT_EQ(42, result->value);
+
+  const auto encoded = write(*result);
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ(R"({"id":7,"name":"Ada"})", oracle::from_cbor(*encoded));
+    EXPECT_EQ(R"({"reading":42})", oracle::from_cbor(*encoded));
+}
 
-  const auto result = deserialize(omni::type<public_view::account>,
-    oracle::to_cbor(R"({"legacy":7,"name":"Ada"})"));
+/** Sending both spellings assigns the same field twice. Omnirefl rejects
+ * this ambiguity. Repeating an identical key instead keeps its last value. */
+TEST(advanced, alias_conflicts) {
+  const omni::cbor::deserialize_t read{.select_policy = device::select_policy};
+  const auto conflict = read(omni::type<models::measurement>,
+    oracle::to_cbor(R"({"reading":1,"value":2})"));
+
+  EXPECT_FALSE(conflict);
+  if (!conflict)
+    EXPECT_EQ("conflicting CBOR field spellings", conflict.error());
+}
+
+struct account {
+  std::string name;
+  std::string token;
+};
+
+/** Keep the token local. Omit it when sending an account and ignore an
+ * incoming "token" key even when the sender supplies one. */
+TEST(advanced, exclude_field) {
+  constexpr auto public_account =
+    omni::mapping::record_policy.tdm_filter_fields([](auto /*previous*/) {
+      // The predicate receives field metadata. Its bool_constant result
+      // selects the fields at compile time, before any values are read.
+      return [](omni::data_member_meta auto field) {
+        return std::bool_constant<std::string_view{field.name()} != "token">{};
+      };
+    });
+
+  // This document contains just one record type, so the selector always
+  // returns the same policy.
+  const auto select = omni::fn::constant(public_account);
+  const omni::cbor::serialize_t write{.select_policy = select};
+  const omni::cbor::deserialize_t read{.select_policy = select};
+
+  const auto encoded = write(account{.name = "Ada", .token = "private"});
+
+  EXPECT_TRUE(encoded);
+  if (encoded)
+    EXPECT_EQ(R"({"name":"Ada"})", oracle::from_cbor(*encoded));
+
+  const auto result = read(omni::type<account>,
+    oracle::to_cbor(R"({"name":"Ada","token":"untrusted"})"));
 
   EXPECT_TRUE(result);
   if (result) {
-    EXPECT_EQ(7, result->id);
     EXPECT_EQ("Ada", result->name);
-    EXPECT_EQ("", result->token);
-  }
-}
-
-/** This mapper rejects distinct spellings resolving to the same selected
- * writable field. That is its alias-conflict policy, not a CBOR requirement.
- * Identical duplicate keys retain the last value. A duplicate nested record
- * replaces the previous record; it does not merge their missing members. */
-TEST(advanced, alias_conflicts) {
-  const auto deserialize = omni::cbor::deserialize.tdm_select_policy([](auto) {
-    return public_view::select_policy;
-  });
-  const auto conflict = deserialize(omni::type<public_view::account>,
-    oracle::to_cbor(R"({"id":1,"legacy":2})"));
-
-  EXPECT_FALSE(conflict);
-  if (!conflict) {
-    EXPECT_EQ("conflicting CBOR field spellings", conflict.error());
+    EXPECT_TRUE(result->token.empty());
   }
 }
 
@@ -231,12 +243,15 @@ struct schedule {
   bool operator==(const schedule &) const = default;
 };
 
+// A field check sees one number. The finalizer receives the complete range
+// so it can compare the two endpoints.
 auto ordered(range v) -> omni::compat::expected<range, std::string_view> {
   if (v.end < v.begin)
     return omni::compat::unexpected{"reversed range"sv};
   return v;
 }
 
+// Check every range, including each element of schedule::windows.
 constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
   if constexpr (std::is_same_v<T, range>) {
     return omni::mapping::record_policy
@@ -253,14 +268,10 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
 
 } // namespace validation
 
-/** Shared field validators and finalizers preserve values and return
- * expected<T, Error>. Use built-in expectations for numeric constraints
- * and return string-like errors for custom diagnostics.
- * The complete root decodes before validation of surviving values. Earlier
- * malformed/type-incompatible input still fails during decoding. Field checks
- * see omitted defaults; optionals recurse only when engaged, while their own
- * field validator can check absence. Nonassignable fields retain defaults
- * without individual validation. Serialization does not invoke validators. */
+/** Reject negative endpoints and ranges that end before they begin.
+ * After decoding, `.validate_fields` checks each endpoint, then `.finalize`
+ * checks their order. Both return `expected<T, Error>`. Serialization skips
+ * these checks, so we can use it to construct invalid input below. */
 TEST(advanced, validation) {
   const auto deserialize = omni::cbor::deserialize.tdm_select_policy([](auto) {
     return validation::select_policy;

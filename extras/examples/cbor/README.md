@@ -88,8 +88,8 @@ Optionals recurse only when engaged, while an optional field's own validator
 can check absence. Serialization does not run these validators.
 
 The [executable guide](guide/main.cpp) teaches default calls, binary/text values,
-shared strategies, alias conflicts, and nested validation. Its C++20 examples
-include C++11 alternatives. The [example](examples/main.cpp) shows how the same
+key renaming, input aliases, field filtering, and nested validation.
+It points to C++11 alternatives. The [example](examples/main.cpp) shows how the same
 two bytes encode as UTF-8 text and binary data.
 [Policy tests](tests/policy.cpp) exercise the C++11 baseline,
 known wire bytes, replacement semantics, and validation.
