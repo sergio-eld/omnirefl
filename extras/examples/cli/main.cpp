@@ -1,12 +1,15 @@
 // Standalone CLI: names, enum choices and help come from this record.
+#include <omnirefl/cli.hpp>
+
 #include <iostream>
 #include <map>
-#include <omnirefl/cli.hpp>
 #include <string>
 #include <vector>
 
 namespace file_cli {
+
 enum class operation { inspect, copy };
+
 struct arguments {
   /// Input path to inspect or copy.
   std::string input;
@@ -21,6 +24,7 @@ struct arguments {
   /// Named integer settings, repeated as --define KEY=VALUE.
   std::map<std::string, int> define;
 };
+
 } // namespace file_cli
 
 int main(int argc, char **argv) {
@@ -35,19 +39,24 @@ int main(int argc, char **argv) {
         std::cerr << help.error() << '\n';
         return 2;
       }
+
       std::cout << "Usage: cli_example INPUT [PATHS...] [OPTIONS]\n" << *help;
       return 0;
     }
   }
+
   const auto args =
     omni::cli::deserialize(omni::type_t<file_cli::arguments>{}, argc, argv);
   if (!args) {
     std::cerr << args.error() << '\n';
     return 2;
   }
+
   std::cout << args->input << ": " << args->jobs << " worker(s), "
             << args->paths.size() << " additional path(s)\n";
+
   if (args->verbose)
     std::cout << "verbose enabled\n";
+
   return 0;
 }

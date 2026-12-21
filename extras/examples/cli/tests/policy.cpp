@@ -107,20 +107,25 @@ TEST(cli_policy, aliases_share_required_state_and_filtered_short_names) {
   const auto copied = read;
   const auto result = map_args<models::filtered_command>(copied,
     {"tool", "--source", "report.txt"});
+
   EXPECT_TRUE(result);
   if (result) {
     EXPECT_EQ("report.txt", result->input);
     EXPECT_EQ(1, result->increment);
     EXPECT_EQ(nullptr, result->secret);
   }
+
   const auto short_form =
     map_args<models::filtered_command>(read, {"tool", "-i", "short.txt"});
+
   EXPECT_TRUE(short_form);
   if (short_form) {
     EXPECT_EQ("short.txt", short_form->input);
   }
+
   const auto alias_short =
     map_args<models::filtered_command>(read, {"tool", "-s", "report.txt"});
+
   EXPECT_FALSE(alias_short);
   if (!alias_short) {
     EXPECT_EQ("unknown short option: -s", alias_short.error());
@@ -131,12 +136,15 @@ TEST(cli_policy, keeps_explicit_long_aliases_literal) {
   const auto read = omni::cli::deserialize.tdm_policy(public_options);
   const auto literal =
     map_args<models::filtered_command>(read, {"tool", "--in_file=report.txt"});
+
   EXPECT_TRUE(literal);
   if (literal) {
     EXPECT_EQ("report.txt", literal->input);
   }
+
   const auto normalized =
     map_args<models::filtered_command>(read, {"tool", "--in-file=report.txt"});
+
   EXPECT_FALSE(normalized);
   if (!normalized) {
     EXPECT_EQ("unknown option: --in-file=report.txt", normalized.error());
@@ -150,6 +158,7 @@ TEST(cli_policy, renders_only_the_selected_canonical_layout) {
     "Options:\n  -h, --help\n      Show this help.\n"
     "  -i, --input VALUE (required; also positional)\n"
     "      Input document.\n";
+
   EXPECT_EQ(expected, help);
 }
 
@@ -164,6 +173,7 @@ TEST(cli_policy, shares_repeated_assignment_between_all_spellings) {
       "--add=3",
       "--set=x=2",
       "--define=x=3"});
+
   EXPECT_TRUE(result);
   if (result) {
     EXPECT_EQ(3, result->jobs);
@@ -176,6 +186,7 @@ TEST(cli_policy, prefers_literal_names_before_boolean_negation) {
   const auto read = omni::cli::deserialize.tdm_policy(repeated_options);
   const auto result = map_args<models::repeated>(read,
     {"tool", "--no-cache", "--no-noise", "--no-chatty", "--no-worker=6"});
+
   EXPECT_TRUE(result);
   if (result) {
     EXPECT_TRUE(result->no_cache);
@@ -195,10 +206,12 @@ TEST(cli_policy, rejects_alias_colliding_with_normalized_field) {
   const auto render = omni::cli::render_help.tdm_policy(configure);
   const auto result = map_args<models::spelling_targets>(read, {"tool"});
   const auto help = render(omni::type_t<models::spelling_targets>{});
+
   EXPECT_FALSE(result);
   if (!result) {
     EXPECT_EQ("CLI alias conflicts with --second-value", result.error());
   }
+
   EXPECT_FALSE(help);
   if (!help) {
     EXPECT_EQ("CLI alias conflicts with --second-value", help.error());
@@ -246,6 +259,7 @@ TEST(cli_validation, checks_the_final_value_after_repeated_assignments) {
   const auto read = omni::cli::deserialize.tdm_policy(checked_options);
   const auto result = map_args<models::validated>(read,
     {"tool", "--start=-1", "--lower-bound=2", "--end=7"});
+
   EXPECT_TRUE(result);
   if (result) {
     EXPECT_EQ(2, result->lower_bound);
@@ -258,6 +272,7 @@ TEST(cli_validation, keeps_conversion_errors_immediate) {
   const auto read = omni::cli::deserialize.tdm_policy(checked_options);
   const auto result = map_args<models::validated>(read,
     {"tool", "--start=bad", "--lower-bound=2", "--end=7"});
+
   EXPECT_FALSE(result);
   if (!result) {
     EXPECT_EQ("--start: invalid or out-of-range integer: bad", result.error());
@@ -268,10 +283,12 @@ TEST(cli_validation, checks_omitted_defaults_without_running_checks_for_help) {
   const auto read = omni::cli::deserialize.tdm_policy(checked_options);
   const auto render = omni::cli::render_help.tdm_policy(checked_options);
   const auto result = map_args<models::validated>(read, {"tool"});
+
   EXPECT_FALSE(result);
   if (!result) {
     EXPECT_EQ("--lower-bound: negative bound", result.error());
   }
+
   EXPECT_TRUE(render(omni::type_t<models::validated>{}));
 }
 
@@ -279,6 +296,7 @@ TEST(cli_validation, finalizes_the_completed_record) {
   const auto read = omni::cli::deserialize.tdm_policy(checked_options);
   const auto result =
     map_args<models::validated>(read, {"tool", "--start=9", "--end=2"});
+
   EXPECT_FALSE(result);
   if (!result) {
     EXPECT_EQ("lower bound exceeds upper bound", result.error());
@@ -298,21 +316,27 @@ TEST(cli_policy, overrides_primary_name_and_defaults_only_when_omitted) {
     omni::cli::deserialize.tdm_policy(omni::fn::constant(policy));
   const auto help = omni::cli::render_help.tdm_policy(
     omni::fn::constant(policy))(omni::type_t<models::filtered_command>{});
+
   EXPECT_TRUE(help);
   if (help) {
     EXPECT_NE(std::string::npos, help->find("  --1_file VALUE"));
   }
+
   const auto omitted = map_args<models::filtered_command>(read, {"tool"});
+
   EXPECT_TRUE(omitted);
   if (omitted) {
     EXPECT_EQ("stdin", omitted->input);
   }
+
   const auto supplied = map_args<models::filtered_command>(read,
     {"tool", "--1_file=one", "--source=two"});
+
   EXPECT_TRUE(supplied);
   if (supplied) {
     EXPECT_EQ("two", supplied->input);
   }
+
   EXPECT_FALSE(
     map_args<models::filtered_command>(read, {"tool", "--input=old"}));
 }

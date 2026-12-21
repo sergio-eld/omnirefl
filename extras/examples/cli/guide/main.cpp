@@ -8,6 +8,7 @@
  *   basics.optional_values - optional arguments retain absence
  *   basics.diagnostics - one error without a partial record
  *   basics.help - fallible help from names and declaration comments
+ *
  * Advanced
  *   advanced.shared_policy - filtering and literal long-option aliases
  *   advanced.aliases_and_repetition - shared assignment and positional state
@@ -81,6 +82,7 @@ TEST(basics, flags_and_termination) {
     "--",
     "--literal",
   };
+
   const auto result = omni::cli::deserialize(omni::type<models::command>,
     static_cast<int>(argv.size()),
     argv.data());
@@ -109,6 +111,7 @@ TEST(basics, optional_values) {
   if (absent) {
     EXPECT_FALSE(absent->limit);
   }
+
   if (present) {
     EXPECT_EQ(omni::compat::make_optional(7), present->limit);
   }
@@ -134,6 +137,7 @@ TEST(basics, diagnostics) {
  * requests before mapping, as shown in ../main.cpp. */
 TEST(basics, help) {
   const auto help = omni::cli::render_help(omni::type<models::command>);
+
   EXPECT_TRUE(help);
   if (!help)
     return;
@@ -218,7 +222,9 @@ TEST(advanced, shared_policy) {
     EXPECT_EQ("", result->token);
     EXPECT_EQ(4, result->jobs);
   }
+
   const auto help = render(omni::type<public_view::command>);
+
   EXPECT_TRUE(help);
   if (help) {
     EXPECT_NE(std::string::npos, help->find("--document VALUE"));
@@ -302,6 +308,7 @@ TEST(advanced, validation) {
   const auto result = read(omni::type<validation::bounds>,
     static_cast<int>(argv.size()),
     argv.data());
+
   EXPECT_TRUE(result);
   if (result) {
     EXPECT_EQ(3, result->lower_bound);
@@ -312,6 +319,7 @@ TEST(advanced, validation) {
   const auto invalid = read(omni::type<validation::bounds>,
     static_cast<int>(reversed.size()),
     reversed.data());
+
   EXPECT_FALSE(invalid);
   if (!invalid) {
     EXPECT_EQ("lower exceeds upper", invalid.error());

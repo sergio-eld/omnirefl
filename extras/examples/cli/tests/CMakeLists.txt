@@ -2,6 +2,7 @@ if(NOT TARGET omni::cli)
     find_package(omnirefl_cli CONFIG REQUIRED
         PATHS "${CMAKE_CURRENT_LIST_DIR}/.." NO_DEFAULT_PATH)
 endif()
+
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_target "cpp_${_standard}.cli.test")
     add_executable(${_target} main.cpp policy.cpp)

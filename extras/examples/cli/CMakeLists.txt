@@ -1,4 +1,5 @@
 cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
+
 project(cli_example LANGUAGES CXX)
 
 find_package(omnirefl_cli CONFIG REQUIRED
@@ -12,6 +13,7 @@ set_target_properties(cli.example PROPERTIES
     CXX_STANDARD 11 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
 target_link_libraries(cli.example PRIVATE omni::cli)
 omni_reflected_target(cli.example)
+
 if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)
     add_test(NAME cli.example COMMAND cli.example --help)
 endif()
@@ -32,6 +34,7 @@ static_assert([]<typename T>(T v) { return v.value == 42L; }(p));
 int main() {}
 ]] _cli_has_guide_features)
 endif()
+
 if(_cli_has_guide_features)
     add_subdirectory(guide)
 else()
