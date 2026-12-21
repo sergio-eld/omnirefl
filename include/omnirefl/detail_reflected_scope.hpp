@@ -47,21 +47,17 @@ using _meta =
   _reflected<compat::decay_t<T>>;
 #endif
 
+// MSVC 19.43 eagerly instantiates a constexpr function body while matching
+// meta_t as a template argument. Keep entity lookup in the immediate context
+// so unavailable metadata still fails by substitution.
+template <typename _M>
+using _metadata_entity = std::integral_constant<reflected_entity,
 #if defined(OMNI_DETAIL_UNGENERATED_REFLECTION)
-// Before generation, metadata wrappers receive the domain type as a placeholder.
-template <typename _M>
-constexpr reflected_entity _metadata_entity() noexcept {
-  return std::is_enum<compat::decay_t<_M>>::value
-    ? reflected_entity::enumeration
-    : reflected_entity::record;
-}
+  // Before generation the domain type stands in for its metadata.
+  std::is_enum<compat::decay_t<_M>>::value
+    ? reflected_entity::enumeration : reflected_entity::record>;
 #else
-// Keep lookup in the signature so unavailable metadata fails by substitution
-// when reflected(type_t<T>{}) also considers the value-binding overload.
-template <typename _M>
-constexpr auto _metadata_entity() noexcept -> decltype(_M::entity()) {
-  return _M::entity();
-}
+  _M::entity()>;
 #endif
 
 template <typename _M>

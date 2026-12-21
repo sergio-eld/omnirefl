@@ -592,12 +592,12 @@ struct function_binding_t;
 
 /** Reflected-scope-only metadata wrapper; `_M` is opaque. */
 template <typename _M,
-  reflected_entity = detail::_metadata_entity<_M>()>
+  reflected_entity = detail::_metadata_entity<_M>::value>
 struct meta_t;
 
 /** Reflected-scope-only value binding; `T` preserves cv/ref qualification. */
 template <typename T,
-  reflected_entity = detail::_metadata_entity<detail::_meta<T>>()>
+  reflected_entity = detail::_metadata_entity<detail::_meta<T>>::value>
 struct binding_t;
 
 /** Reflected-scope-only record metadata; `_M` is opaque. */
