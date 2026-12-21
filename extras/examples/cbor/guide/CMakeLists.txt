@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 
 project(cbor.guide LANGUAGES CXX)
 
-# The CBOR mapper supports C++11; preserve newer compiler defaults.
+# Google Test needs at least C++11 when the compiler defaults to C++98.
 if(NOT DEFINED CMAKE_CXX_STANDARD
     AND CMAKE_CXX_STANDARD_COMPUTED_DEFAULT STREQUAL "98")
     set(CMAKE_CXX_STANDARD 11)
@@ -53,7 +53,6 @@ set_target_properties(cbor.guide.oracle PROPERTIES
     CXX_STANDARD 20 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
 
 add_executable(cbor.guide main.cpp)
-# The guide uses designated initialization; the mapper stays C++11.
 set_target_properties(cbor.guide PROPERTIES
     OUTPUT_NAME cbor_guide
     CXX_STANDARD 20
