@@ -34,9 +34,11 @@ constexpr bool same_policy_name(compat::string_view left,
 struct override_name {
   compat::string_view cpp_name;
 
-  template <typename Key, typename Value>
+  template <typename Key,
+    typename Value,
+    template <typename, typename> class Pair>
   constexpr compat::string_view operator()(compat::string_view result,
-    const std::pair<Key, Value> &) const {
+    const Pair<Key, Value> &) const {
     return Key::equals(this->cpp_name) ? Value::view() : result;
   }
 };
@@ -150,10 +152,11 @@ constexpr bool unoverridden_names_clear(
 struct original_name_from_override {
   compat::string_view external_name;
 
-  template <typename Key, typename Value>
+  template <typename Key,
+    typename Value,
+    template <typename, typename> class Pair>
   auto operator()(compat::optional<compat::string_view> result,
-    const std::pair<Key, Value> &) const
-    -> compat::optional<compat::string_view> {
+    const Pair<Key, Value> &) const -> compat::optional<compat::string_view> {
     return Value::equals(this->external_name)
       ? compat::optional<compat::string_view>{Key::view()} : result;
   }
@@ -256,6 +259,13 @@ OMNI_CPP14_CONSTEXPR bool contains_name(const Names &names,
       return true;
 
   return false;
+}
+
+// std::array iterators are not constexpr in C++14. Use const indexing.
+template <typename Name, std::size_t Size>
+constexpr bool contains_name(const std::array<Name, Size> &names,
+  compat::string_view name) {
+  return contains_static_name(names, name);
 }
 
 struct collect_policy_names {

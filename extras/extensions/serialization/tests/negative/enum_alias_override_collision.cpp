@@ -2,7 +2,7 @@
 #include <omnirefl/extensions/mapping_policy.hpp>
 
 int main() {
-  const auto overrides = omni::mapping::names_dict(
+  const auto overrides = std::make_tuple(
     std::make_pair(OMNI_META_STRING("busy"), OMNI_META_STRING("running")));
   const auto aliases = std::make_tuple(std::make_pair(OMNI_META_STRING("busy"),
     std::make_tuple(OMNI_META_STRING("running"))));

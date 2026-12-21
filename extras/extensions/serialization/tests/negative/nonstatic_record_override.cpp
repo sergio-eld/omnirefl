@@ -8,8 +8,6 @@ struct runtime_name {
 };
 
 int main() {
-  // Construct directly to check the policy, rather than names_dict's
-  // constraint.
   const auto names =
     std::make_tuple(std::make_pair(OMNI_META_STRING("field"), runtime_name{}));
   const auto policy =

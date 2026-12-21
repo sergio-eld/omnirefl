@@ -46,9 +46,16 @@ struct valid_alias_strings<std::tuple<Pair<String, Aliases>...>>:
 template <typename Overrides>
 struct valid_override_strings: std::false_type {};
 
-template <typename... Keys, typename... Values>
-struct valid_override_strings<std::tuple<std::pair<Keys, Values>...>>:
-    compat::conjunction<traits::is_static_string<Keys>...,
+// As for aliases, MSVC needs an explicit empty-table specialization.
+template <>
+struct valid_override_strings<std::tuple<>>: std::true_type {};
+
+template <typename... Keys,
+  typename... Values,
+  template <typename, typename> class... Pair>
+struct valid_override_strings<std::tuple<Pair<Keys, Values>...>>:
+    compat::conjunction<traits::is_pair_like<Pair<Keys, Values>>...,
+      traits::is_static_string<Keys>...,
       traits::is_static_string<Values>...> {};
 
 /** Apply overrides, then check supplied primary names and aliases together.
@@ -335,17 +342,6 @@ static constexpr const record_policy_t<> &record_policy =
 static constexpr const range_policy_t<> &range_policy =
   compat::detail::shared_state<range_policy_t<>>::value;
 #endif
-
-/** (QoL) Compile-time C++-name/replacement-name pairs.
- * names_dict :: (pair, ...) -> {cpp_name: external_name}
- * Both sides must be compile-time string tokens.
- */
-OMNI_CONSTRAINED_TEMPLATE((typename... Keys, typename... Values),
-  (valid_override_strings<std::tuple<std::pair<Keys, Values>...>>::value))
-constexpr auto names_dict(const std::pair<Keys, Values> &...pairs)
-  -> std::tuple<std::pair<Keys, Values>...> {
-  return {pairs...};
-}
 
 /** Resolve an output/primary input name; unspecified names are unchanged. */
 OMNI_CONSTRAINED_TEMPLATE((typename Names),

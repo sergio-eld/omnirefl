@@ -2,7 +2,7 @@
 #include <omnirefl/extensions/mapping_policy.hpp>
 
 int main() {
-  const auto names = omni::mapping::names_dict(
+  const auto names = std::make_tuple(
     std::make_pair(OMNI_META_STRING("field"), OMNI_META_STRING("first")),
     std::make_pair(OMNI_META_STRING("field"), OMNI_META_STRING("second")));
   const auto policy =
