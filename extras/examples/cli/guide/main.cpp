@@ -61,7 +61,7 @@ struct optional_limit {
  * with the argument count. Before C++14, use omni::type_t<T>{}. */
 TEST(basics, deserialize_record) {
   const char *argv[]{"tool", "data.json", "--jobs=4", "--verbose"};
-  const auto result =
+  const omni::compat::expected result =
     omni::cli::deserialize(omni::type<models::command>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
@@ -85,7 +85,7 @@ TEST(basics, flags_and_termination) {
     "--literal",
   };
 
-  const auto result =
+  const omni::compat::expected result =
     omni::cli::deserialize(omni::type<models::command>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
@@ -99,10 +99,11 @@ TEST(basics, flags_and_termination) {
 TEST(basics, optional_values) {
   const char *absent_argv[]{"tool"};
   const char *present_argv[]{"tool", "--limit=7"};
-  const auto absent = omni::cli::deserialize(omni::type<models::optional_limit>,
+  const omni::compat::expected absent = omni::cli::deserialize(
+    omni::type<models::optional_limit>,
     std::size(absent_argv),
     absent_argv);
-  const auto present = omni::cli::deserialize(
+  const omni::compat::expected present = omni::cli::deserialize(
     omni::type<models::optional_limit>,
     std::size(present_argv),
     present_argv);
@@ -122,7 +123,7 @@ TEST(basics, optional_values) {
  * The result owns either the complete record or the error string. */
 TEST(basics, diagnostics) {
   const char *argv[]{"tool", "data.json", "--jobs=bad"};
-  const auto result =
+  const omni::compat::expected result =
     omni::cli::deserialize(omni::type<models::command>, std::size(argv), argv);
 
   EXPECT_FALSE(result);
@@ -135,7 +136,8 @@ TEST(basics, diagnostics) {
  * comment. A unique initial letter supplies a short option such as -j.
  * The application in ../main.cpp handles this request before parsing. */
 TEST(basics, help) {
-  const auto help = omni::cli::render_help(omni::type<models::command>);
+  const omni::compat::expected help =
+    omni::cli::render_help(omni::type<models::command>);
 
   EXPECT_TRUE(help);
   if (!help)
@@ -169,13 +171,14 @@ TEST(advanced, rename_option) {
 
   const omni::cli::deserialize_t read{.policy = policy};
   const omni::cli::render_help_t render{.policy = policy};
+
   // Before C++20, use .tdm_policy(omni::fn::constant(policy)) on the
-  // default operations. See ../tests/policy.cpp for C++11 policy updates.
+  // default operations. See tests/policy.cpp for C++11 policy updates.
   const char *legacy[]{"tool", "--input=data.json"};
   const char *current[]{"tool", "--document=data.json"};
-  const auto old_result =
+  const omni::compat::expected old_result =
     read(omni::type<models::command>, std::size(legacy), legacy);
-  const auto result =
+  const omni::compat::expected result =
     read(omni::type<models::command>, std::size(current), current);
 
   EXPECT_TRUE(old_result);
@@ -188,7 +191,7 @@ TEST(advanced, rename_option) {
     EXPECT_EQ("data.json", result->input);
   }
 
-  const auto help = render(omni::type<models::command>);
+  const omni::compat::expected help = render(omni::type<models::command>);
 
   EXPECT_TRUE(help);
   if (help) {
@@ -218,7 +221,8 @@ TEST(advanced, repeated_options) {
     "--define=x=3",
     "--workers=4",
     "--jobs=5"};
-  const auto result = read(omni::type<build_options>, std::size(argv), argv);
+  const omni::compat::expected result =
+    read(omni::type<build_options>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
   if (result) {
@@ -246,7 +250,8 @@ TEST(advanced, defaults_and_filtering) {
       std::pair{omni::nttp_string<"jobs">{}, [] { return 4; }})};
   const omni::cli::deserialize_t read{.policy = policy};
   const char *argv[]{"tool"};
-  const auto result = read(omni::type<worker_options>, std::size(argv), argv);
+  const omni::compat::expected result =
+    read(omni::type<worker_options>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
   if (result) {
@@ -255,7 +260,7 @@ TEST(advanced, defaults_and_filtering) {
   }
 
   const char *hidden[]{"tool", "--secret=external"};
-  const auto rejected =
+  const omni::compat::expected rejected =
     read(omni::type<worker_options>, std::size(hidden), hidden);
 
   EXPECT_FALSE(rejected);
@@ -296,7 +301,8 @@ TEST(advanced, validation) {
     "--lower-bound=-1",
     "--lower-bound=3",
     "--upper-bound=7"};
-  const auto result = read(omni::type<bounds>, std::size(argv), argv);
+  const omni::compat::expected result =
+    read(omni::type<bounds>, std::size(argv), argv);
 
   EXPECT_TRUE(result);
   if (result) {
@@ -305,7 +311,8 @@ TEST(advanced, validation) {
   }
 
   const char *negative[]{"tool", "--lower-bound=-1"};
-  const auto failed = read(omni::type<bounds>, std::size(negative), negative);
+  const omni::compat::expected failed =
+    read(omni::type<bounds>, std::size(negative), negative);
 
   EXPECT_FALSE(failed);
   if (!failed) {
@@ -313,7 +320,8 @@ TEST(advanced, validation) {
   }
 
   const char *reversed[]{"tool", "--lower-bound=9", "--upper-bound=2"};
-  const auto invalid = read(omni::type<bounds>, std::size(reversed), reversed);
+  const omni::compat::expected invalid =
+    read(omni::type<bounds>, std::size(reversed), reversed);
 
   EXPECT_FALSE(invalid);
   if (!invalid) {

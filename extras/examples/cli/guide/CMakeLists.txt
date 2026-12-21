@@ -28,9 +28,8 @@ if(NOT TARGET gtest_main)
 endif()
 
 add_executable(cli.guide main.cpp)
-set_target_properties(cli.guide PROPERTIES OUTPUT_NAME cli_guide)
-# C++20 is the guide baseline; the mapper remains C++11-compatible.
 set_target_properties(cli.guide PROPERTIES
+    OUTPUT_NAME cli_guide
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED YES
     CXX_EXTENSIONS NO)
