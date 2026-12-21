@@ -38,7 +38,7 @@ struct document {
   std::map<std::string, int> counts;
 };
 
-document sample() {
+document make_sample_doc() {
   return {-7,
     "CBOR sample",
     true,
@@ -50,7 +50,7 @@ document sample() {
 }
 
 TEST(cbor_mapping, round_trips_nested_records_arrays_maps_and_enums) {
-  const auto bytes = omni::cbor::serialize(sample());
+  const auto bytes = omni::cbor::serialize(make_sample_doc());
 
   EXPECT_TRUE(bytes) << bytes.error();
   if (!bytes)
@@ -62,7 +62,7 @@ TEST(cbor_mapping, round_trips_nested_records_arrays_maps_and_enums) {
   if (!result)
     return;
 
-  const auto expected = sample();
+  const auto expected = make_sample_doc();
 
   EXPECT_EQ(expected.id, result->id);
   EXPECT_EQ(expected.label, result->label);
@@ -290,7 +290,7 @@ TEST(cbor_mapping, does_not_confuse_half_float_bits_with_a_boolean) {
 }
 
 TEST(cbor_mapping, rejects_every_truncated_prefix_of_a_record) {
-  const auto encoded = omni::cbor::serialize(sample());
+  const auto encoded = omni::cbor::serialize(make_sample_doc());
 
   EXPECT_TRUE(encoded) << encoded.error();
   if (!encoded)
@@ -411,7 +411,7 @@ INSTANTIATE_TEST_SUITE_P(wire,
 
 #if defined(OMNI_CBOR_ORACLE)
 TEST(cbor_interoperability, libcbor_reads_omnirefl_output) {
-  const auto bytes = omni::cbor::serialize(sample());
+  const auto bytes = omni::cbor::serialize(make_sample_doc());
 
   EXPECT_TRUE(bytes) << bytes.error();
   if (!bytes)
@@ -430,7 +430,7 @@ TEST(cbor_interoperability, omnirefl_reads_libcbor_output) {
   if (!result)
     return;
 
-  const auto expected = sample();
+  const auto expected = make_sample_doc();
 
   EXPECT_EQ(expected.id, result->id);
   EXPECT_EQ(expected.label, result->label);
