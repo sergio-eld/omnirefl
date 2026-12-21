@@ -40,6 +40,17 @@ TEST(variant_mapping, scalar_alternatives) {
   }
 }
 
+TEST(variant_mapping, preserves_integral_valued_double) {
+  using number = omni::compat::variant<double, int>;
+  const auto json = omni::ryml::as_json(number{0.0});
+  EXPECT_EQ("0.0", json);
+
+  const auto result = omni::ryml::deserialize(omni::type_t<number>{}, json);
+  EXPECT_TRUE(result.value) << result.diagnostics;
+  if (result.value)
+    EXPECT_TRUE(omni::compat::holds_alternative<double>(*result.value));
+}
+
 enum class status { idle, busy };
 
 // A fitting integer wins over the broader number mapper regardless of order.
