@@ -1,5 +1,7 @@
 #pragma once
 
+/** C++11 model shared by the standalone example and interoperability tests. */
+
 #include <map>
 #include <string>
 #include <vector>

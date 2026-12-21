@@ -1,3 +1,5 @@
+/** This example uses C++11, the minimum standard for the CBOR mapper. */
+
 // Reflection works with the model defined here in main.cpp. The header lets
 // the tests reuse this example's document type and sample data.
 #include "model.hpp"

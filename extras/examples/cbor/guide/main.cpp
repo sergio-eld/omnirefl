@@ -1,5 +1,5 @@
 /** Executable guide to the experimental CBOR mapper.
- * Examples use C++20; the interface supports C++11 and later.
+ * This guide uses C++20. The mapper supports C++11 and later.
  * Search for TEST(suite, topic), or use --gtest_filter=suite.topic.
  *
  * Basics
