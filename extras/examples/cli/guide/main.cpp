@@ -269,12 +269,6 @@ struct bounds {
   int upper_bound = 10;
 };
 
-auto nonnegative(int v) -> omni::compat::expected<int, std::string> {
-  if (v < 0)
-    return omni::compat::unexpected<std::string>{"negative bound"};
-  return v;
-}
-
 auto ordered(bounds v) -> omni::compat::expected<bounds, std::string> {
   if (v.upper_bound < v.lower_bound)
     return omni::compat::unexpected<std::string>{"lower exceeds upper"};
@@ -285,18 +279,22 @@ constexpr auto policy =
   omni::mapping::record_policy
     .tdm_validate_fields([](auto) {
       return omni::mapping::validators_dict(
-        std::pair{OMNI_META_STRING("lower_bound"), &nonnegative},
-        std::pair{OMNI_META_STRING("upper_bound"), &nonnegative});
+        std::pair{OMNI_META_STRING("lower_bound"),
+          omni::fn::expect::non_negative},
+        std::pair{OMNI_META_STRING("upper_bound"),
+          omni::fn::expect::non_negative});
     })
     .tdm_finalize([](auto) { return ordered; });
 
 } // namespace validation
 
-/** Shared value-preserving validators return expected<T, Error>; string-like
- * errors become owned diagnostics. They see final values and omitted defaults
- * after successful parsing, so a replaced value does not fail a predicate.
- * Finalizers check relationships in the completed record. Missing-required and
- * conversion errors still stop parsing first. Help does not run these checks.
+/** Shared expectations such as non_negative return expected<T,
+ * fn::expect::error>. The CLI reports the failed constraint alongside the
+ * primary option name. Validators see final values and omitted defaults after
+ * successful parsing, so a replaced value does not fail a predicate. The
+ * ordered finalizer returns a string error describing the relationship between
+ * the two bounds. Missing arguments and conversion errors stop parsing before
+ * validation. Help does not run these checks.
  */
 TEST(advanced, validation) {
   const auto read =

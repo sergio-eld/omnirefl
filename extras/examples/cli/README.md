@@ -72,10 +72,11 @@ long names are tried before synthesized --no- negation of Boolean flags.
 Conversion and missing-required errors stop parsing without returning a partial
 record. Shared field validators and record finalizers instead check completed
 values, including omitted defaults, after successful parsing. They preserve
-values and return `expected<T, Error>` with string-like errors. Field validator
-errors identify primary options. Conversion errors for long options use the
-supplied spelling. Finalizers report record errors. Help checks the
-layout without running value validators.
+values and return `expected<T, Error>` with string-like errors or
+`fn::expect::error`. Shared expectations such as `omni::fn::expect::non_negative`
+report the failed constraint. Field validator errors identify primary options.
+Conversion errors for long options use the supplied spelling. Finalizers report
+record errors. Help checks the layout without running value validators.
 
 The current mapper supports flat, default-constructible records whose selected
 fields are writable and supported by built-in converters. Default initializer

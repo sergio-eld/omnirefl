@@ -218,21 +218,12 @@ TEST(cli_policy, rejects_alias_colliding_with_normalized_field) {
   }
 }
 
-struct nonnegative {
-  template <typename T>
-  auto operator()(T v) const -> omni::compat::expected<T, std::string> {
-    if (v < 0)
-      return omni::compat::unexpected<std::string>{"negative bound"};
-    return v;
-  }
-};
-
 const auto lower_key = OMNI_META_STRING("lower_bound");
 const auto upper_key = OMNI_META_STRING("upper_bound");
 
 const auto bound_checks = omni::mapping::validators_dict(
-  std::make_pair(lower_key, nonnegative{}),
-  std::make_pair(upper_key, nonnegative{}));
+  std::make_pair(lower_key, omni::fn::expect::non_negative),
+  std::make_pair(upper_key, omni::fn::expect::non_negative));
 
 auto ordered(models::validated v)
   -> omni::compat::expected<models::validated, std::string> {
@@ -286,7 +277,7 @@ TEST(cli_validation, checks_omitted_defaults_without_running_checks_for_help) {
 
   EXPECT_FALSE(result);
   if (!result) {
-    EXPECT_EQ("--lower-bound: negative bound", result.error());
+    EXPECT_EQ("--lower-bound: value is below the minimum", result.error());
   }
 
   EXPECT_TRUE(render(omni::type_t<models::validated>{}));

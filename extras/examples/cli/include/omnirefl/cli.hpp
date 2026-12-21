@@ -46,7 +46,8 @@ struct deserialize_t final: detail::policy_updates<deserialize_t, Policy> {
    *
    * Conversion failures stop parsing. Shared value-preserving field validators
    * and finalizers check the completed record and return expected<T, Error>
-   * with string-like errors. Failure returns one error without a partial value.
+   * with string-like errors or fn::expect::error. Failure returns one error
+   * without a partial value.
    * A standalone help request can use render_help for a successful exit. */
   OMNI_CONSTRAINED_TEMPLATE((typename Record),
     (std::is_class<Record>::value && !std::is_const<Record>::value

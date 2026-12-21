@@ -1,5 +1,6 @@
 #pragma once
 
+#include <omnirefl/extensions/expect.hpp>
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
 
@@ -518,6 +519,31 @@ auto prepare_options(const Policy &policy, Record *record)
   return options;
 }
 
+// Shared expectations report the failed comparison without the bound.
+inline std::string validation_error(fn::expect::error reason) {
+  switch (reason) {
+  case fn::expect::error::min:
+    return "value is below the minimum";
+  case fn::expect::error::max:
+    return "value is above the maximum";
+  case fn::expect::error::gt:
+    return "value must exceed the lower bound";
+  case fn::expect::error::lt:
+    return "value must be below the upper bound";
+  case fn::expect::error::negated:
+    return "value matches an excluded condition";
+  }
+  return "unknown validation error";
+}
+
+template <typename Error>
+std::string validation_error(const Error &value) {
+  const compat::string_view error{value};
+  return error.empty()
+    ? std::string{}
+    : std::string{error.data(), error.size()};
+}
+
 // Runtime keys can pair a validator with unrelated fields during compilation.
 using mapping::reflected_scope::detail::policy_validator_for;
 
@@ -534,14 +560,10 @@ auto validate(const Check &check, Value &&value)
   -> compat::expected<Value, std::string> {
   auto checked = compat::invoke(check, std::move(value));
   static_assert(traits::is_expected_like<decltype(checked)>::value,
-    "CLI validators return expected<T, string-like Error>");
-  // Expected-like results do not require transform_error or owned error
-  // strings.
-  if (!checked) {
-    const compat::string_view error{checked.error()};
-    return compat::unexpected<std::string>{
-      error.empty() ? std::string{} : std::string{error.data(), error.size()}};
-  }
+    "CLI validators return expected<T, Error>");
+  // Expected-like user results need not provide transform_error.
+  if (!checked)
+    return compat::unexpected<std::string>{validation_error(checked.error())};
   return std::move(*checked);
 }
 
