@@ -50,13 +50,14 @@ struct optional_measurement {
 
 } // namespace models
 
-/** A type tag selects the destination record. expected contains the decoded
- * value or an owned error string. Input bytes are borrowed only for the call.
+/** A type tag selects the destination record. `omni::compat::expected` holds
+ * the decoded value or an owned error string. Input bytes are borrowed only
+ * during the call.
  * Before C++14, replace omni::type<T> with omni::type_t<T>{}. */
 TEST(basics, deserialize_record) {
   constexpr std::string_view document = R"({"value":42})";
-  const auto bytes = oracle::to_cbor(document);
-  const auto result =
+  const std::vector<std::uint8_t> bytes = oracle::to_cbor(document);
+  const omni::compat::expected result =
     omni::cbor::deserialize(omni::type<models::measurement>, bytes);
 
   EXPECT_TRUE(result);
@@ -67,13 +68,13 @@ TEST(basics, deserialize_record) {
 
   // Serialization returns an owning vector<uint8_t>. Use an independent
   // decoder to check the text-keyed map, including the integer value.
-  const auto encoded = omni::cbor::serialize(*result);
+  const omni::compat::expected encoded = omni::cbor::serialize(*result);
 
   EXPECT_TRUE(encoded);
   if (encoded)
     EXPECT_EQ(document, oracle::from_cbor(*encoded));
 
-  const auto truncated = omni::cbor::deserialize(
+  const omni::compat::expected truncated = omni::cbor::deserialize(
     omni::type<models::measurement>,
     std::span{bytes}.first(1));
 
@@ -89,7 +90,7 @@ TEST(basics, deserialize_record) {
  * std::array. A span may supply input or a field to serialize. */
 TEST(basics, binary_and_text) {
   const models::binary_payload source{.value = {0, 0xff}};
-  const auto encoded = omni::cbor::serialize(source);
+  const omni::compat::expected encoded = omni::cbor::serialize(source);
 
   EXPECT_TRUE(encoded);
   if (encoded)
@@ -100,10 +101,10 @@ TEST(basics, binary_and_text) {
  * Omitted fields keep their enclosing Record{} member defaults. A present
  * nested map instead starts from that nested type's own defaults. */
 TEST(basics, optional_fields) {
-  const auto absent = omni::cbor::deserialize(
+  const omni::compat::expected absent = omni::cbor::deserialize(
     omni::type<models::optional_measurement>,
     oracle::to_cbor("{}"));
-  const auto null = omni::cbor::deserialize(
+  const omni::compat::expected null = omni::cbor::deserialize(
     omni::type<models::optional_measurement>,
     oracle::to_cbor(R"({"value":null})"));
 
@@ -163,7 +164,7 @@ TEST(advanced, rename_key) {
   const omni::cbor::deserialize_t read{.select_policy = device::select_policy};
   const omni::cbor::serialize_t write{.select_policy = device::select_policy};
 
-  const auto result =
+  const omni::compat::expected result =
     read(omni::type<models::measurement>, oracle::to_cbor(R"({"value":42})"));
 
   EXPECT_TRUE(result);
@@ -172,7 +173,7 @@ TEST(advanced, rename_key) {
 
   EXPECT_EQ(42, result->value);
 
-  const auto encoded = write(*result);
+  const omni::compat::expected encoded = write(*result);
 
   EXPECT_TRUE(encoded);
   if (encoded)
@@ -183,7 +184,7 @@ TEST(advanced, rename_key) {
  * this ambiguity. Repeating an identical key instead keeps its last value. */
 TEST(advanced, alias_conflicts) {
   const omni::cbor::deserialize_t read{.select_policy = device::select_policy};
-  const auto conflict = read(omni::type<models::measurement>,
+  const omni::compat::expected conflict = read(omni::type<models::measurement>,
     oracle::to_cbor(R"({"reading":1,"value":2})"));
 
   EXPECT_FALSE(conflict);
@@ -212,13 +213,14 @@ TEST(advanced, exclude_field) {
   const omni::cbor::serialize_t write{.select_policy = select};
   const omni::cbor::deserialize_t read{.select_policy = select};
 
-  const auto encoded = write(account{.name = "Ada", .token = "private"});
+  const omni::compat::expected encoded =
+    write(account{.name = "Ada", .token = "private"});
 
   EXPECT_TRUE(encoded);
   if (encoded)
     EXPECT_EQ(R"({"name":"Ada"})", oracle::from_cbor(*encoded));
 
-  const auto result = read(omni::type<account>,
+  const omni::compat::expected result = read(omni::type<account>,
     oracle::to_cbor(R"({"name":"Ada","token":"untrusted"})"));
 
   EXPECT_TRUE(result);
@@ -275,11 +277,10 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
  * checks their order. Both return `expected<T, Error>`. Serialization skips
  * these checks, so we can use it to construct invalid input below. */
 TEST(advanced, validation) {
-  const auto deserialize = omni::cbor::deserialize.tdm_select_policy([](auto) {
-    return validation::select_policy;
-  });
+  const omni::cbor::deserialize_t deserialize{
+    .select_policy = validation::select_policy};
   const validation::schedule source{.windows = {{.begin = 2, .end = 7}}};
-  const auto encoded = omni::cbor::serialize(source);
+  const omni::compat::expected encoded = omni::cbor::serialize(source);
 
   EXPECT_TRUE(encoded);
   if (!encoded)
@@ -287,21 +288,23 @@ TEST(advanced, validation) {
 
   EXPECT_EQ(source, deserialize(omni::type<validation::schedule>, *encoded));
 
-  const auto negative = deserialize(omni::type<validation::range>,
+  const omni::compat::expected negative = deserialize(
+    omni::type<validation::range>,
     oracle::to_cbor(R"({"begin":-1})"));
 
   EXPECT_FALSE(negative);
   if (!negative)
     EXPECT_EQ("begin: below minimum", negative.error());
 
-  const auto reversed = omni::cbor::serialize(
+  const omni::compat::expected reversed = omni::cbor::serialize(
     validation::schedule{.windows = {{.begin = 7, .end = 2}}});
 
   EXPECT_TRUE(reversed);
   if (!reversed)
     return;
 
-  const auto result = deserialize(omni::type<validation::schedule>, *reversed);
+  const omni::compat::expected result =
+    deserialize(omni::type<validation::schedule>, *reversed);
 
   EXPECT_FALSE(result);
   if (!result) {
