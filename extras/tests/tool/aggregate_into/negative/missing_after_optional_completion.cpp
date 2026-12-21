@@ -25,7 +25,7 @@ struct convert {
       typename omni::record_meta_t<_M>::reflected_type>(
       omni::fn::concat(from.accessible_data_members(),
         target.accessible_data_members() //
-          | omni::fn::diff_by(omni::fn::field_name{},
+          | omni::fn::diff_by(omni::fn::field_name,
             from.accessible_data_members())
           | omni::fn::filter(aggregate_test::optional_field{})
           | omni::fn::map(aggregate_test::supply_missing{})));
