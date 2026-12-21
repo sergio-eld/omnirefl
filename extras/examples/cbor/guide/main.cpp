@@ -129,16 +129,20 @@ namespace device {
 
 // An override changes the key for both reading and writing. An alias adds
 // an input spelling only. Both tables identify the field by its C++ name.
-// OMNI_META_STRING makes each name available at compile time.
+// Before C++20, use OMNI_META_STRING("value") for a compile-time name.
+// See tests/policy.cpp for the C++11 spelling.
+constexpr auto value = omni::nttp_string<"value">{};
+constexpr auto reading = omni::nttp_string<"reading">{};
+
+// std::tuple{std::pair{a, b}} deduces a tuple of two elements.
+// std::make_tuple keeps the pair intact as the table's single entry.
 constexpr auto measurement_policy =
   omni::mapping::record_policy
     .tdm_name_overrides([](auto /*previous*/) {
-      return std::make_tuple(
-        std::pair{OMNI_META_STRING("value"), OMNI_META_STRING("reading")});
+      return std::make_tuple(std::pair{value, reading});
     })
     .tdm_aliases_by_name([](auto /*previous*/) {
-      return std::make_tuple(std::pair{OMNI_META_STRING("value"),
-        std::tuple{OMNI_META_STRING("value")}});
+      return std::make_tuple(std::pair{value, std::tuple{value}});
     });
 
 // CBOR asks for a policy for each record it encounters, including nested
@@ -199,7 +203,7 @@ TEST(advanced, exclude_field) {
     omni::mapping::record_policy.tdm_filter_fields([](auto /*previous*/) {
       // Match the C++ field name at compile time. Negation keeps every
       // field except token, regardless of the value stored in the account.
-      return !omni::fn::field_name.equals(OMNI_META_STRING("token"));
+      return !omni::fn::field_name.equals(omni::nttp_string<"token">{});
     });
 
   // This document contains just one record type, so the selector always
