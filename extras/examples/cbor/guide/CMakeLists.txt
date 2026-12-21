@@ -41,17 +41,6 @@ if(NOT TARGET gtest_main)
         PROPERTY EXCLUDE_FROM_ALL TRUE)
 endif()
 
-# nlohmann/json.hpp pulls in <valarray>. MinGW libstdc++ 10 declares
-# begin(valarray<T>&) without noexcept in bits/range_access.h and defines
-# it with noexcept in <valarray>. MinGW GCC 10 accepts both declarations,
-# but Omnirefl's embedded Clang rejects them while parsing the guide.
-# Keep the oracle in its own target so only the configured C++ compiler parses it.
-# https://github.com/sergio-eld/omnirefl/actions/runs/50844130894/job/156926792043
-add_library(cbor.guide.oracle STATIC oracle.cpp)
-target_link_libraries(cbor.guide.oracle PRIVATE nlohmann_json::nlohmann_json)
-set_target_properties(cbor.guide.oracle PROPERTIES
-    CXX_STANDARD 20 CXX_STANDARD_REQUIRED YES CXX_EXTENSIONS NO)
-
 add_executable(cbor.guide main.cpp)
 set_target_properties(cbor.guide PROPERTIES
     OUTPUT_NAME cbor_guide
@@ -59,8 +48,17 @@ set_target_properties(cbor.guide PROPERTIES
     CXX_STANDARD_REQUIRED YES
     CXX_EXTENSIONS NO)
 target_link_libraries(cbor.guide PRIVATE omni::cbor gtest_main
-    cbor.guide.oracle)
+    nlohmann_json::nlohmann_json)
 omni_reflected_target(cbor.guide)
+
+# nlohmann/json.hpp pulls in <valarray>. MinGW libstdc++ 10 declares
+# begin(valarray<T>&) without noexcept in bits/range_access.h and defines
+# it with noexcept in <valarray>. MinGW GCC 10 accepts both declarations,
+# but Omnirefl's embedded Clang rejects them while parsing the guide.
+# Add oracle.cpp after reflection captures its source list, so only the
+# configured C++ compiler parses the independent encoder and decoder.
+# https://github.com/sergio-eld/omnirefl/actions/runs/50844130894/job/156926792043
+target_sources(cbor.guide PRIVATE oracle.cpp)
 
 if(CMAKE_SYSTEM_NAME STREQUAL CMAKE_HOST_SYSTEM_NAME)
     add_test(NAME cbor.guide COMMAND cbor.guide)

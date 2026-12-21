@@ -197,11 +197,9 @@ struct account {
 TEST(advanced, exclude_field) {
   constexpr auto public_account =
     omni::mapping::record_policy.tdm_filter_fields([](auto /*previous*/) {
-      // The predicate receives field metadata. Its bool_constant result
-      // selects the fields at compile time, before any values are read.
-      return [](omni::data_member_meta auto field) {
-        return std::bool_constant<std::string_view{field.name()} != "token">{};
-      };
+      // Match the C++ field name at compile time. Negation keeps every
+      // field except token, regardless of the value stored in the account.
+      return !omni::fn::field_name.equals(OMNI_META_STRING("token"));
     });
 
   // This document contains just one record type, so the selector always

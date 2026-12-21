@@ -50,21 +50,8 @@ struct directory {
   omni::compat::optional<profile> extra;
 };
 
-namespace reflected_scope {
-
-const auto secret_key = OMNI_META_STRING("secret");
-
-struct public_fields {
-  // A temporary public wrapper keeps the name constant in C++11 return types.
-  template <typename _F>
-  constexpr auto operator()(omni::data_member_meta_t<_F>) const
-    -> omni::compat::bool_constant<!decltype(secret_key)::equals(
-      omni::data_member_meta_t<_F>{}.name())> {
-    return {};
-  }
-};
-
-} // namespace reflected_scope
+const auto public_fields =
+  omni::fn::constant(!omni::fn::field_name.equals(OMNI_META_STRING("secret")));
 
 const auto profile_aliases =
   omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("id"),
@@ -77,14 +64,10 @@ struct public_selector {
     return omni::cbor::select_policy(type);
   }
 
-  auto operator()(
-    omni::type_t<profile>) const -> decltype(omni::mapping::record_policy
-      .tdm_filter_fields(
-        omni::fn::default_value<reflected_scope::public_fields>{})
-      .tdm_aliases_by_name(profile_aliases)) {
-    return omni::mapping::record_policy
-      .tdm_filter_fields(
-        omni::fn::default_value<reflected_scope::public_fields>{})
+  auto operator()(omni::type_t<profile>) const
+    -> decltype(omni::mapping::record_policy.tdm_filter_fields(public_fields)
+        .tdm_aliases_by_name(profile_aliases)) {
+    return omni::mapping::record_policy.tdm_filter_fields(public_fields)
       .tdm_aliases_by_name(profile_aliases);
   }
 };
