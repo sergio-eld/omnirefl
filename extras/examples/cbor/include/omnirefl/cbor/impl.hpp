@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -34,8 +35,9 @@ inline bool utf8(compat::string_view data) {
       continue;
     const unsigned count = 0xc2 <= first && 0xdf >= first ? 1
       : 0xe0 <= first && 0xef >= first                    ? 2
-      : 0xf0 <= first && 0xf4 >= first                    ? 3
-                                                          : 0;
+      : 0xf0 <= first && 0xf4 >= first
+      ? 3
+      : 0;
     if (!count || count > data.size() - index)
       return false;
     std::uint32_t code = first & (0x7f >> count);
@@ -60,13 +62,15 @@ inline void head(std::string *output, unsigned major, std::uint64_t value) {
   }
   const unsigned width = 0xff >= value ? 1
     : 0xffff >= value                  ? 2
-    : 0xffffffffULL >= value           ? 4
-                                       : 8;
+    : 0xffffffffULL >= value
+    ? 4
+    : 8;
   output->push_back(static_cast<char>((major << 5)
     | (1 == width    ? 24
         : 2 == width ? 25
-        : 4 == width ? 26
-                     : 27)));
+        : 4 == width
+        ? 26
+        : 27)));
   for (unsigned offset = width; offset; --offset)
     output->push_back(static_cast<char>(value >> (8 * (offset - 1))));
 }
@@ -176,7 +180,7 @@ struct codec: record_codec<Value> {};
 
 struct field_names {
   template <typename... Field>
-  auto operator()(Field... field) const
+  auto operator()(omni::data_member_meta_t<Field>... field) const
     -> std::array<compat::string_view, sizeof...(Field)> {
     return {{compat::string_view{field.name()}...}};
   }
@@ -191,8 +195,9 @@ struct codec<Value,
     const bool negative = std::is_signed<Value>::value && 0 > value;
     head(&output->bytes,
       negative ? 1 : 0,
-      negative ? static_cast<std::uint64_t>(-(value + 1))
-               : static_cast<std::uint64_t>(value));
+      negative
+        ? static_cast<std::uint64_t>(-(value + 1))
+        : static_cast<std::uint64_t>(value));
     return true;
   }
 
@@ -206,8 +211,9 @@ struct codec<Value,
       || argument
         > static_cast<std::uint64_t>((std::numeric_limits<Value>::max)()))
       return input->fail("expected an integer within the field's range");
-    *value = 1 == major ? static_cast<Value>(-1 - static_cast<Value>(argument))
-                        : static_cast<Value>(argument);
+    *value = 1 == major
+      ? static_cast<Value>(-1 - static_cast<Value>(argument))
+      : static_cast<Value>(argument);
     return true;
   }
 };
@@ -318,11 +324,11 @@ template <>
 struct codec<std::string> {
   template <typename Selector>
   static bool
-    write(writer<Selector> *output, const std::string &value, unsigned) {
-    if (!utf8(compat::string_view{value}))
+    write(writer<Selector> *output, compat::string_view value, unsigned) {
+    if (!utf8(value))
       return output->fail("invalid UTF-8 text");
     head(&output->bytes, 3, value.size());
-    output->bytes.append(value);
+    output->bytes.append(value.data(), value.size());
     return true;
   }
   template <typename Selector>
@@ -479,15 +485,48 @@ struct codec<std::map<Key, Value>> {
 };
 
 // C++11 named visitors retain typed bindings without generic lambdas.
-template <typename Selector>
+constexpr bool keep_nulls(compat::monostate) {
+  return true;
+}
+constexpr bool keep_nulls(bool keep) {
+  return keep;
+}
+
+template <typename T>
+bool absent(const T &) {
+  return false;
+}
+
+template <typename T>
+bool absent(const compat::optional<T> &v) {
+  return !v;
+}
+
+// A definite-length map must count omitted optionals before emitting its
+// header.
+struct count_present {
+  template <typename Record, typename Meta>
+  std::size_t operator()(std::size_t n,
+    omni::data_member_binding_t<Record, Meta> field) const {
+    return n + !absent(field.value());
+  }
+};
+
+template <typename Selector, typename Policy>
 struct write_field {
   writer<Selector> *output;
   unsigned depth;
+  const Policy &policy;
 
-  template <typename Field>
+  OMNI_CONSTRAINED_TEMPLATE((typename Field),
+    (omni::traits::is<omni::data_member_binding_t, Field>()))
   auto operator()(compat::monostate, Field field) const
     -> compat::expected<compat::monostate, std::string> {
-    if (!codec<std::string>::write(this->output, field.name(), this->depth)
+    if (!keep_nulls(this->policy.keep_nulls) && absent(field.value()))
+      return compat::monostate{};
+    if (!codec<std::string>::write(this->output,
+          mapping::resolve_name(this->policy.name_overrides, field.name()),
+          this->depth)
       || !codec<compat::remove_cv_t<typename Field::type>>::write(this->output,
         field.value(),
         this->depth))
@@ -496,34 +535,93 @@ struct write_field {
   }
 };
 
-template <typename Field>
-bool fits_field(Field, const typename Field::type &, std::true_type) {
-  return true;
+OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Meta),
+  (!omni::data_member_meta_t<Meta>::is_bitfield()))
+auto store_field(omni::data_member_binding_t<Record, Meta> field,
+  typename omni::data_member_meta_t<Meta>::type &&value)
+  -> compat::expected<compat::monostate, std::string> {
+  field.set_value(std::move(value));
+  return compat::monostate{};
 }
 
-template <typename Field>
-bool fits_field(Field field,
-  const typename Field::type &value,
-  std::false_type) {
-  return field.value() == value;
+// Only bit-fields narrow an identically typed value. Packed members need no
+// equality operator, and moving their value before comparison loses its data.
+OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Meta),
+  (omni::data_member_meta_t<Meta>::is_bitfield()))
+auto store_field(omni::data_member_binding_t<Record, Meta> field,
+  typename omni::data_member_meta_t<Meta>::type &&value)
+  -> compat::expected<compat::monostate, std::string> {
+  field.set_value(value);
+  if (field.value() != value) {
+    const auto describe = [](typename omni::data_member_meta_t<Meta>::type v) {
+      return v < static_cast<typename omni::data_member_meta_t<Meta>::type>(0)
+        ? std::to_string(static_cast<std::int64_t>(v))
+        : std::to_string(static_cast<std::uint64_t>(v));
+    };
+    return compat::unexpected<std::string>{std::string{field.name()}
+      + ": value " + describe(value) + " is truncated to "
+      + describe(field.value())};
+  }
+  return compat::monostate{};
 }
 
-template <typename Selector, std::size_t Size>
+template <typename Groups, std::size_t Size>
+struct apply_default {
+  const Groups &groups;
+  const std::array<compat::string_view, Size> &names;
+  const std::array<compat::optional<std::string>, Size> &spellings;
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Field),
+    (omni::traits::is<omni::data_member_binding_t, Field>()))
+  auto operator()(compat::monostate, Field field) const
+    -> compat::expected<compat::monostate, std::string> {
+    if (!mapping::reflected_scope::detail::valid_field_defaults<
+          typename Field::meta>(this->groups,
+          compat::make_index_sequence<std::tuple_size<Groups>::value>{}))
+      return compat::unexpected<std::string>{
+        std::string{field.name()} + ": invalid default producer"};
+    const auto index =
+      std::find(this->names.begin(),
+        this->names.end(),
+        compat::string_view{field.name()})
+      - this->names.begin();
+    if (!this->spellings[index]) {
+      compat::optional<typename Field::type> replacement;
+      mapping::reflected_scope::detail::record_field_default<
+        typename Field::meta>
+        configured{&replacement, false};
+      this->groups | omni::fn::each(std::ref(configured));
+      if (configured.found)
+        return store_field(field, std::move(*replacement));
+    }
+    return compat::monostate{};
+  }
+};
+
+template <typename Selector, typename Overrides, std::size_t Size>
 struct read_field {
   const Selector &selector;
   reader *input;
-  compat::string_view canonical;
+  const Overrides &overrides;
+  compat::optional<compat::string_view> alias;
   const std::string &spelling;
   const std::array<compat::string_view, Size> &names;
   std::array<compat::optional<std::string>, Size> *spellings;
 
-  template <typename Field>
+  OMNI_CONSTRAINED_TEMPLATE((typename Field),
+    (omni::traits::is<omni::data_member_binding_t, Field>()))
   auto operator()(bool found, Field field) const
     -> compat::expected<bool, std::string> {
-    if (found || this->canonical != field.name())
+    if (found
+      || (this->alias
+          ? *this->alias != field.name()
+          : mapping::resolve_name(this->overrides, field.name())
+            != compat::string_view{this->spelling}))
       return found;
     const auto index = static_cast<std::size_t>(
-      std::find(this->names.begin(), this->names.end(), this->canonical)
+      std::find(this->names.begin(),
+        this->names.end(),
+        compat::string_view{field.name()})
       - this->names.begin());
     auto &previous = (*this->spellings)[index];
     if (previous && *previous != this->spelling)
@@ -535,12 +633,8 @@ struct read_field {
     typename Field::type value{};
     if (!codec<typename Field::type>::read(this->selector, this->input, &value))
       return compat::unexpected<std::string>{this->input->error};
-    field.set_value(std::move(value));
-    if (!fits_field(field,
-          value,
-          compat::bool_constant<Field::has_reference_access()>{}))
-      return compat::unexpected<std::string>{"value does not fit the field"};
-    return true;
+    return store_field(field, std::move(value))
+      .transform(omni::fn::constant(true));
   }
 };
 
@@ -567,8 +661,13 @@ struct record_codec {
     const auto fields = binding.accessible_data_members()
       | omni::fn::filter(omni::fn::is_non_static && omni::fn::is_non_functional)
       | omni::fn::filter(policy.filter_fields);
-    head(&output->bytes, 5, std::tuple_size<decltype(fields)>::value);
-    return bool(omni::fn::try_fold(write_field<Selector>{output, depth + 1},
+    head(&output->bytes,
+      5,
+      keep_nulls(policy.keep_nulls)
+        ? std::tuple_size<decltype(fields)>::value
+        : omni::fn::foldl(count_present{}, std::size_t{}, fields));
+    return bool(omni::fn::try_fold(
+      write_field<Selector, decltype(policy)>{output, depth + 1, policy},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       fields));
   }
@@ -609,18 +708,13 @@ struct record_codec {
       std::string name;
       if (!codec<std::string>::read(selector, input, &name))
         return false;
-      const bool direct =
-        std::find(names.begin(), names.end(), compat::string_view{name})
-        != names.end();
-      const auto alias = direct
-        ? compat::optional<compat::string_view>{}
-        : mapping::resolve_alias(policy.aliases_by_name, name);
-      const compat::string_view canonical =
-        alias ? *alias : compat::string_view{name};
       const auto found = omni::fn::try_fold(
-        read_field<Selector, std::tuple_size<decltype(names)>::value>{selector,
+        read_field<Selector,
+          decltype(policy.name_overrides),
+          std::tuple_size<decltype(names)>::value>{selector,
           input,
-          canonical,
+          policy.name_overrides,
+          mapping::resolve_alias(policy.aliases_by_name, name),
           name,
           names,
           &spellings},
@@ -632,6 +726,17 @@ struct record_codec {
         return false;
     }
     --input->depth;
+    if (std::tuple_size<decltype(policy.defaults_by_name)>::value) {
+      const auto result = omni::fn::try_fold(
+        apply_default<decltype(policy.defaults_by_name),
+          std::tuple_size<decltype(names)>::value>{policy.defaults_by_name,
+          names,
+          spellings},
+        compat::expected<compat::monostate, std::string>{compat::monostate{}},
+        fields);
+      if (!result)
+        return input->fail(result.error());
+    }
     return true;
   }
 };
@@ -759,32 +864,13 @@ struct validate_with_case<true> {
   }
 };
 
-template <typename Value>
-struct validate_with {
-  Value *value;
-
-  template <typename Check>
-  auto operator()(compat::monostate, const Check &check) const
-    -> compat::expected<compat::monostate, std::string> {
-    return validate_with_case<is_validator_for<const Check &, Value>::value>{}(
-      check,
-      this->value);
-  }
-};
-
-template <typename Field, typename Value>
+OMNI_CONSTRAINED_TEMPLATE((typename Field),
+  (omni::traits::is<omni::data_member_meta_t, Field>()))
 struct validate_group {
-  Field field;
-  Value *value;
+  typename Field::type *value;
 
-  template <typename Group, std::size_t... Index>
-  auto apply(const Group &group, compat::index_sequence<Index...>) const
-    -> compat::expected<compat::monostate, std::string> {
-    return omni::fn::try_fold(validate_with<Value>{this->value},
-      compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      std::tie(std::get<Index + 1>(group)...));
-  }
-
+  // Select typed keys before instantiating a generic validator for unrelated
+  // fields.
   template <typename Group>
   auto selected(const Group &, std::false_type) const
     -> compat::expected<compat::monostate, std::string> {
@@ -794,8 +880,8 @@ struct validate_group {
   template <typename Group>
   auto selected(const Group &group, std::true_type) const
     -> compat::expected<compat::monostate, std::string> {
-    return this->apply(group,
-      compat::make_index_sequence<std::tuple_size<Group>::value - 1>{});
+    return validate_with_case<is_validator_for<decltype(std::get<1>(group)),
+      typename Field::type>::value>{}(std::get<1>(group), this->value);
   }
 
   template <typename Group>
@@ -803,14 +889,14 @@ struct validate_group {
     -> compat::expected<compat::monostate, std::string> {
     using key_type = typename std::tuple_element<0, Group>::type;
     return this->selected(group,
-      compat::bool_constant<key_type::equals(Field{}.name())>{});
+      compat::bool_constant<key_type::equals(Field::name())>{});
   }
 
   template <typename Group>
   auto select(const Group &group, std::false_type) const
     -> compat::expected<compat::monostate, std::string> {
     return compat::string_view{std::get<0>(group)}
-        == compat::string_view{this->field.name()}
+        == compat::string_view{Field::name()}
       ? this->selected(group, std::true_type{})
       : compat::expected<compat::monostate, std::string>{compat::monostate{}};
   }
@@ -828,18 +914,18 @@ struct validate_field {
   const Selector &selector;
   const Groups &groups;
 
-  template <typename Field>
+  OMNI_CONSTRAINED_TEMPLATE((typename Field),
+    (omni::traits::is<omni::data_member_binding_t, Field>()))
   auto operator()(compat::monostate, Field field) const
     -> compat::expected<compat::monostate, std::string> {
     typename Field::type value = std::move(field).value();
-    const auto nested =
-      validate_value<typename Field::type>::apply(this->selector,
-        std::addressof(value));
+    const auto nested = validate_value<typename Field::type>::apply(
+      this->selector,
+      std::addressof(value));
     if (!nested)
       return nested;
     const auto checked = omni::fn::try_fold(
-      validate_group<typename Field::meta, typename Field::type>{{},
-        std::addressof(value)},
+      validate_group<typename Field::meta>{std::addressof(value)},
       compat::expected<compat::monostate, std::string>{compat::monostate{}},
       this->groups);
     if (!checked)
@@ -918,10 +1004,8 @@ struct deserialize_record {
       return compat::unexpected<std::string>{std::move(input.error)};
     if (input.position != input.source.size())
       return compat::unexpected<std::string>{"trailing CBOR data"};
-    const auto checked = validate_value<Value>::apply(this->selector, &value);
-    if (!checked)
-      return compat::unexpected<std::string>{checked.error()};
-    return value;
+    return validate_value<Value>::apply(this->selector, &value)
+      .transform([&value](compat::monostate) { return std::move(value); });
   }
 };
 
@@ -929,8 +1013,7 @@ struct deserialize_record {
 } // namespace reflected_scope
 
 template <typename SelectPolicy>
-OMNI_CONSTRAINED_TEMPLATE_REDECL(
-  (typename Value), (std::is_class<Value>::value))
+OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Value), (std::is_class<Value>::value))
 auto serialize_t<SelectPolicy>::operator()(const Value &value) const
   -> compat::expected<std::string, std::string> {
   return omni::reflected_call(

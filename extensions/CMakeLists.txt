@@ -13,7 +13,6 @@ if(BUILD_EXTENSIONS)
 endif()
 
 add_subdirectory(serialization)
-add_subdirectory(cbor)
 
 if(ENABLE_PACKAGE)
     install(DIRECTORY include/omnirefl/

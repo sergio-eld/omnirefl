@@ -1,5 +1,6 @@
 if(NOT TARGET omni::cbor)
-    find_package(omnirefl CONFIG REQUIRED COMPONENTS cbor)
+    find_package(omnirefl_cbor CONFIG REQUIRED
+        PATHS "${CMAKE_CURRENT_LIST_DIR}/.." NO_DEFAULT_PATH)
 endif()
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)

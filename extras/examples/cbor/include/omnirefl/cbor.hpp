@@ -2,17 +2,17 @@
 // Copyright (c) 2024 Sergei Kolesnik
 #pragma once
 
-/** CBOR mapping for reflected records and their nested values.
+/** Experimental CBOR mapping for reflected records and their nested values.
  * Definite-length items, UTF-8 text, and explicit binary values; no CBOR
  * library dependency. C++11 and later.
- * Guide: extras/extensions/cbor/guide/main.cpp. */
+ * Guide: extras/examples/cbor/guide/main.cpp. */
 
 // FIXME: [high] Diagnostics-bearing validators need a shared reporting
 // contract; expected<Record, string> cannot retain successful warnings.
 
+#include <omnirefl/cbor/impl/tdm.hpp>
 #include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
-#include <omnirefl/cbor/impl/tdm.hpp>
 
 #include <string>
 #include <type_traits>
@@ -30,8 +30,7 @@ struct bytes {
  * select_policy :: type<Record> -> mapping::record_policy */
 struct select_policy_t final {
   template <typename Record>
-  constexpr mapping::record_policy_t<> operator()(
-    omni::type_t<Record>) const {
+  constexpr mapping::record_policy_t<> operator()(omni::type_t<Record>) const {
     return {};
   }
 };
@@ -43,7 +42,7 @@ static constexpr const select_policy_t &select_policy =
   compat::detail::shared_state<select_policy_t>::value;
 #endif
 
-/** Encode reflected records as maps with canonical C++ field names. */
+/** Encode reflected records as maps with configurable text keys. */
 template <typename SelectPolicy = select_policy_t>
 struct serialize_t final:
     detail::select_policy_updates<serialize_t, SelectPolicy> {
@@ -54,7 +53,8 @@ struct serialize_t final:
   using tdm_provider::tdm_select_policy;
 
   /** serialize :: Record -> expected<bytes, string>
-   * The selector supplies field filtering for root and nested records.
+   * The policy selects fields and overrides their names. Empty optional
+   * fields encode as null unless keep_nulls is false.
    * Scalars, enum integers, UTF-8 text, cbor::bytes, optional values, vectors,
    * maps, and nested records are supported. Floating-point output preserves
    * the C++ width; it is not canonical CBOR. Validators do not run on output.
@@ -88,9 +88,11 @@ struct deserialize_t final:
 
   /** deserialize :: (type<Record>, bytes) -> expected<Record, string>
    * Selected writable field types must support value initialization.
-   * Missing fields retain Record{} defaults. Present nested maps decode as
-   * fresh nested values. Identical duplicate keys keep the last value;
-   * distinct spellings resolving to the same field report an alias conflict.
+   * Input accepts primary names and aliases. Missing fields use
+   * defaults_by_name or retain Record{} defaults.
+   * Present nested maps decode as fresh nested values.
+   * Identical duplicate keys keep the last value.
+   * Distinct spellings resolving to the same field report an alias conflict.
    * Unknown and filtered fields are skipped. Nonassignable fields retain
    * defaults and are excluded from individual validation.
    *

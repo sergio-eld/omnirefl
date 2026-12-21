@@ -1,7 +1,10 @@
-# CBOR mapping
+# Experimental CBOR example
+
+The API may change. The headers and CMake configuration ship with this
+example, outside the installed Omnirefl components.
 
 Map reflected C++ records and nested values to CBOR without a CBOR-library
-runtime dependency. The interface supports C++11 and later; examples use C++20.
+runtime dependency. The interface supports C++11 and later. The guide uses C++20.
 
 ```cpp
 const auto bytes = omni::cbor::serialize(value);
@@ -13,15 +16,26 @@ if (bytes) {
 
 Both operations return `compat::expected<result, std::string>`. Results and
 errors own their storage; input bytes are borrowed only during deserialization.
-Use the optional `cbor` CMake component and link `omni::cbor`:
+Add this example directory and your Omnirefl installation to
+`CMAKE_PREFIX_PATH` to use the source package in your project.
 
 ```cmake
-find_package(omnirefl CONFIG REQUIRED COMPONENTS cbor)
+find_package(omnirefl_cbor CONFIG REQUIRED)
 target_link_libraries(app PRIVATE omni::cbor)
 omni_reflected_target(app)
 ```
 
-Records become maps keyed by canonical C++ field names. Supported values include
+To build the C++11 example and the guide, copy this directory and run
+
+```sh
+cmake -S /path/to/cbor -B build -DCMAKE_PREFIX_PATH=/path/to/omnirefl
+cmake --build build
+ctest --test-dir build
+```
+
+CMake skips the guide if the compiler lacks its C++20 features.
+
+Records become maps keyed by C++ field names by default. Supported values include
 integers, booleans, floats, enums as underlying integers, UTF-8 strings, explicit
 `omni::cbor::bytes`, optional values, nested records, vectors, and maps. Static
 members and functions are excluded.
@@ -30,11 +44,18 @@ Each operation binds a `.select_policy` selector returning that record type's
 shared `mapping::record_policy_t`. Configure it through `.tdm_select_policy` or
 C++20 designated initialization, and reuse the same selector for reading and
 writing. Shared filtering, aliases, field validation, and record finalization
-apply to nested records too. Filtered keys are skipped on input; canonical
-names remain on output. Borrowed policy names must outlive their use.
+apply to nested records too. Filtered keys are skipped on input and output.
+
+* `name_overrides` sets the primary input and output key. To keep accepting a
+  replaced C++ name, include it in `aliases_by_name`. Both tables use static
+  string tokens and refer to fields by their C++ names.
+* `defaults_by_name` supplies missing values before validation. Explicit nulls
+  and invalid inputs never trigger a default producer.
+* Empty optional fields encode as null by default. Set `keep_nulls` to false
+  to omit them from the map.
 
 The decoder consumes one complete document, checks lengths before reading or
-allocating, and limits nesting to 64 levels. Omitted fields retain their
+allocating, and limits nesting to 64 levels. Other omitted fields retain their
 `Record{}` member defaults. Present nested maps start with their nested type's
 own defaults; selected writable field types must support value initialization.
 Identical duplicate keys replace the previous value, including
@@ -65,4 +86,4 @@ recovery policies require further contracts.
 The test build checks both directions against independent libcbor when its
 development package is discoverable through pkg-config in a native build;
 otherwise CMake emits a warning. That oracle also inspects customized filtered
-output. libcbor is never linked into the extension itself.
+output. libcbor is never linked into the mapper itself.

@@ -1,4 +1,4 @@
-/** Executable CBOR mapping guide.
+/** Executable guide to the experimental CBOR mapper.
  * Examples use C++20; the interface supports C++11 and later.
  * Search for TEST(suite, topic), or use --gtest_filter=suite.topic.
  *
@@ -54,9 +54,9 @@ TEST(basics, deserialize_record) {
   if (result) {
     EXPECT_EQ(42, result->value);
   }
-  const auto truncated =
-    omni::cbor::deserialize(omni::type<models::measurement>,
-      std::string{"\xa1", 1});
+  const auto truncated = omni::cbor::deserialize(
+    omni::type<models::measurement>,
+    std::string{"\xa1", 1});
   EXPECT_FALSE(truncated);
   if (!truncated) {
     EXPECT_EQ("expected a complete record map", truncated.error());
@@ -92,12 +92,12 @@ TEST(basics, binary_and_text) {
  * Omitted fields keep their enclosing Record{} member defaults. A present
  * nested map instead starts from that nested type's own defaults. */
 TEST(basics, optional_fields) {
-  const auto absent =
-    omni::cbor::deserialize(omni::type<models::optional_measurement>,
-      std::string{"\xa0", 1});
-  const auto null =
-    omni::cbor::deserialize(omni::type<models::optional_measurement>,
-      std::string{"\xa1\x65value\xf6", 8});
+  const auto absent = omni::cbor::deserialize(
+    omni::type<models::optional_measurement>,
+    std::string{"\xa0", 1});
+  const auto null = omni::cbor::deserialize(
+    omni::type<models::optional_measurement>,
+    std::string{"\xa1\x65value\xf6", 8});
 
   EXPECT_TRUE(absent);
   EXPECT_TRUE(null);
@@ -110,8 +110,6 @@ TEST(basics, optional_fields) {
 }
 
 namespace public_view {
-
-using namespace std::string_view_literals;
 
 struct account {
   int id;
@@ -133,7 +131,8 @@ constexpr auto account_policy =
   omni::mapping::record_policy
     .tdm_filter_fields([](auto) { return reflected_scope::public_fields; })
     .tdm_aliases_by_name([](auto) {
-      return omni::mapping::aliases_dict(std::tuple{"id"sv, "legacy"sv});
+      return std::make_tuple(std::pair{OMNI_META_STRING("id"),
+        std::tuple{OMNI_META_STRING("legacy")}});
     });
 
 constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
@@ -149,12 +148,13 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
  * record type, including records reached through vectors, maps, and optionals.
  * CBOR needs no extra numbering policy: records already have text keys.
  * The same selector configures both operations, with the same shared policy
- * usable by other protocols. Serialization always emits canonical C++ names.
- * Borrowed alias names must outlive the configured operations.
+ * usable by other protocols. By default, CBOR uses the C++ name as the key.
+ * Set name_overrides to change both input and output. To continue accepting
+ * the C++ name after renaming, list it as an alias.
+ * Use static string tokens for both the C++ key and each alias.
  *
- * C++20 designated initialization binds the selector directly. Across C++11
- * and later, use .tdm_select_policy with an updater returning the selector:
- *
+ * C++20 designated initialization binds the selector directly. In C++11
+ * and later, use .tdm_select_policy with an updater returning the selector.
  * Custom selectors delegate unmatched types to `omni::cbor::select_policy`.
  *
  * Before C++14, name the filter and updater callables as structs as well;
@@ -164,18 +164,15 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
 TEST(advanced, shared_policy) {
   const omni::cbor::serialize_t serialize{
     .select_policy = public_view::select_policy};
-  const auto deserialize = omni::cbor::deserialize.tdm_select_policy(
-    [](auto) { return public_view::select_policy; });
+  const auto deserialize = omni::cbor::deserialize.tdm_select_policy([](auto) {
+    return public_view::select_policy;
+  });
   const public_view::account source{.id = 7, .name = "Ada", .token = "private"};
 
-  EXPECT_EQ((std::string{"\xa2\x62id\x07\x64name\x63"
-                         "Ada",
-              14}),
+  EXPECT_EQ((std::string{"\xa2\x62id\x07\x64name\x63" "Ada", 14}),
     serialize(source));
   const auto result = deserialize(omni::type<public_view::account>,
-    std::string{"\xa2\x66legacy\x07\x64name\x63"
-                "Ada",
-      18});
+    std::string{"\xa2\x66legacy\x07\x64name\x63" "Ada", 18});
   EXPECT_TRUE(result);
   if (result) {
     EXPECT_EQ(7, result->id);
@@ -189,8 +186,9 @@ TEST(advanced, shared_policy) {
  * Identical duplicate keys retain the last value. A duplicate nested record
  * replaces the previous record; it does not merge their missing members. */
 TEST(advanced, alias_conflicts) {
-  const auto deserialize = omni::cbor::deserialize.tdm_select_policy(
-    [](auto) { return public_view::select_policy; });
+  const auto deserialize = omni::cbor::deserialize.tdm_select_policy([](auto) {
+    return public_view::select_policy;
+  });
   const auto conflict = deserialize(omni::type<public_view::account>,
     std::string{"\xa2\x62id\x01\x66legacy\x02", 13});
   EXPECT_FALSE(conflict);
@@ -259,8 +257,9 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
  * field validator can check absence. Nonassignable fields retain defaults
  * without individual validation. Serialization does not invoke validators. */
 TEST(advanced, validation) {
-  const auto deserialize = omni::cbor::deserialize.tdm_select_policy(
-    [](auto) { return validation::select_policy; });
+  const auto deserialize = omni::cbor::deserialize.tdm_select_policy([](auto) {
+    return validation::select_policy;
+  });
   const validation::schedule source{.windows = {{.begin = 2, .end = 7}}};
   const auto encoded = omni::cbor::serialize(source);
   EXPECT_TRUE(encoded);

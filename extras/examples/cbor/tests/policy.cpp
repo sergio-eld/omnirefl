@@ -24,8 +24,7 @@ struct nested_record {
 
 TEST(cbor_mapping, replaces_duplicate_nested_records_without_merging) {
   const auto result = omni::cbor::deserialize(omni::type_t<nested_record>{},
-    std::string{"\xa2\x65value\xa1\x64left\x01"
-                "\x65value\xa1\x65right\x02",
+    std::string{"\xa2\x65value\xa1\x64left\x01" "\x65value\xa1\x65right\x02",
       28});
   EXPECT_TRUE(result);
   if (result) {
@@ -63,14 +62,9 @@ struct public_fields {
 
 } // namespace reflected_scope
 
-auto profile_aliases(const std::tuple<> &)
-  -> std::tuple<std::tuple<omni::compat::string_view,
-    omni::compat::string_view,
-    omni::compat::string_view>> {
-  return {std::make_tuple(omni::compat::string_view{"id"},
-    omni::compat::string_view{"legacy"},
-    omni::compat::string_view{"old"})};
-}
+const auto profile_aliases =
+  omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("id"),
+    std::make_tuple(OMNI_META_STRING("legacy"), OMNI_META_STRING("old")))));
 
 struct public_selector {
   template <typename T>
@@ -79,11 +73,11 @@ struct public_selector {
     return omni::cbor::select_policy(type);
   }
 
-  auto operator()(omni::type_t<profile>) const
-    -> decltype(omni::mapping::record_policy
-        .tdm_filter_fields(
-          omni::fn::default_value<reflected_scope::public_fields>{})
-        .tdm_aliases_by_name(profile_aliases)) {
+  auto operator()(
+    omni::type_t<profile>) const -> decltype(omni::mapping::record_policy
+      .tdm_filter_fields(
+        omni::fn::default_value<reflected_scope::public_fields>{})
+      .tdm_aliases_by_name(profile_aliases)) {
     return omni::mapping::record_policy
       .tdm_filter_fields(
         omni::fn::default_value<reflected_scope::public_fields>{})
@@ -257,8 +251,9 @@ TEST_P(cbor_alias_conflicts, rejects_distinct_spellings_for_one_field) {
 
 INSTANTIATE_TEST_SUITE_P(mapping,
   cbor_alias_conflicts,
-  testing::Values(spelling_case{"CanonicalThenAlias",
-                    std::string{"\xa2\x62id\x01\x66legacy\x02", 13}},
+  testing::Values(
+    spelling_case{"CanonicalThenAlias",
+      std::string{"\xa2\x62id\x01\x66legacy\x02", 13}},
     spelling_case{"AliasThenCanonical",
       std::string{"\xa2\x66legacy\x01\x62id\x02", 13}},
     spelling_case{"TwoAliases",
@@ -315,14 +310,8 @@ TEST(cbor_validation, checks_only_the_surviving_field_value) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::checked_selector>{});
   const auto result = read(omni::type_t<cbor_test_models::window>{},
-    std::string{"\xa3\x65"
-                "begin"
-                "\x20\x65"
-                "begin"
-                "\x02"
-                "\x63"
-                "end"
-                "\x04",
+    std::string{
+      "\xa3\x65" "begin" "\x20\x65" "begin" "\x02" "\x63" "end" "\x04",
       20});
   EXPECT_TRUE(result);
   if (result) {
@@ -336,14 +325,8 @@ TEST(cbor_validation, still_rejects_an_overwritten_value_of_the_wrong_type) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::checked_selector>{});
   const auto result = read(omni::type_t<cbor_test_models::window>{},
-    std::string{"\xa3\x65"
-                "begin"
-                "\x61x\x65"
-                "begin"
-                "\x02"
-                "\x63"
-                "end"
-                "\x04",
+    std::string{
+      "\xa3\x65" "begin" "\x61x\x65" "begin" "\x02" "\x63" "end" "\x04",
       21});
   EXPECT_FALSE(result);
   if (!result) {
@@ -355,14 +338,8 @@ TEST(cbor_validation, checks_only_the_winning_nested_map_entry) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::checked_selector>{});
   const auto result = read(omni::type_t<cbor_test_models::windows>{},
-    std::string{"\xa1\x66values\xa2\x61k\xa1\x65"
-                "begin"
-                "\x05"
-                "\x61k\xa2\x65"
-                "begin"
-                "\x02\x63"
-                "end"
-                "\x07",
+    std::string{
+      "\xa1\x66values\xa2\x61k\xa1\x65" "begin" "\x05" "\x61k\xa2\x65" "begin" "\x02\x63" "end" "\x07",
       34});
   EXPECT_TRUE(result);
   if (result) {
@@ -378,21 +355,13 @@ TEST(cbor_validation, returns_field_and_record_errors) {
   const auto read = omni::cbor::deserialize.tdm_select_policy(
     omni::fn::default_value<cbor_test_models::checked_selector>{});
   const auto negative = read(omni::type_t<cbor_test_models::window>{},
-    std::string{"\xa1\x65"
-                "begin"
-                "\x20",
-      8});
+    std::string{"\xa1\x65" "begin" "\x20", 8});
   EXPECT_FALSE(negative);
   if (!negative) {
     EXPECT_EQ("negative bound", negative.error());
   }
   const auto reversed = read(omni::type_t<cbor_test_models::window>{},
-    std::string{"\xa2\x65"
-                "begin"
-                "\x05\x63"
-                "end"
-                "\x02",
-      13});
+    std::string{"\xa2\x65" "begin" "\x05\x63" "end" "\x02", 13});
   EXPECT_FALSE(reversed);
   if (!reversed) {
     EXPECT_EQ("reversed window", reversed.error());
@@ -426,6 +395,43 @@ TEST(cbor_validation, distinguishes_missing_null_and_present_optional_values) {
   }
 }
 
+struct reading {
+  omni::compat::optional<int> value;
+};
+
+TEST(cbor_policy, uses_external_keys_and_defaults_only_missing_fields) {
+  const auto key = OMNI_META_STRING("value");
+  const auto policy =
+    omni::mapping::record_policy
+      .tdm_name_overrides(omni::fn::constant(
+        std::make_tuple(std::make_pair(key, OMNI_META_STRING("v")))))
+      .tdm_aliases_by_name(omni::fn::constant(std::make_tuple(
+        std::make_pair(key, std::make_tuple(OMNI_META_STRING("old"))))))
+      .tdm_keep_nulls(omni::fn::constant(false))
+      .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
+        std::make_pair(key, omni::fn::constant(9)))));
+  const auto select = omni::fn::constant(omni::fn::constant(policy));
+  const auto write = omni::cbor::serialize.tdm_select_policy(select);
+  const auto read = omni::cbor::deserialize.tdm_select_policy(select);
+  const omni::type_t<reading> type{};
+  const std::string bytes{"\xa1\x61v\x03", 4};
+  EXPECT_EQ(bytes, write(reading{3}));
+  EXPECT_EQ(std::string{"\xa0"}, write(reading{}));
+
+  const auto supplied = read(type, bytes);
+  const auto null = read(type, "\xa1\x63old\xf6");
+  const auto missing = read(type, "\xa1\x65value\x02");
+  EXPECT_TRUE(supplied);
+  EXPECT_TRUE(null);
+  EXPECT_TRUE(missing);
+  if (supplied)
+    EXPECT_EQ(3, supplied->value);
+  if (null)
+    EXPECT_FALSE(null->value);
+  if (missing)
+    EXPECT_EQ(9, missing->value);
+}
+
 struct fixed_flags {
   const int version = 3;
   static const int cache = 99;
@@ -446,15 +452,13 @@ TEST(cbor_mapping, retains_fixed_defaults_and_checks_bit_field_ranges) {
     std::string{"\xa1\x64mode\x08", 7});
   EXPECT_FALSE(overflow);
   if (!overflow) {
-    EXPECT_EQ("value does not fit the field", overflow.error());
+    EXPECT_EQ("mode: value 8 is truncated to 0", overflow.error());
   }
 }
 
-auto invalid_aliases(const std::tuple<> &) -> std::tuple<
-  std::tuple<omni::compat::string_view, omni::compat::string_view>> {
-  return {std::make_tuple(omni::compat::string_view{"missing"},
-    omni::compat::string_view{"legacy"})};
-}
+const auto invalid_aliases =
+  omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("missing"),
+    std::make_tuple(OMNI_META_STRING("legacy")))));
 
 struct invalid_selector {
   template <typename T>

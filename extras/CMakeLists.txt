@@ -47,18 +47,13 @@ if(BUILD_EXAMPLES)
         endif()
     endif()
 
-    if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
-        add_subdirectory(extensions/cbor/examples
-            "${CMAKE_BINARY_DIR}/extensions/cbor/examples")
-    else()
-        message(STATUS "omnirefl: skipping cbor.example: extensions disabled")
-    endif()
-
     omnirefl_check_cxx20_language(_examples_has_guide_features)
 
     if(DEFINED BUILD_EXTENSIONS AND NOT BUILD_EXTENSIONS)
-        message(STATUS "omnirefl: skipping protobuf.guide: extensions disabled")
+        message(STATUS
+            "omnirefl: skipping cbor and protobuf examples: extensions disabled")
     else()
+        add_subdirectory(examples/cbor "${CMAKE_BINARY_DIR}/examples/cbor")
         add_subdirectory(examples/protobuf
             "${CMAKE_BINARY_DIR}/examples/protobuf")
     endif()
@@ -79,14 +74,6 @@ if(BUILD_EXAMPLES)
     else()
         add_subdirectory(extensions/serialization/guide
             "${CMAKE_BINARY_DIR}/extensions/serialization/guide")
-    endif()
-
-    if(_examples_has_guide_features
-        AND (NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS))
-        add_subdirectory(extensions/cbor/guide
-            "${CMAKE_BINARY_DIR}/extensions/cbor/guide")
-    else()
-        message(STATUS "omnirefl: skipping cbor.guide: extensions or C++20 unavailable")
     endif()
 
     if(_examples_has_guide_features)

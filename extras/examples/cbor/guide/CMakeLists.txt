@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 
 project(cbor.guide LANGUAGES CXX)
 
-# The CBOR extension supports C++11; preserve newer compiler defaults.
+# The CBOR mapper supports C++11; preserve newer compiler defaults.
 if(NOT DEFINED CMAKE_CXX_STANDARD
     AND CMAKE_CXX_STANDARD_COMPUTED_DEFAULT STREQUAL "98")
     set(CMAKE_CXX_STANDARD 11)
@@ -10,7 +10,8 @@ if(NOT DEFINED CMAKE_CXX_STANDARD
 endif()
 
 if(NOT TARGET omni::cbor)
-    find_package(omnirefl CONFIG REQUIRED COMPONENTS cbor)
+    find_package(omnirefl_cbor CONFIG REQUIRED
+        PATHS "${CMAKE_CURRENT_LIST_DIR}/.." NO_DEFAULT_PATH)
 endif()
 
 enable_testing()
@@ -34,7 +35,7 @@ if(NOT TARGET gtest_main)
 endif()
 
 add_executable(cbor.guide main.cpp)
-# The guide uses designated initialization; the extension stays C++11.
+# The guide uses designated initialization; the mapper stays C++11.
 set_target_properties(cbor.guide PROPERTIES
     OUTPUT_NAME cbor_guide
     CXX_STANDARD 20

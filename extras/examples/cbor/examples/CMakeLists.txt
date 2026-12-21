@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 project(cbor.example LANGUAGES CXX)
 if(NOT TARGET omni::cbor)
-    find_package(omnirefl CONFIG REQUIRED COMPONENTS cbor)
+    find_package(omnirefl_cbor CONFIG REQUIRED
+        PATHS "${CMAKE_CURRENT_LIST_DIR}/.." NO_DEFAULT_PATH)
 endif()
 add_executable(cbor.example main.cpp)
 set_target_properties(cbor.example PROPERTIES
