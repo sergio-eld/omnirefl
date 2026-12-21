@@ -30,6 +30,12 @@ namespace omni {
 namespace ryml {
 namespace cp {
 
+constexpr auto endpoint_reader = compose::with_node_check<
+  core::expect_object_node>(reflected_scope::map_object_node_t<
+  mapping::record_policy_t<decltype(mapping::record_policy.filter_fields),
+    std::tuple<>,
+    endpoint_names>>{});
+
 // C++14 supports variable-template registration and partial specialization.
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
 template <typename T>
@@ -41,11 +47,7 @@ const auto from_type<endpoint<T>> = [](auto state,
 };
 
 template <typename T>
-const auto to_type<endpoint<T>> = compose::with_node_check<
-  core::expect_object_node>(reflected_scope::map_object_node_t<
-  mapping::record_policy_t<decltype(mapping::record_policy.filter_fields),
-    std::tuple<>,
-    endpoint_names>>{});
+const auto to_type<endpoint<T>> = endpoint_reader;
 #else
 template <typename T>
 struct from_type_t<endpoint<T>> {
@@ -63,23 +65,10 @@ template <typename T>
 struct to_type_t<endpoint<T>> {
   // Delegate because the mapper is final: `.tdm_` updates return its own type
   // and cannot preserve members added by derived registrations.
-  static constexpr auto composed_mapping() -> decltype(compose::with_node_check<
-    core::expect_object_node>(reflected_scope::map_object_node_t<
-    mapping::record_policy_t<decltype(mapping::record_policy.filter_fields),
-      std::tuple<>,
-      endpoint_names>>{})) {
-    return compose::with_node_check<core::expect_object_node>(
-      reflected_scope::map_object_node_t<
-        mapping::record_policy_t<decltype(mapping::record_policy.filter_fields),
-          std::tuple<>,
-          endpoint_names>>{});
-  }
-
   template <typename... Args>
   auto operator()(Args &&...args) const
-    -> decltype(composed_mapping()(std::forward<Args>(args)...)) {
-    constexpr auto mapping = composed_mapping();
-    return mapping(std::forward<Args>(args)...);
+    -> decltype(endpoint_reader(std::forward<Args>(args)...)) {
+    return endpoint_reader(std::forward<Args>(args)...);
   }
 };
 #endif

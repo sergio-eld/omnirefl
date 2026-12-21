@@ -12,9 +12,6 @@ namespace omni {
 
 /** Check uniqueness of a tuple of static strings or keys of pair-like entries.
  * Mapped values are not inspected. */
-template <typename Dictionary>
-struct unique_keys;
-
 template <typename... Entry>
 struct unique_keys<std::tuple<Entry...>> {
   static_assert(

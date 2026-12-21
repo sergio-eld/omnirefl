@@ -381,15 +381,8 @@ struct valid_bound_record_names<std::tuple<omni::data_member_meta_t<Meta>...>,
   false> {
   using table = mapping::detail::policy_names<std::tuple<Pair...>, Names>;
   static constexpr bool value =
-    mapping::detail::all_names_known(
-      omni::detail::dictionary::key_names<sizeof...(Meta)>{
-        {omni::data_member_meta_t<Meta>::name()...}},
-      table::get())
-    && mapping::detail::unoverridden_names_clear(
-      omni::detail::dictionary::key_names<sizeof...(Meta)>{
-        {omni::data_member_meta_t<Meta>::name()...}},
-      table::override_keys(),
-      table::external_names());
+    table::matches(omni::detail::dictionary::key_names<sizeof...(Meta)>{
+      {omni::data_member_meta_t<Meta>::name()...}});
 };
 
 // The ordinary policy needs no name checks or per-field instantiation.

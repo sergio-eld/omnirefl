@@ -1983,6 +1983,27 @@ struct schema<std::string> {
 // Keep declaration order. ProtoJSON emits the first name for each number.
 using enum_symbols = std::vector<std::pair<std::string, std::int64_t>>;
 
+// protoc compares the suffix after removing the enum prefix and converting
+// underscore-separated words to PascalCase. BUSY and busy collide, but
+// un_specified and unspecified remain distinct.
+inline std::string enum_symbol_key(const std::string &name) {
+  std::string key;
+  bool first = true;
+  for (char c : name) {
+    if ('_' == c) {
+      first = true;
+      continue;
+    }
+    if (first && 'a' <= c && c <= 'z')
+      c = static_cast<char>(c - 'a' + 'A');
+    else if (!first && 'A' <= c && c <= 'Z')
+      c = static_cast<char>(c - 'A' + 'a');
+    key += c;
+    first = false;
+  }
+  return key;
+}
+
 template <typename Names>
 struct valid_enum_identifiers;
 
@@ -2055,22 +2076,23 @@ struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
       policy.aliases_by_name
         | omni::fn::each(append_enum_aliases{symbols, entry.second, number});
     }
+    std::map<std::string, const enum_symbols::value_type *> reserved;
+    for (const auto &symbol : symbols) {
+      const auto inserted =
+        reserved.emplace(enum_symbol_key(symbol.first), &symbol);
+      const auto &previous = *inserted.first->second;
+      if (!inserted.second
+        && (previous.second != symbol.second || previous.first == symbol.first))
+        return compat::unexpected<std::string>{
+          "Conflicting Protobuf enum names in " + type + ": " + previous.first
+          + " and " + symbol.first};
+    }
     output->text += "enum " + type + " {\n";
     if (values.size() != symbols.size())
       output->text += "  option allow_alias = true;\n";
     if (!values.count(0)) {
-      // protoc ignores case and trailing underscores when comparing these
-      // names. Reserve a distinct numeric suffix for the synthetic zero.
-      std::set<std::string> reserved;
-      for (const auto &symbol : symbols) {
-        std::string key;
-        for (char c : symbol.first)
-          if (c != '_')
-            key += 'A' <= c && c <= 'Z' ? static_cast<char>(c + 'a' - 'A') : c;
-        reserved.insert(key);
-      }
       std::string zero = "unspecified";
-      for (unsigned suffix = 1; reserved.count(zero); ++suffix)
+      for (unsigned suffix = 1; reserved.count(enum_symbol_key(zero)); ++suffix)
         zero = "unspecified" + std::to_string(suffix);
       output->text += "  " + type + '_' + zero + " = 0;\n";
     }

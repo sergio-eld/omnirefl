@@ -31,13 +31,15 @@ if(NOT TARGET ryml::ryml)
     set(RYML_DEFAULT_CALLBACK_USES_EXCEPTIONS OFF CACHE BOOL "" FORCE)
     set(RYML_CXX_STANDARD 11 CACHE STRING "" FORCE)
 
+    set(_serialization_ryml_patch
+        PATCH_COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
+            -P "${CMAKE_CURRENT_LIST_DIR}/patch_ryml_keys.cmake")
     # c4core assumes every C++20 standard library provides <span>.
-    set(_serialization_ryml_patch)
     if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
         _serialization_check_cxx20_span(_serialization_has_cxx20_span)
         if(NOT _serialization_has_cxx20_span)
-            set(_serialization_ryml_patch
-                PATCH_COMMAND "${CMAKE_COMMAND}"
+            list(APPEND _serialization_ryml_patch
+                COMMAND "${CMAKE_COMMAND}"
                     "-DSOURCE_DIR=<SOURCE_DIR>/ext/c4core.src"
                     -P "${CMAKE_CURRENT_LIST_DIR}/patch_c4core_span.cmake")
         endif()

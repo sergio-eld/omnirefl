@@ -60,48 +60,59 @@ struct alias_spellings<std::tuple<Names...>> {
   }
 };
 
+#if 201402L <= OMNI_CPLUSPLUS
 template <typename Names>
 constexpr bool contains_static_name(const Names &names,
-  compat::string_view name, std::size_t index = 0) {
-  return index != names.size()
-    && (same_policy_name(compat::string_view{names[index]}, name)
-      || contains_static_name(names, name, index + 1));
+  compat::string_view name) {
+  for (std::size_t i = 0; i < names.size(); ++i)
+    if (same_policy_name(compat::string_view{names[i]}, name))
+      return true;
+  return false;
 }
 
 template <typename Names, typename Keys>
-constexpr bool all_names_known(const Names &names, const Keys &keys,
-  std::size_t index = 0) {
-  return index == keys.size()
-    || (contains_static_name(names, compat::string_view{keys[index]})
-      && all_names_known(names, keys, index + 1));
+constexpr bool all_names_known(const Names &names, const Keys &keys) {
+  for (std::size_t i = 0; i < keys.size(); ++i)
+    if (!contains_static_name(names, keys[i]))
+      return false;
+  return true;
+}
+#else
+// Split both scans to bound C++11 constexpr depth even for late matches.
+template <typename Names>
+constexpr bool contains_static_name(const Names &names,
+  compat::string_view name,
+  std::size_t begin,
+  std::size_t count) {
+  return count == 0 ? false
+    : count == 1
+    ? same_policy_name(compat::string_view{names[begin]}, name)
+    : contains_static_name(names, name, begin, count / 2)
+      || contains_static_name(names,
+        name,
+        begin + count / 2,
+        count - count / 2);
 }
 
-template <typename Aliases, typename Overrides>
-struct policy_names;
+template <typename Names>
+constexpr bool contains_static_name(const Names &names,
+  compat::string_view name) {
+  return contains_static_name(names, name, 0, names.size());
+}
 
-template <typename... Pairs, typename... Overrides>
-struct policy_names<std::tuple<Pairs...>, std::tuple<Overrides...>> {
-  static constexpr auto get()
-    -> omni::detail::dictionary::key_names<
-      sizeof...(Pairs) + sizeof...(Overrides)> {
-    return {{omni::detail::dictionary::key_type<Pairs>::view()...,
-      omni::detail::dictionary::key_type<Overrides>::view()...}};
-  }
+template <typename Names, std::size_t Size>
+constexpr bool all_names_known(const Names &names,
+  const omni::detail::dictionary::key_names<Size> &keys,
+  std::size_t begin = 0,
+  std::size_t count = Size) {
+  return count == 0 ? true
+    : count == 1
+    ? contains_static_name(names, keys[begin])
+    : all_names_known(names, keys, begin, count / 2)
+      && all_names_known(names, keys, begin + count / 2, count - count / 2);
+}
 
-  static constexpr auto override_keys()
-    -> omni::detail::dictionary::key_names<sizeof...(Overrides)> {
-    return {{omni::detail::dictionary::key_type<Overrides>::view()...}};
-  }
-
-  using external_strings =
-    decltype(std::tuple_cat(std::declval<typename Pairs::second_type>()...,
-      std::declval<std::tuple<typename Overrides::second_type...>>()));
-
-  static constexpr auto external_names()
-    -> decltype(alias_spellings<external_strings>::get()) {
-    return alias_spellings<external_strings>::get();
-  }
-};
+#endif
 
 // Only newly introduced spellings can collide. An overridden original name
 // no longer participates, so swaps and aliases restoring that name are valid.
@@ -148,6 +159,38 @@ constexpr bool unoverridden_names_clear(
         begin + count / 2,
         count - count / 2);
 }
+
+template <typename Aliases, typename Overrides>
+struct policy_names;
+
+template <typename... Pairs, typename... Overrides>
+struct policy_names<std::tuple<Pairs...>, std::tuple<Overrides...>> {
+  static constexpr auto get() -> omni::detail::dictionary::key_names<
+    sizeof...(Pairs) + sizeof...(Overrides)> {
+    return {{omni::detail::dictionary::key_type<Pairs>::view()...,
+      omni::detail::dictionary::key_type<Overrides>::view()...}};
+  }
+
+  static constexpr auto override_keys()
+    -> omni::detail::dictionary::key_names<sizeof...(Overrides)> {
+    return {{omni::detail::dictionary::key_type<Overrides>::view()...}};
+  }
+
+  using external_strings =
+    decltype(std::tuple_cat(std::declval<typename Pairs::second_type>()...,
+      std::declval<std::tuple<typename Overrides::second_type...>>()));
+
+  static constexpr auto external_names()
+    -> decltype(alias_spellings<external_strings>::get()) {
+    return alias_spellings<external_strings>::get();
+  }
+
+  template <typename Names>
+  static constexpr bool matches(const Names &names) {
+    return all_names_known(names, get())
+      && unoverridden_names_clear(names, override_keys(), external_names());
+  }
+};
 
 struct original_name_from_override {
   compat::string_view external_name;

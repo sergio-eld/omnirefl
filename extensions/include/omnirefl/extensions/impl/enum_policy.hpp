@@ -43,16 +43,8 @@ template <typename Enum, typename... Pairs, typename Overrides>
 struct valid_bound_enum_policy<Enum,
   mapping::enum_policy_t<Overrides, std::tuple<Pairs...>>> {
   using table = mapping::detail::policy_names<std::tuple<Pairs...>, Overrides>;
-  static constexpr bool value =
-    mapping::detail::all_names_known(
-      enum_names<Enum>(compat::make_index_sequence<
-        omni::meta_for<Enum>::enumerators().size()>{}),
-      table::get())
-    && mapping::detail::unoverridden_names_clear(
-      enum_names<Enum>(compat::make_index_sequence<
-        omni::meta_for<Enum>::enumerators().size()>{}),
-      table::override_keys(),
-      table::external_names());
+  static constexpr bool value = table::matches(enum_names<Enum>(
+    compat::make_index_sequence<omni::meta_for<Enum>::enumerators().size()>{}));
 };
 
 } // namespace detail

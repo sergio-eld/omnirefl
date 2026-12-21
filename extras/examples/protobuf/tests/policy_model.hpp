@@ -13,6 +13,14 @@
 
 namespace wire_models {
 
+enum class priority { standard = 1, high = 2 };
+struct alert {
+  priority rank;
+};
+
+// Before C++20 the string tokens in these selectors have translation-unit
+// local provider types. Keep the selectors local to each test source too.
+namespace {
 namespace reflected_scope {
 
 // Named tokens keep lambda expressions out of C++11 unevaluated contexts.
@@ -67,11 +75,6 @@ struct default_record_policy {
   }
 };
 
-enum class priority { standard = 1, high = 2 };
-struct alert {
-  priority rank;
-};
-
 // Keep the old spelling as an alias. The synthetic zero must also avoid
 // "unspecified", which already denotes the standard priority.
 const auto priority_policy =
@@ -114,6 +117,8 @@ struct custom_select_policy {
     return omni::protobuf::message_policy.tdm_record(default_record_policy{});
   }
 };
+
+} // namespace
 
 inline custom_packet custom_sample() {
   return {7,

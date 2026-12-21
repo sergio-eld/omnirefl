@@ -157,6 +157,10 @@ struct cpp11_write_member {
     const auto name = mapping::resolve_name(Names{},
       compat::string_view{field.name()});
     child.set_key_serialized(c4::csubstr{name.data(), name.size()});
+    // YAML must retain string keys even for overrides like "42" or "true".
+    if (std::tuple_size<Names>::value
+      && name != compat::string_view{field.name()})
+      child.set_key_style(::ryml::KEY_DQUO);
     const auto state = this->context.at(child)
       .template field<compat::remove_cvref_t<Record>>(field.as_meta());
     const auto mapping = select_write_mapping(state,

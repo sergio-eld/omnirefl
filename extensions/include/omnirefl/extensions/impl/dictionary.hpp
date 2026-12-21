@@ -7,12 +7,14 @@
 #include <utility>
 
 namespace omni {
+
+template <typename Dictionary>
+struct unique_keys;
+
 namespace detail {
 namespace dictionary {
 
-using omni::compat::get;
-
-// get<0> is ill-formed for a plain string token; instantiate it only for pairs.
+// A plain string token is its own key.
 template <typename Entry,
   bool Pair = traits::is_pair_like<compat::remove_cvref_t<Entry>>::value>
 struct entry_key { using type = Entry; };
@@ -122,11 +124,11 @@ constexpr std::size_t index(compat::index_sequence<Index...>) {
 // Specializing the missing case avoids instantiating get<-1> in C++11.
 template <std::size_t Index, typename Tuple, typename Default>
 struct selected_value {
-  using type = decltype((get<1>(std::get<Index - 1>(
-    std::declval<const Tuple &>()))));
+  using type =
+    decltype((std::get<Index - 1>(std::declval<const Tuple &>()).second));
 
   static constexpr type read(const Tuple &entries, const Default &) {
-    return get<1>(std::get<Index - 1>(entries));
+    return std::get<Index - 1>(entries).second;
   }
 };
 
@@ -142,12 +144,12 @@ struct selected_value<0, Tuple, Default> {
 // Lookup's result type precedes its body-level uniqueness assertion. Select
 // the fallback for duplicate keys rather than instantiating an invalid index.
 template <typename Field, typename DefaultValue, typename... Pairs>
-using selected_value_for = selected_value<
-  unique_keys(key_names<sizeof...(Pairs)>{{key_type<Pairs>::view()...}})
-    ? index<Field, Pairs...>(compat::make_index_sequence<sizeof...(Pairs)>{})
-    : 0,
-  std::tuple<Pairs...>,
-  DefaultValue>;
+using selected_value_for =
+  selected_value<omni::unique_keys<std::tuple<Pairs...>>::value
+      ? index<Field, Pairs...>(compat::make_index_sequence<sizeof...(Pairs)>{})
+      : 0,
+    std::tuple<Pairs...>,
+    DefaultValue>;
 
 } // namespace dictionary
 } // namespace detail
