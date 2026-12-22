@@ -19,5 +19,5 @@ else()
     include("${omnirefl_DIR}/components/dependencies.cmake")
     target_link_libraries(omni::cli INTERFACE
         omni::refl tl::expected tl::optional nonstd::string-view-lite
-        mpark_variant)
+        mpark_variant tcb::span)
 endif()

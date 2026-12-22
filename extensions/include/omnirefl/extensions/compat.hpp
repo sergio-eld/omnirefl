@@ -127,6 +127,12 @@ struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
 #if defined(__cpp_lib_expected) && 202211L <= __cpp_lib_expected
 #  include <expected>
 
+#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
+#  include <span>
+#else
+#  include <tcb/span.hpp>
+#endif
+
 namespace omni {
 namespace compat {
 
