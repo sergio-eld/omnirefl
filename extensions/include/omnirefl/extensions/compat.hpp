@@ -134,24 +134,30 @@ struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
 #endif
 
 #if defined(OMNI_TOOL_RUN)
-// Consumers can include any fallback after this header even when compat
-// selects std. Register the actual types during discovery in either order.
+// Register only fallbacks visible here. Consumers that introduce another
+// fallback later are responsible for its metadata exclusions.
 #  include <omnirefl/reflected_scope.hpp>
-#  include <mpark/variant.hpp>
-#  include <nonstd/string_view.hpp>
-#  include <tcb/span.hpp>
-#  include <tl/expected.hpp>
-#  include <tl/optional.hpp>
 
-// One specialization covers the entire template. Discovery still follows
-// value_type and error_type. The variant protocol skips the wrapper itself.
-OMNI_SKIP_METADATA(mpark::monostate,
-  nonstd::string_view,
-  tcb::span<int>,
-  tl::optional<int>,
-  tl::nullopt_t,
-  tl::expected<int, int>,
-  tl::unexpected<int>);
+#  if defined(MPARK_VARIANT_HPP)
+// The variant protocol already skips the wrapper and discovers alternatives.
+OMNI_SKIP_METADATA(mpark::monostate);
+#  endif
+
+#  if defined(NONSTD_SV_LITE_H_INCLUDED)
+OMNI_SKIP_METADATA(nonstd::string_view);
+#  endif
+
+#  if defined(TCB_SPAN_HPP_INCLUDED)
+OMNI_SKIP_METADATA(tcb::span<int>);
+#  endif
+
+#  if defined(TL_OPTIONAL_HPP)
+OMNI_SKIP_METADATA(tl::optional<int>, tl::nullopt_t);
+#  endif
+
+#  if defined(TL_EXPECTED_HPP)
+OMNI_SKIP_METADATA(tl::expected<int, int>, tl::unexpected<int>);
+#  endif
 #endif
 
 #if defined(MPARK_VARIANT_HPP)
