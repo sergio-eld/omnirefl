@@ -41,7 +41,8 @@ namespace models {
 struct measurement {
   std::int32_t value;
   std::map<std::string, std::int32_t> readings;
-  omni::compat::optional<std::vector<std::uint8_t>> payload;
+  omni::compat::optional<std::int32_t> battery;
+  std::vector<std::uint8_t> payload;
 };
 
 } // namespace models
@@ -49,7 +50,7 @@ struct measurement {
 /** A type tag selects the destination record. `omni::compat::expected` holds
  * the decoded value or an owned error string.
  *
- * The record fixes "value", "readings" and "payload". The nested map takes
+ * The record fixes the top-level keys. The nested map takes
  * its sensor names from the document. The mapper also accepts integer and
  * enum keys, but the JSON oracle needs text keys.
  *
@@ -62,7 +63,7 @@ struct measurement {
  * Before C++14, replace `omni::type<T>` with `omni::type_t<T>{}`. */
 TEST(basics, deserialize_record) {
   constexpr std::string_view document =
-    R"({"payload":null,"readings":{"hall":21,"roof":8},"value":42})";
+    R"({"battery":null,"readings":{"hall":21,"roof":8},"value":42})";
   const std::vector<std::uint8_t> bytes = oracle::to_cbor(document);
   const omni::compat::expected result =
     omni::cbor::deserialize(omni::type<models::measurement>, bytes);
@@ -72,13 +73,13 @@ TEST(basics, deserialize_record) {
   EXPECT_EQ(42, result->value);
   EXPECT_EQ(expected, result->readings);
 
-  // Serialization returns an owning vector<uint8_t>. Use an independent
-  // decoder to check the text-keyed map, including the integer value.
+  // The omitted payload defaults to an empty vector. The writer emits it
+  // as an empty byte string, which JSON text cannot represent.
   const omni::compat::expected encoded = omni::cbor::serialize(*result);
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ(document, oracle::from_cbor(*encoded));
+    EXPECT_TRUE(oracle::matches_measurement(*encoded, document, {}));
 
   const omni::compat::expected truncated = omni::cbor::deserialize(
     omni::type<models::measurement>,
@@ -96,34 +97,32 @@ TEST(basics, deserialize_record) {
  * std::array. A span may supply input or a field to serialize. */
 TEST(basics, binary_and_text) {
   models::measurement source{};
-  source.payload = std::vector<std::uint8_t>{0, 0xff};
+  source.payload = {0, 0xff};
   const omni::compat::expected encoded = omni::cbor::serialize(source);
 
-  EXPECT_TRUE(encoded);
-  if (encoded)
-    EXPECT_EQ(*source.payload, oracle::binary_payload(*encoded));
+  ASSERT_TRUE(encoded);
+  constexpr std::string_view fields =
+    R"({"value":0,"readings":{},"battery":null})";
+  EXPECT_TRUE(oracle::matches_measurement(*encoded, fields, source.payload));
 }
 
-/** Null and omitted optional fields both produce a disengaged optional here.
- * Omitted fields keep their enclosing Record{} member defaults. A present
- * nested map instead starts from that nested type's own defaults. */
+/** A battery reading of zero is a reported value. A missing or null
+ * reading leaves the optional disengaged. */
 TEST(basics, optional_fields) {
-  const omni::compat::expected absent = omni::cbor::deserialize(
-    omni::type<models::measurement>,
-    oracle::to_cbor("{}"));
-  const omni::compat::expected null = omni::cbor::deserialize(
-    omni::type<models::measurement>,
-    oracle::to_cbor(R"({"payload":null})"));
+  constexpr auto type = omni::type<models::measurement>;
+  const omni::compat::expected absent =
+    omni::cbor::deserialize(type, oracle::to_cbor("{}"));
+  const omni::compat::expected null =
+    omni::cbor::deserialize(type, oracle::to_cbor(R"({"battery":null})"));
+  const omni::compat::expected zero =
+    omni::cbor::deserialize(type, oracle::to_cbor(R"({"battery":0})"));
 
-  EXPECT_TRUE(absent);
-  EXPECT_TRUE(null);
-  if (absent) {
-    EXPECT_FALSE(absent->payload);
-  }
-
-  if (null) {
-    EXPECT_FALSE(null->payload);
-  }
+  ASSERT_TRUE(absent);
+  ASSERT_TRUE(null);
+  ASSERT_TRUE(zero);
+  EXPECT_FALSE(absent->battery);
+  EXPECT_FALSE(null->battery);
+  EXPECT_EQ(0, zero->battery);
 }
 
 /** By default, the C++ field `measurement::value` becomes the CBOR map key
@@ -167,7 +166,7 @@ TEST(advanced, rename_key) {
   const omni::cbor::serialize_t write{.select_policy = device::select_policy};
 
   constexpr std::string_view document =
-    R"({"payload":null,"reading":42,"readings":{"hall":21}})";
+    R"({"battery":null,"reading":42,"readings":{"hall":21}})";
   const omni::compat::expected result =
     read(omni::type<models::measurement>, oracle::to_cbor(document));
 
@@ -181,7 +180,7 @@ TEST(advanced, rename_key) {
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ(document, oracle::from_cbor(*encoded));
+    EXPECT_TRUE(oracle::matches_measurement(*encoded, document, {}));
 }
 
 /** An alias adds a spelling for input only. Keep writing "reading" but
@@ -231,14 +230,16 @@ TEST(advanced, cddl) {
   EXPECT_EQ(R"cddl(root = {
   ? ("reading" / "value") ^ => -2147483648..2147483647,
   ? "readings": {* (tstr) => -2147483648..2147483647},
-  ? "payload": bstr / null,
+  ? "battery": -2147483648..2147483647 / null,
+  ? "payload": bstr,
 }
 )cddl",
     *input);
   EXPECT_EQ(R"cddl(root = {
   "reading": -2147483648..2147483647,
   "readings": {* (tstr) => -2147483648..2147483647},
-  "payload": bstr / null,
+  "battery": -2147483648..2147483647 / null,
+  "payload": bstr,
 }
 )cddl",
     *output);
@@ -247,7 +248,8 @@ TEST(advanced, cddl) {
     read.render_cddl(type, omni::cbor::unknown_policy::allow);
   const omni::compat::expected encoded = write(models::measurement{.value = 42,
     .readings = {{"hall", 21}},
-    .payload = {}});
+    .battery = 0,
+    .payload = {0, 0xff}});
 
   ASSERT_TRUE(open);
   ASSERT_TRUE(encoded);
@@ -390,8 +392,10 @@ TEST(advanced, validation) {
     EXPECT_EQ("reversed range", result.error());
   }
 
-  // A name conflict fails during decoding, before any field validator runs.
-  // Use the measurement policy from advanced.aliases.
+  // At compile time, the policy checks that no two fields share a spelling.
+  // Here "reading" and its alias "value" both name measurement::value.
+  // Either key is valid alone. The decoder rejects this document at runtime
+  // because it supplies both keys for the same field.
   const omni::cbor::deserialize_t read{
     .select_policy = device::accept_legacy_keys};
   const omni::compat::expected conflict = read(omni::type<models::measurement>,

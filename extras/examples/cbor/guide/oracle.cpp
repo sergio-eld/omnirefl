@@ -20,9 +20,13 @@ std::string from_cbor(omni::compat::span<const std::uint8_t> bytes) {
 }
 
 // JSON text cannot distinguish a CBOR byte string from an integer array.
-std::vector<std::uint8_t> binary_payload(
-  omni::compat::span<const std::uint8_t> bytes) {
-  return nlohmann::json::from_cbor(bytes).at("payload").get_binary();
+bool matches_measurement(omni::compat::span<const std::uint8_t> bytes,
+  omni::compat::string_view fields,
+  omni::compat::span<const std::uint8_t> payload) {
+  auto expected = nlohmann::json::parse(fields);
+  expected["payload"] =
+    nlohmann::json::binary({payload.begin(), payload.end()});
+  return nlohmann::json::from_cbor(bytes) == expected;
 }
 
 // The optional CTest oracle runs the guide in a dedicated working directory.
