@@ -633,6 +633,10 @@ Extension examples, tests, and benchmarks are grouped under `extras/extensions`.
 <!-- pages:extensions:start -->
 ## Extensions
 
+- **Compatibility** provides C++11 fallbacks for `span`, `string_view`,
+  `optional`, `variant`, and `expected`. Use
+  `find_package(omnirefl CONFIG REQUIRED COMPONENTS compat)` and link
+  `omni::compat`. Serialization includes it automatically.
 - **Serialization:** read and write JSON/YAML using existing C++ types, with
   diagnostics, field filtering, aliases, and validation. Compatible with C++11;
   see the [guide](extras/extensions/serialization/guide/main.cpp).

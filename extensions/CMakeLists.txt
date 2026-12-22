@@ -4,6 +4,7 @@ cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 if(BUILD_EXTENSIONS)
     include(dependencies.cmake)
     add_library(extensions_common INTERFACE)
+    add_library(omni::compat ALIAS extensions_common)
     target_compile_features(extensions_common INTERFACE cxx_std_11)
     target_include_directories(extensions_common INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
@@ -17,7 +18,7 @@ add_subdirectory(serialization)
 if(ENABLE_PACKAGE)
     install(DIRECTORY include/omnirefl/
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/omnirefl")
-    install(FILES dependencies.cmake patch_string_view_lite.cmake
+    install(FILES compat.cmake dependencies.cmake patch_string_view_lite.cmake
         string_view_lite-compare.patch
         DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/omnirefl/components")
 endif()

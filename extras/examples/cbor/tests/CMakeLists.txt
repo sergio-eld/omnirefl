@@ -29,6 +29,7 @@ foreach(_standard IN LISTS _supported_cpp_standards)
             AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 7))
         target_compile_options(${_target} PRIVATE -fno-exceptions)
     endif()
+    omni_reflected_target(${_target})
     if(TARGET PkgConfig::_libcbor AND NOT CMAKE_CROSSCOMPILING)
         # Compile the oracle with its caller. compat::span resolves to
         # different types in C++11 and C++20, so their ABIs differ.

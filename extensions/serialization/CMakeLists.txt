@@ -7,7 +7,7 @@ if(BUILD_EXTENSIONS)
     target_include_directories(serialization INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
     target_link_libraries(serialization INTERFACE
-        extensions_common ryml::ryml)
+        omni::compat ryml::ryml)
 endif()
 
 if(ENABLE_PACKAGE)

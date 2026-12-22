@@ -1,5 +1,4 @@
 include(FetchContent)
-include("${CMAKE_CURRENT_LIST_DIR}/../dependencies.cmake")
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
