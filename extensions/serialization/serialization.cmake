@@ -24,6 +24,5 @@ if(NOT TARGET ryml::ryml)
 endif()
 
 add_library(omni::serialization INTERFACE IMPORTED)
-target_compile_features(omni::serialization INTERFACE cxx_std_11)
 target_link_libraries(omni::serialization INTERFACE omni::compat ryml::ryml)
 set(omnirefl_serialization_FOUND TRUE)
