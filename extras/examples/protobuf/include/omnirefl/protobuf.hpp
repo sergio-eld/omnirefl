@@ -164,13 +164,6 @@ static constexpr const render_proto_t<> &render_proto =
 
 #include <omnirefl/protobuf/impl.hpp>
 
-#if defined(OMNI_TOOL_RUN)
-// Compatibility wrappers expose dependencies through value_type/error_type;
-// the mapper does not query wrapper record metadata.
-OMNI_SKIP_METADATA(omni::compat::optional<int>,
-  omni::compat::expected<int, int>);
-#endif
-
 // TODO: [medium] Decide presence-aware behavior for collection initializers:
 // values{1, 2} plus supplied values{3} decodes as {1, 2, 3}. Empty repeated
 // fields have no presence; resetting each fragment would lose earlier input.

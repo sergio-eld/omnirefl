@@ -167,12 +167,5 @@ static constexpr const deserialize_t<> &deserialize =
 #include <omnirefl/cbor/impl.hpp>
 #include <omnirefl/cbor/impl/cddl.hpp>
 
-#if defined(OMNI_TOOL_RUN)
-// Compatibility wrappers expose value_type/error_type dependencies; mapping
-// does not query their own record metadata.
-OMNI_SKIP_METADATA(omni::compat::optional<int>,
-  omni::compat::expected<int, int>);
-#endif
-
 // TODO: [medium] Define an explicit wire representation contract before
 // exposing custom type mappings, semantic tags, or indefinite-length output.

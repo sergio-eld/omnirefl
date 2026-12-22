@@ -128,3 +128,12 @@ using mpark::holds_alternative;
 
 } // namespace compat
 } // namespace omni
+
+#if defined(OMNI_TOOL_RUN)
+#  include <omnirefl/reflected_scope.hpp>
+
+// Skip all specializations of these wrappers throughout the translation unit.
+// Discovery still follows value_type and error_type to the wrapped types.
+OMNI_SKIP_METADATA(omni::compat::optional<int>,
+  omni::compat::expected<int, int>);
+#endif
