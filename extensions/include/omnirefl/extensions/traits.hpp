@@ -505,9 +505,5 @@ concept variant_like = is_variant_like<T>::value;
 // Include template-family specializations and C++11 examples; adapted types
 // need neither inheritance nor explicit registration.
 
-// FIXME: [high] [external] Remove tl_optional-emplace.patch after upstream
-// fixes emplace() calling value() under -fno-exceptions; fetched copies
-// are patched even when constructing the contained value cannot throw.
-
 } // namespace traits
 } // namespace omni

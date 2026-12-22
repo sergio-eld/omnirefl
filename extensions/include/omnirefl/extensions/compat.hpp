@@ -20,10 +20,6 @@
 #  include <omnirefl/reflected_scope.hpp>
 #endif
 
-// FIXME: [high] [external] Remove string_view_lite-compare.patch after upstream
-// fixes signed-char ordering in its comparison fallback. Fetched copies are
-// patched so UTF-8/high-byte strings use the same ordering as std::string_view.
-
 #if defined(__cpp_lib_string_view) && 201606L <= __cpp_lib_string_view
 #  include <string_view>
 #else
@@ -46,12 +42,6 @@ using nonstd::string_view;
 
 } // namespace compat
 } // namespace omni
-
-// FIXME: [medium] [external] Remove tl_optional-constexpr.patch when upstream
-// preserves C++11 constexpr constructors for trivially destructible storage.
-// Its TL_OPTIONAL_11_CONSTEXPR guard also disables constructors, although
-// C++11's implicit const applies only to member functions. Fetched copies
-// are patched; caller-provided tl::optional packages remain unchanged.
 
 #if defined(__cpp_lib_optional) && 201606L <= __cpp_lib_optional
 #  include <optional>

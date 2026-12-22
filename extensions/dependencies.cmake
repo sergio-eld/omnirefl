@@ -22,7 +22,10 @@ if(NOT TARGET tl::optional)
         STAMP_DIR "${FETCHCONTENT_BASE_DIR}/tl_optional-constexpr-stamp"
         URL https://github.com/TartanLlama/optional/archive/refs/tags/v1.1.0.tar.gz
         URL_HASH SHA256=88ece79f3de5ccaec4191951a222f95cc80c4381dafd3163bdb1ff87cedf3118
-        # Restore C++11 constexpr storage and emplace() under -fno-exceptions.
+        # FIXME: [high] [external] Drop the emplace patch once emplace()
+        # no longer calls value() under -fno-exceptions.
+        # FIXME: [medium] [external] Drop the constexpr patch once upstream
+        # restores C++11 constexpr constructors for trivial storage.
         PATCH_COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
             -DPATCH_NAME=tl_optional-emplace.patch
             -P "${CMAKE_CURRENT_LIST_DIR}/serialization/patch_tl_optional.cmake"
@@ -38,7 +41,6 @@ if(NOT TARGET nonstd::string-view-lite)
     FetchContent_Declare(string_view_lite
         URL https://github.com/nonstd-lite/string-view-lite/archive/refs/tags/v1.8.1.tar.gz
         URL_HASH SHA256=97b812275f07d02592efb092bd70366d310b2294f677644ea07828e6138b091d
-        # Keep fallback char ordering consistent with unsigned-byte memcmp.
         PATCH_COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
             -P "${CMAKE_CURRENT_LIST_DIR}/patch_string_view_lite.cmake")
     list(APPEND _extensions_dependencies string_view_lite)
