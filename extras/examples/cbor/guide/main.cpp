@@ -41,14 +41,7 @@ namespace models {
 struct measurement {
   std::int32_t value;
   std::map<std::string, std::int32_t> readings;
-};
-
-struct binary_payload {
-  std::vector<std::uint8_t> value;
-};
-
-struct optional_measurement {
-  omni::compat::optional<int> value;
+  omni::compat::optional<std::vector<std::uint8_t>> payload;
 };
 
 } // namespace models
@@ -56,7 +49,7 @@ struct optional_measurement {
 /** A type tag selects the destination record. `omni::compat::expected` holds
  * the decoded value or an owned error string.
  *
- * The record fixes the keys "value" and "readings". The nested map takes
+ * The record fixes "value", "readings" and "payload". The nested map takes
  * its sensor names from the document. The mapper also accepts integer and
  * enum keys, but the JSON oracle needs text keys.
  *
@@ -69,7 +62,7 @@ struct optional_measurement {
  * Before C++14, replace `omni::type<T>` with `omni::type_t<T>{}`. */
 TEST(basics, deserialize_record) {
   constexpr std::string_view document =
-    R"({"readings":{"hall":21,"roof":8},"value":42})";
+    R"({"payload":null,"readings":{"hall":21,"roof":8},"value":42})";
   const std::vector<std::uint8_t> bytes = oracle::to_cbor(document);
   const omni::compat::expected result =
     omni::cbor::deserialize(omni::type<models::measurement>, bytes);
@@ -102,12 +95,13 @@ TEST(basics, deserialize_record) {
  * such as vector<int> encode as arrays. Decode into a vector or an exact-size
  * std::array. A span may supply input or a field to serialize. */
 TEST(basics, binary_and_text) {
-  const models::binary_payload source{.value = {0, 0xff}};
+  models::measurement source{};
+  source.payload = std::vector<std::uint8_t>{0, 0xff};
   const omni::compat::expected encoded = omni::cbor::serialize(source);
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ(source.value, oracle::binary_value(*encoded));
+    EXPECT_EQ(*source.payload, oracle::binary_payload(*encoded));
 }
 
 /** Null and omitted optional fields both produce a disengaged optional here.
@@ -115,20 +109,20 @@ TEST(basics, binary_and_text) {
  * nested map instead starts from that nested type's own defaults. */
 TEST(basics, optional_fields) {
   const omni::compat::expected absent = omni::cbor::deserialize(
-    omni::type<models::optional_measurement>,
+    omni::type<models::measurement>,
     oracle::to_cbor("{}"));
   const omni::compat::expected null = omni::cbor::deserialize(
-    omni::type<models::optional_measurement>,
-    oracle::to_cbor(R"({"value":null})"));
+    omni::type<models::measurement>,
+    oracle::to_cbor(R"({"payload":null})"));
 
   EXPECT_TRUE(absent);
   EXPECT_TRUE(null);
   if (absent) {
-    EXPECT_FALSE(absent->value);
+    EXPECT_FALSE(absent->payload);
   }
 
   if (null) {
-    EXPECT_FALSE(null->value);
+    EXPECT_FALSE(null->payload);
   }
 }
 
@@ -172,8 +166,10 @@ TEST(advanced, rename_key) {
   const omni::cbor::deserialize_t read{.select_policy = device::select_policy};
   const omni::cbor::serialize_t write{.select_policy = device::select_policy};
 
-  const omni::compat::expected result = read(omni::type<models::measurement>,
-    oracle::to_cbor(R"({"reading":42,"readings":{"hall":21}})"));
+  constexpr std::string_view document =
+    R"({"payload":null,"reading":42,"readings":{"hall":21}})";
+  const omni::compat::expected result =
+    read(omni::type<models::measurement>, oracle::to_cbor(document));
 
   EXPECT_TRUE(result);
   if (!result)
@@ -185,8 +181,7 @@ TEST(advanced, rename_key) {
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ(R"({"reading":42,"readings":{"hall":21}})",
-      oracle::from_cbor(*encoded));
+    EXPECT_EQ(document, oracle::from_cbor(*encoded));
 }
 
 /** An alias adds a spelling for input only. Keep writing "reading" but
@@ -236,20 +231,23 @@ TEST(advanced, cddl) {
   EXPECT_EQ(R"cddl(root = {
   ? ("reading" / "value") ^ => -2147483648..2147483647,
   ? "readings": {* (tstr) => -2147483648..2147483647},
+  ? "payload": bstr / null,
 }
 )cddl",
     *input);
   EXPECT_EQ(R"cddl(root = {
   "reading": -2147483648..2147483647,
   "readings": {* (tstr) => -2147483648..2147483647},
+  "payload": bstr / null,
 }
 )cddl",
     *output);
 
   const omni::compat::expected open =
     read.render_cddl(type, omni::cbor::unknown_policy::allow);
-  const omni::compat::expected encoded =
-    write(models::measurement{.value = 42, .readings = {{"hall", 21}}});
+  const omni::compat::expected encoded = write(models::measurement{.value = 42,
+    .readings = {{"hall", 21}},
+    .payload = {}});
 
   ASSERT_TRUE(open);
   ASSERT_TRUE(encoded);
@@ -330,9 +328,8 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, range>) {
     return omni::mapping::record_policy
       .tdm_validate_fields([](auto) {
-        return omni::mapping::validators_dict(
-          std::pair{"begin"sv, omni::fn::expect::non_negative},
-          std::pair{"end"sv, omni::fn::expect::non_negative});
+        return std::tuple{std::pair{"begin"sv, omni::fn::expect::non_negative},
+          std::pair{"end"sv, omni::fn::expect::non_negative}};
       })
       .tdm_finalize([](auto) { return ordered; });
   } else {

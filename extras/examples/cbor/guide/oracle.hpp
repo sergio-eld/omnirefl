@@ -12,7 +12,7 @@ std::vector<std::uint8_t> to_cbor(omni::compat::string_view json);
 
 std::string from_cbor(omni::compat::span<const std::uint8_t> bytes);
 
-std::vector<std::uint8_t> binary_value(
+std::vector<std::uint8_t> binary_payload(
   omni::compat::span<const std::uint8_t> bytes);
 
 void save_cddl_examples(omni::compat::string_view input,

@@ -81,7 +81,7 @@ struct windows {
   std::map<std::string, window> values;
 };
 
-const auto field_checks = omni::fn::constant(omni::mapping::validators_dict(
+const auto field_checks = omni::fn::constant(std::make_tuple(
   std::make_pair(OMNI_META_STRING("begin"), omni::fn::expect::non_negative),
   std::make_pair(OMNI_META_STRING("end"), omni::fn::expect::non_negative)));
 
@@ -118,7 +118,7 @@ auto require_present(omni::compat::optional<window> v)
 }
 
 const auto required_policy = omni::mapping::record_policy.tdm_validate_fields(
-  omni::fn::constant(omni::mapping::validators_dict(
+  omni::fn::constant(std::make_tuple(
     std::make_pair(OMNI_META_STRING("value"), &require_present))));
 
 struct required_selector: checked_selector {
@@ -411,8 +411,8 @@ TEST(cbor_policy, uses_external_keys_and_defaults_only_missing_fields) {
       .tdm_aliases_by_name(omni::fn::constant(std::make_tuple(
         std::make_pair(key, std::make_tuple(OMNI_META_STRING("old"))))))
       .tdm_keep_nulls(omni::fn::constant(false))
-      .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
-        std::make_pair(key, omni::fn::constant(9)))));
+      .tdm_defaults_by_name(omni::fn::constant(
+        std::make_tuple(std::make_pair(key, omni::fn::constant(9)))));
   const auto select = omni::fn::constant(omni::fn::constant(policy));
   const auto write = omni::cbor::serialize.tdm_select_policy(select);
   const auto read = omni::cbor::deserialize.tdm_select_policy(select);
