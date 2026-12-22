@@ -3,10 +3,6 @@
 #include <omnirefl/compat.hpp>
 #include <omnirefl/traits.hpp>
 
-#if defined(OMNI_TOOL_RUN)
-#  include <omnirefl/reflected_scope.hpp>
-#endif
-
 #if defined(__has_include)
 #  if __has_include(<version>)
 #    include <version>
@@ -33,24 +29,8 @@
 
 #if defined(__cpp_lib_variant)
 #  include <variant>
-#endif
-
-#if !defined(__cpp_lib_variant) || defined(MPARK_VARIANT_HPP)
+#else
 #  include <mpark/variant.hpp>
-#  if defined(OMNI_TOOL_RUN)
-// MPark can coexist with std::variant, even when compat uses std::monostate.
-OMNI_SKIP_METADATA(mpark::monostate);
-#  endif
-
-// Register the fallback or MPark explicitly included before this header.
-// Qualified specializations follow the selected std or Omni declarations.
-template <typename... Alternative>
-struct omni::variant_size<mpark::variant<Alternative...>>:
-    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
-
-template <std::size_t Index, typename... Alternative>
-struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
-    std::tuple_element<Index, std::tuple<Alternative...>> {};
 #endif
 
 // The extensions use expected's monadic operations, not just value storage.
@@ -64,6 +44,38 @@ struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
 #  include <span>
 #else
 #  include <tcb/span.hpp>
+#endif
+
+#if defined(OMNI_TOOL_RUN)
+// Consumers can include any fallback after this header even when compat
+// selects std. Register the actual types during discovery in either order.
+#  include <omnirefl/reflected_scope.hpp>
+#  include <mpark/variant.hpp>
+#  include <nonstd/string_view.hpp>
+#  include <tcb/span.hpp>
+#  include <tl/expected.hpp>
+#  include <tl/optional.hpp>
+
+// One specialization covers the entire template. Discovery still follows
+// value_type and error_type. The variant protocol skips the wrapper itself.
+OMNI_SKIP_METADATA(mpark::monostate,
+  nonstd::string_view,
+  tcb::span<int>,
+  tl::optional<int>,
+  tl::nullopt_t,
+  tl::expected<int, int>,
+  tl::unexpected<int>);
+#endif
+
+#if defined(MPARK_VARIANT_HPP)
+// Qualified specializations follow the selected std or Omni declarations.
+template <typename... Alternative>
+struct omni::variant_size<mpark::variant<Alternative...>>:
+    std::integral_constant<std::size_t, sizeof...(Alternative)> {};
+
+template <std::size_t Index, typename... Alternative>
+struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
+    std::tuple_element<Index, std::tuple<Alternative...>> {};
 #endif
 
 namespace omni {
@@ -136,14 +148,3 @@ using mpark::holds_alternative;
 
 } // namespace compat
 } // namespace omni
-
-#if defined(OMNI_TOOL_RUN)
-// One specialization covers the entire template. Discovery still follows
-// value_type and error_type. The variant protocol already skips its wrapper.
-OMNI_SKIP_METADATA(omni::compat::span<int>,
-  omni::compat::string_view,
-  omni::compat::optional<int>,
-  omni::compat::nullopt_t,
-  omni::compat::expected<int, int>,
-  omni::compat::unexpected<int>);
-#endif
