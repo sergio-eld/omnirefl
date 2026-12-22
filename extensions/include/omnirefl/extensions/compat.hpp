@@ -130,29 +130,63 @@ struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
 namespace omni {
 namespace compat {
 
-#if defined(__cpp_lib_optional) && 201606L <= __cpp_lib_optional
 using std::optional;
 using std::nullopt;
 using std::nullopt_t;
 using std::make_optional;
+
+} // namespace compat
+} // namespace omni
 #else
+#  include <tl/optional.hpp>
+#  if defined(OMNI_TOOL_RUN)
+OMNI_SKIP_METADATA(tl::optional<int>, tl::nullopt_t);
+#  endif
+
+namespace omni {
+namespace compat {
+
 using tl::optional;
 using tl::nullopt;
 using tl::nullopt_t;
 using tl::make_optional;
-#endif
 
 } // namespace compat
 } // namespace omni
+#endif
 
 #if defined(__cpp_lib_variant)
 #  include <variant>
+
+namespace omni {
+namespace compat {
+
+using std::variant;
+using std::monostate;
+using std::visit;
+using std::get_if;
+using std::holds_alternative;
+
+} // namespace compat
+} // namespace omni
 #else
 #  include <mpark/variant.hpp>
 #  if defined(OMNI_TOOL_RUN)
 // The variant protocol already skips the wrapper and discovers alternatives.
 OMNI_SKIP_METADATA(mpark::monostate);
 #  endif
+
+namespace omni {
+namespace compat {
+
+using mpark::variant;
+using mpark::monostate;
+using mpark::visit;
+using mpark::get_if;
+using mpark::holds_alternative;
+
+} // namespace compat
+} // namespace omni
 #endif
 
 #if defined(MPARK_VARIANT_HPP)
@@ -165,6 +199,10 @@ template <std::size_t Index, typename... Alternative>
 struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
     std::tuple_element<Index, std::tuple<Alternative...>> {};
 #endif
+
+// The extensions use expected's monadic operations, not just value storage.
+#if defined(__cpp_lib_expected) && 202211L <= __cpp_lib_expected
+#  include <expected>
 
 namespace omni {
 namespace compat {
