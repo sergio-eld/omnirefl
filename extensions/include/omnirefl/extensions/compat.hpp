@@ -3,6 +3,10 @@
 #include <omnirefl/compat.hpp>
 #include <omnirefl/traits.hpp>
 
+#if defined(OMNI_TOOL_RUN)
+#  include <omnirefl/reflected_scope.hpp>
+#endif
+
 #if defined(__has_include)
 #  if __has_include(<version>)
 #    include <version>
