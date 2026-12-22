@@ -127,36 +127,31 @@ struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
 #if defined(__cpp_lib_expected) && 202211L <= __cpp_lib_expected
 #  include <expected>
 
-#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
-#  include <span>
+namespace omni {
+namespace compat {
+
+#if defined(__cpp_lib_optional) && 201606L <= __cpp_lib_optional
+using std::optional;
+using std::nullopt;
+using std::nullopt_t;
+using std::make_optional;
 #else
-#  include <tcb/span.hpp>
+using tl::optional;
+using tl::nullopt;
+using tl::nullopt_t;
+using tl::make_optional;
 #endif
 
-#if defined(OMNI_TOOL_RUN)
-// Register only fallbacks visible here. Consumers that introduce another
-// fallback later are responsible for its metadata exclusions.
-#  include <omnirefl/reflected_scope.hpp>
+} // namespace compat
+} // namespace omni
 
-#  if defined(MPARK_VARIANT_HPP)
+#if defined(__cpp_lib_variant)
+#  include <variant>
+#else
+#  include <mpark/variant.hpp>
+#  if defined(OMNI_TOOL_RUN)
 // The variant protocol already skips the wrapper and discovers alternatives.
 OMNI_SKIP_METADATA(mpark::monostate);
-#  endif
-
-#  if defined(NONSTD_SV_LITE_H_INCLUDED)
-OMNI_SKIP_METADATA(nonstd::string_view);
-#  endif
-
-#  if defined(TCB_SPAN_HPP_INCLUDED)
-OMNI_SKIP_METADATA(tcb::span<int>);
-#  endif
-
-#  if defined(TL_OPTIONAL_HPP)
-OMNI_SKIP_METADATA(tl::optional<int>, tl::nullopt_t);
-#  endif
-
-#  if defined(TL_EXPECTED_HPP)
-OMNI_SKIP_METADATA(tl::expected<int, int>, tl::unexpected<int>);
 #  endif
 #endif
 
