@@ -15,61 +15,78 @@
 #  endif
 #endif
 
+#if defined(OMNI_TOOL_RUN)
+// Only the fallbacks selected here get automatic metadata exclusions.
+#  include <omnirefl/reflected_scope.hpp>
+#endif
+
+// FIXME: [high] [external] Remove string_view_lite-compare.patch after upstream
+// fixes signed-char ordering in its comparison fallback. Fetched copies are
+// patched so UTF-8/high-byte strings use the same ordering as std::string_view.
+
 #if defined(__cpp_lib_string_view) && 201606L <= __cpp_lib_string_view
 #  include <string_view>
 #else
 #  include <nonstd/string_view.hpp>
+#  if defined(OMNI_TOOL_RUN)
+OMNI_SKIP_METADATA(nonstd::string_view);
+#  endif
 #endif
+
+namespace omni {
+namespace compat {
+
+#if defined(__cpp_lib_string_view) && 201606L <= __cpp_lib_string_view
+using std::basic_string_view;
+using std::string_view;
+#else
+using nonstd::basic_string_view;
+using nonstd::string_view;
+#endif
+
+} // namespace compat
+} // namespace omni
+
+// FIXME: [medium] [external] Remove tl_optional-constexpr.patch when upstream
+// preserves C++11 constexpr constructors for trivially destructible storage.
+// Its TL_OPTIONAL_11_CONSTEXPR guard also disables constructors, although
+// C++11's implicit const applies only to member functions. Fetched copies
+// are patched; caller-provided tl::optional packages remain unchanged.
 
 #if defined(__cpp_lib_optional) && 201606L <= __cpp_lib_optional
 #  include <optional>
 #else
 #  include <tl/optional.hpp>
+#  if defined(OMNI_TOOL_RUN)
+OMNI_SKIP_METADATA(tl::optional<int>, tl::nullopt_t);
+#  endif
 #endif
+
+namespace omni {
+namespace compat {
+
+#if defined(__cpp_lib_optional) && 201606L <= __cpp_lib_optional
+using std::optional;
+using std::nullopt;
+using std::nullopt_t;
+using std::make_optional;
+#else
+using tl::optional;
+using tl::nullopt;
+using tl::nullopt_t;
+using tl::make_optional;
+#endif
+
+} // namespace compat
+} // namespace omni
 
 #if defined(__cpp_lib_variant)
 #  include <variant>
 #else
 #  include <mpark/variant.hpp>
-#endif
-
-// The extensions use expected's monadic operations, not just value storage.
-#if defined(__cpp_lib_expected) && 202211L <= __cpp_lib_expected
-#  include <expected>
-#else
-#  include <tl/expected.hpp>
-#endif
-
-#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
-#  include <span>
-#else
-#  include <tcb/span.hpp>
-#endif
-
-#if defined(OMNI_TOOL_RUN)
-// Register only fallbacks visible here. Consumers that introduce another
-// fallback later are responsible for its metadata exclusions.
-#  include <omnirefl/reflected_scope.hpp>
-
-#  if defined(MPARK_VARIANT_HPP)
+#  if defined(OMNI_TOOL_RUN)
 // The variant protocol already skips the wrapper and discovers alternatives.
 OMNI_SKIP_METADATA(mpark::monostate);
-#  endif
-
-#  if defined(NONSTD_SV_LITE_H_INCLUDED)
-OMNI_SKIP_METADATA(nonstd::string_view);
-#  endif
-
-#  if defined(TCB_SPAN_HPP_INCLUDED)
-OMNI_SKIP_METADATA(tcb::span<int>);
-#  endif
-
-#  if defined(TL_OPTIONAL_HPP)
-OMNI_SKIP_METADATA(tl::optional<int>, tl::nullopt_t);
-#  endif
-
-#  if defined(TL_EXPECTED_HPP)
-OMNI_SKIP_METADATA(tl::expected<int, int>, tl::unexpected<int>);
 #  endif
 #endif
 
@@ -87,47 +104,6 @@ struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
 namespace omni {
 namespace compat {
 
-#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
-using std::as_bytes;
-using std::byte;
-using std::span;
-#else
-// FIXME: [high] TCB implements as_bytes with reinterpret_cast. Indexing
-// across the resulting view relies on object representation access that
-// older C++ wording does not guarantee (WG21 P1839).
-using tcb::as_bytes;
-using tcb::byte;
-using tcb::span;
-#endif
-
-#if defined(__cpp_lib_string_view) && 201606L <= __cpp_lib_string_view
-using std::basic_string_view;
-using std::string_view;
-#else
-using nonstd::basic_string_view;
-using nonstd::string_view;
-#endif
-
-#if defined(__cpp_lib_optional) && 201606L <= __cpp_lib_optional
-using std::optional;
-using std::nullopt;
-using std::nullopt_t;
-using std::make_optional;
-#else
-using tl::optional;
-using tl::nullopt;
-using tl::nullopt_t;
-using tl::make_optional;
-#endif
-
-#if defined(__cpp_lib_expected) && 202211L <= __cpp_lib_expected
-using std::expected;
-using std::unexpected;
-#else
-using tl::expected;
-using tl::unexpected;
-#endif
-
 #if defined(__cpp_lib_variant)
 using std::variant;
 using std::monostate;
@@ -142,15 +118,57 @@ using mpark::get_if;
 using mpark::holds_alternative;
 #endif
 
-// FIXME: [high] [external] Remove string_view_lite-compare.patch after upstream
-// fixes signed-char ordering in its comparison fallback. Fetched copies are
-// patched so UTF-8/high-byte strings use the same ordering as std::string_view.
+} // namespace compat
+} // namespace omni
 
-// FIXME: [medium] [external] Remove tl_optional-constexpr.patch when upstream
-// preserves C++11 constexpr constructors for trivially destructible storage.
-// Its TL_OPTIONAL_11_CONSTEXPR guard also disables constructors, although
-// C++11's implicit const applies only to member functions. Fetched copies
-// are patched; caller-provided tl::optional packages remain unchanged.
+// The extensions use expected's monadic operations, not just value storage.
+#if defined(__cpp_lib_expected) && 202211L <= __cpp_lib_expected
+#  include <expected>
+#else
+#  include <tl/expected.hpp>
+#  if defined(OMNI_TOOL_RUN)
+OMNI_SKIP_METADATA(tl::expected<int, int>, tl::unexpected<int>);
+#  endif
+#endif
+
+namespace omni {
+namespace compat {
+
+#if defined(__cpp_lib_expected) && 202211L <= __cpp_lib_expected
+using std::expected;
+using std::unexpected;
+#else
+using tl::expected;
+using tl::unexpected;
+#endif
+
+} // namespace compat
+} // namespace omni
+
+#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
+#  include <span>
+#else
+#  include <tcb/span.hpp>
+#  if defined(OMNI_TOOL_RUN)
+OMNI_SKIP_METADATA(tcb::span<int>);
+#  endif
+#endif
+
+namespace omni {
+namespace compat {
+
+#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
+using std::as_bytes;
+using std::byte;
+using std::span;
+#else
+// FIXME: [high] TCB implements as_bytes with reinterpret_cast. Indexing
+// across the resulting view relies on object representation access that
+// older C++ wording does not guarantee (WG21 P1839).
+using tcb::as_bytes;
+using tcb::byte;
+using tcb::span;
+#endif
 
 } // namespace compat
 } // namespace omni
