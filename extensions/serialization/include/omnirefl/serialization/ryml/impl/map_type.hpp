@@ -371,9 +371,18 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename T, typename State),
 auto map_floating_point_t::operator()(State context, const T &value) const
   -> ::ryml::NodeRef {
   auto node = context.node();
-  // Preserve enough significant digits to recover the original value.
-  node.set_serialized(c4::fmt::real(value,
-    std::numeric_limits<T>::max_digits10, c4::FTOA_FLEX));
+  // Allow room for the sign, decimal point, exponent and trailing .0.
+  constexpr int digits = std::numeric_limits<T>::max_digits10;
+  char text[digits + 12];
+  auto size = c4::to_chars(c4::to_substr(text),
+    c4::fmt::real(value, digits, c4::FTOA_FLEX));
+
+  // An integer token would select int when reading variant<int, double>.
+  if (c4::csubstr{text, size}.first_not_of("-0123456789") == c4::csubstr::npos) {
+    text[size++] = '.';
+    text[size++] = '0';
+  }
+  node.set_serialized(c4::csubstr{text, size});
   return node;
 }
 

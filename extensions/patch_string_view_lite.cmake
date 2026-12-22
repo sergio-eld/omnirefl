@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.18.2)
 find_package(Git REQUIRED QUIET)
 
-# Without builtin memcmp, the fallback compares signed char values, ordering
-# UTF-8/high-byte text differently from std::string_view.
+# FIXME: [high] [external] Drop this patch once the fallback compares
+# unsigned bytes like std::string_view when builtin memcmp is unavailable.
 set(_patch "${CMAKE_CURRENT_LIST_DIR}/string_view_lite-compare.patch")
 # FetchContent may live inside the caller's checkout. Stop repository discovery
 # before its parent so git apply cannot silently skip dependency-relative paths.

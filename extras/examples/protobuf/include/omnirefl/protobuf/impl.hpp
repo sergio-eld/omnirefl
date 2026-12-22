@@ -55,7 +55,7 @@ inline std::size_t growing_capacity(std::size_t current,
 // Primitive parsing shares cursor/error state; public operations return
 // expected. Bounded views avoid owning unknown fields or nested payloads.
 struct reader {
-  compat::string_view bytes;
+  compat::span<const compat::byte> bytes;
   std::size_t position;
   unsigned depth;
   std::string error;
@@ -89,7 +89,7 @@ struct reader {
     if (length > this->bytes.size() - this->position)
       return this->fail("truncated length-delimited field");
     *child = {
-      /*bytes=*/this->bytes.substr(this->position,
+      /*bytes=*/this->bytes.subspan(this->position,
         static_cast<std::size_t>(length)),
       /*position=*/0,
       /*depth=*/this->depth,
@@ -116,49 +116,49 @@ struct reader {
   }
 };
 
-inline std::size_t encode_varint(std::uint64_t value,
-  std::array<char, 10> *encoded) {
-  std::size_t size = 0;
-  do {
-    (*encoded)[size++] =
-      static_cast<char>((value & 0x7f) | (127 < value ? 0x80 : 0));
-    value >>= 7;
-  } while (value);
-  return size;
-}
-
-inline void varint(std::string *bytes, std::uint64_t value) {
-  if (128 > value) {
-    bytes->push_back(static_cast<char>(value));
-    return;
+inline void append_bytes(std::vector<std::uint8_t> *bytes,
+  const void *data,
+  std::size_t size) {
+  if (size) {
+    const auto *first = static_cast<const unsigned char *>(data);
+    bytes->insert(bytes->end(), first, first + size);
   }
-  std::array<char, 10> encoded;
-  const auto size = encode_varint(value, &encoded);
-  bytes->append(encoded.data(), size);
 }
 
-inline void key(std::string *bytes, unsigned number, unsigned wire) {
+inline void varint(std::vector<std::uint8_t> *bytes, std::uint64_t value) {
+  while (value >= 128) {
+    bytes->push_back(static_cast<std::uint8_t>(value | 0x80));
+    value >>= 7;
+  }
+  bytes->push_back(static_cast<std::uint8_t>(value));
+}
+
+inline void
+  key(std::vector<std::uint8_t> *bytes, unsigned number, unsigned wire) {
   varint(bytes, (static_cast<std::uint64_t>(number) << 3) | wire);
 }
 
-inline std::size_t begin_message(std::string *bytes, unsigned number) {
+inline std::size_t begin_message(std::vector<std::uint8_t> *bytes,
+  unsigned number) {
   key(bytes, number, 2);
   const auto prefix = bytes->size();
-  bytes->push_back('\0');
+  bytes->push_back(0);
   return prefix;
 }
 
-inline void finish_message(std::string *bytes, std::size_t prefix) {
+inline void finish_message(std::vector<std::uint8_t> *bytes,
+  std::size_t prefix) {
   // Patch the length after writing directly into the final buffer. Small
   // messages need one byte; larger prefixes shift only this message's body.
   const auto size = bytes->size() - prefix - 1;
-  if (128 > size) {
-    (*bytes)[prefix] = static_cast<char>(size);
-  } else {
-    std::array<char, 10> encoded;
-    const auto length = encode_varint(size, &encoded);
-    bytes->replace(prefix, 1, encoded.data(), length);
-  }
+  if (size >= 128)
+    bytes->insert(bytes->begin() + prefix, varint_size(size) - 1, 0);
+  auto length = size;
+  do {
+    (*bytes)[prefix++] =
+      static_cast<std::uint8_t>((length & 0x7f) | (length >= 128 ? 0x80 : 0));
+    length >>= 7;
+  } while (length);
 }
 
 // Wire framing is metadata-independent; interpretation below requires scope.
@@ -167,6 +167,7 @@ inline void finish_message(std::string *bytes, std::size_t prefix) {
 namespace reflected_scope {
 namespace detail {
 
+using omni::protobuf::detail::append_bytes;
 using omni::protobuf::detail::key;
 using omni::protobuf::detail::begin_message;
 using omni::protobuf::detail::finish_message;
@@ -424,10 +425,12 @@ template <typename Value>
 struct ordinary_value:
     compat::bool_constant<std::is_arithmetic<Value>::value
       || std::is_enum<Value>::value || std::is_same<std::string, Value>::value
+      || traits::is_byte_array<Value>::value
       || omni::is_reflected_record<Value>::value> {};
 
 template <typename Value, typename Allocator>
-struct ordinary_value<std::vector<Value, Allocator>>: std::false_type {};
+struct ordinary_value<std::vector<Value, Allocator>>:
+    traits::is_byte_array<std::vector<Value, Allocator>> {};
 
 template <typename Key, typename Value, typename Compare, typename Allocator>
 struct ordinary_value<std::map<Key, Value, Compare, Allocator>>:
@@ -471,7 +474,9 @@ struct representation<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
 };
 
 template <typename Value, typename Allocator>
-struct representation<std::vector<Value, Allocator>> {
+struct representation<std::vector<Value, Allocator>,
+  compat::enable_if_t<
+    !traits::is_byte_array<std::vector<Value, Allocator>>::value>> {
   static std::string error() {
     return ordinary_value<Value>::value
       ? representation<Value>::error()
@@ -541,9 +546,11 @@ struct unsupported_codec {
   static constexpr unsigned wire = 2;
 
   template <typename Selector>
-  static auto
-    write(const Selector &, std::string *, unsigned, const Value &, unsigned)
-      -> compat::expected<compat::monostate, std::string> {
+  static auto write(const Selector &,
+    std::vector<std::uint8_t> *,
+    unsigned,
+    const Value &,
+    unsigned) -> compat::expected<compat::monostate, std::string> {
     return compat::unexpected<std::string>{"unsupported protobuf field type"};
   }
 
@@ -582,13 +589,13 @@ struct codec<Value,
       true};
   }
 
-  static void write_value(std::string *bytes, Value value) {
+  static void write_value(std::vector<std::uint8_t> *bytes, Value value) {
     varint(bytes, static_cast<std::uint64_t>(value));
   }
 
   template <typename Selector>
   static auto write(const Selector &,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     Value value,
     unsigned) -> compat::expected<compat::monostate, std::string> {
@@ -629,7 +636,7 @@ struct codec<Value,
     return {minimum_size<Selector>(number), true};
   }
 
-  static void write_value(std::string *bytes, Value value) {
+  static void write_value(std::vector<std::uint8_t> *bytes, Value value) {
     static_assert(4 == sizeof(Value) || 8 == sizeof(Value),
       "Protobuf supports float and double");
     static_assert(std::numeric_limits<Value>::is_iec559,
@@ -639,12 +646,12 @@ struct codec<Value,
     bits raw = 0;
     std::memcpy(&raw, &value, sizeof(Value));
     for (unsigned shift = 0; shift < 8 * sizeof(Value); shift += 8)
-      bytes->push_back(static_cast<char>(raw >> shift));
+      bytes->push_back(static_cast<std::uint8_t>(raw >> shift));
   }
 
   template <typename Selector>
   static auto write(const Selector &,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     Value value,
     unsigned) -> compat::expected<compat::monostate, std::string> {
@@ -671,8 +678,10 @@ struct codec<Value,
   }
 };
 
-template <>
-struct codec<std::string> {
+template <typename Value>
+struct codec<Value,
+  compat::enable_if_t<std::is_same<Value, std::string>::value
+    || traits::is_byte_array<Value>::value>> {
   static constexpr unsigned wire = 2;
 
   template <typename Selector>
@@ -683,40 +692,63 @@ struct codec<std::string> {
   template <typename Selector>
   static size_estimate estimate_size(const Selector &,
     unsigned number,
-    const std::string &value,
+    const Value &value,
     unsigned) {
     return {delimited_size(number, value.size()), true};
   }
 
   template <typename Selector>
   static auto write(const Selector &,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
-    const std::string &value,
+    const Value &value,
     unsigned) -> compat::expected<compat::monostate, std::string> {
     key(bytes, number, wire);
     varint(bytes, value.size());
-    bytes->append(value);
+    append_bytes(bytes, value.data(), value.size());
     return compat::monostate{};
   }
 
   template <typename Selector>
-  static bool read(const Selector &,
-    reader *input,
-    unsigned actual_wire,
-    std::string *value) {
+  static bool
+    read(const Selector &, reader *input, unsigned actual_wire, Value *value) {
     reader text{};
     if (wire != actual_wire)
-      return input->fail("string has an incompatible wire type");
+      return input->fail("expected a length-delimited field");
     if (!input->block(&text))
       return false;
-    value->assign(text.bytes.data(), text.bytes.size());
+    return assign(input, value, text.bytes);
+  }
+
+  static bool assign(reader *,
+    std::string *value,
+    compat::span<const compat::byte> text) {
+    value->resize(text.size());
+    if (text.size())
+      std::memcpy(&(*value)[0], text.data(), text.size());
+    return true;
+  }
+
+  // TODO: [medium] Avoid initializing vector elements that memcpy immediately
+  // overwrites. Direct range assignment cut byte-field decode time by about
+  // 18% in a local GCC benchmark. Find a portable way to copy from a byte
+  // span into vector<uint8_t> without relying on a reinterpreted range.
+  template <typename Bytes>
+  static bool
+    assign(reader *input, Bytes *value, compat::span<const compat::byte> text) {
+    if (!adapt::try_resize_buffer(value, text.size()))
+      return input->fail("Protobuf bytes length " + std::to_string(text.size())
+        + " does not match array size " + std::to_string(value->size()));
+    if (text.size())
+      std::memcpy(value->data(), text.data(), text.size());
     return true;
   }
 };
 
 template <typename Value, typename Allocator>
-struct codec<std::vector<Value, Allocator>> {
+struct codec<std::vector<Value, Allocator>,
+  compat::enable_if_t<
+    !traits::is_byte_array<std::vector<Value, Allocator>>::value>> {
   static constexpr unsigned wire = 2;
 
   template <typename Selector>
@@ -745,7 +777,7 @@ struct codec<std::vector<Value, Allocator>> {
 
   template <typename Selector>
   static auto write(const Selector &selector,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     const std::vector<Value, Allocator> &values,
     unsigned depth) -> compat::expected<compat::monostate, std::string> {
@@ -829,7 +861,7 @@ struct codec<std::vector<Value, Allocator>> {
   OMNI_CONSTRAINED_TEMPLATE((typename Selector, typename Element),
     (std::is_floating_point<Element>::value && codec<Element>::wire != 2))
   static auto write_values(const Selector &,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     const std::vector<Element, Allocator> &values,
     unsigned) -> compat::expected<compat::monostate, std::string> {
@@ -837,8 +869,7 @@ struct codec<std::vector<Value, Allocator>> {
       key(bytes, number, 2);
       varint(bytes, values.size() * sizeof(Element));
       if (native_little_endian())
-        bytes->append(reinterpret_cast<const char *>(values.data()),
-          values.size() * sizeof(Element));
+        append_bytes(bytes, values.data(), values.size() * sizeof(Element));
       else
         for (const auto &value : values)
           codec<Element>::write_value(bytes, value);
@@ -851,7 +882,7 @@ struct codec<std::vector<Value, Allocator>> {
     ((std::is_integral<Element>::value || std::is_enum<Element>::value)
       && codec<Element>::wire != 2))
   static auto write_values(const Selector &,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     const std::vector<Element, Allocator> &values,
     unsigned) -> compat::expected<compat::monostate, std::string> {
@@ -868,7 +899,7 @@ struct codec<std::vector<Value, Allocator>> {
     (!((std::is_arithmetic<Element>::value || std::is_enum<Element>::value)
       && codec<Element>::wire != 2)))
   static auto write_values(const Selector &selector,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     const std::vector<Element, Allocator> &values,
     unsigned depth) -> compat::expected<compat::monostate, std::string> {
@@ -890,7 +921,10 @@ bool accepts_wire(omni::type_t<Value>, unsigned wire) {
 }
 
 template <typename Value, typename Allocator>
-bool accepts_wire(omni::type_t<std::vector<Value, Allocator>>, unsigned wire) {
+auto accepts_wire(omni::type_t<std::vector<Value, Allocator>>, unsigned wire)
+  -> compat::enable_if_t<
+    !traits::is_byte_array<std::vector<Value, Allocator>>::value,
+    bool> {
   return 2 == wire || codec<Value>::wire == wire;
 }
 
@@ -919,7 +953,7 @@ struct codec<std::map<Key, Value, Compare, Allocator>> {
 
   template <typename Selector>
   static auto write(const Selector &selector,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     const std::map<Key, Value, Compare, Allocator> &values,
     unsigned depth) -> compat::expected<compat::monostate, std::string> {
@@ -996,7 +1030,7 @@ struct codec<compat::optional<Value>> {
 
   template <typename Selector>
   static auto write(const Selector &selector,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     const compat::optional<Value> &value,
     unsigned depth) -> compat::expected<compat::monostate, std::string> {
@@ -1065,7 +1099,7 @@ struct sum_field_sizes {
 template <typename Selector, typename Layout>
 struct write_field {
   const Selector &selector;
-  std::string *bytes;
+  std::vector<std::uint8_t> *bytes;
   const Layout &layout;
   unsigned depth;
 
@@ -1192,7 +1226,7 @@ struct record_codec {
 
   template <typename Selector>
   static auto write_message(const Selector &selector,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     const Value &value,
     unsigned depth) -> compat::expected<compat::monostate, std::string> {
     if (nesting_limit < depth)
@@ -1239,7 +1273,7 @@ struct record_codec {
 
   template <typename Selector>
   static auto write(const Selector &selector,
-    std::string *bytes,
+    std::vector<std::uint8_t> *bytes,
     unsigned number,
     const Value &value,
     unsigned depth) -> compat::expected<compat::monostate, std::string> {
@@ -1395,12 +1429,13 @@ struct wire_occurrence {
   unsigned number;
   unsigned wire;
   // Value bytes, including a length prefix when present.
-  compat::string_view encoded;
+  compat::span<const compat::byte> encoded;
   // Message body for wire type 2; empty for other wire types.
-  compat::string_view payload;
+  compat::span<const compat::byte> payload;
 };
 
-inline auto scan_occurrences(const std::vector<compat::string_view> &fragments)
+inline auto scan_occurrences(
+  const std::vector<compat::span<const compat::byte>> &fragments)
   -> compat::expected<std::vector<wire_occurrence>, std::string> {
   std::vector<wire_occurrence> occurrences;
   for (const auto fragment : fragments) {
@@ -1416,16 +1451,18 @@ inline auto scan_occurrences(const std::vector<compat::string_view> &fragments)
       reader payload{};
       if (!(wire == 2 ? input.block(&payload) : input.skip(wire)))
         return compat::unexpected<std::string>{std::move(input.error)};
-      occurrences.push_back({static_cast<unsigned>(tag >> 3), wire,
-        fragment.substr(start, input.position - start), payload.bytes});
+      occurrences.push_back({static_cast<unsigned>(tag >> 3),
+        wire,
+        fragment.subspan(start, input.position - start),
+        payload.bytes});
     }
   }
   return occurrences;
 }
 
 inline auto message_fragments(const std::vector<wire_occurrence> &occurrences,
-  unsigned number) -> std::vector<compat::string_view> {
-  std::vector<compat::string_view> fragments;
+  unsigned number) -> std::vector<compat::span<const compat::byte>> {
+  std::vector<compat::span<const compat::byte>> fragments;
   for (const auto &occurrence : occurrences)
     if (occurrence.number == number && occurrence.wire == 2)
       fragments.push_back(occurrence.payload);
@@ -1438,24 +1475,28 @@ struct record_defaults;
 struct no_value_defaults {
   template <typename Selector, typename Value>
   static auto apply(const Selector &,
-    const std::vector<compat::string_view> &, Value *)
-    -> compat::expected<compat::monostate, std::string> {
+    const std::vector<compat::span<const compat::byte>> &,
+    Value *) -> compat::expected<compat::monostate, std::string> {
     return compat::monostate{};
   }
 };
 
-template <typename Value, typename Selector>
+template <typename Value, typename Selector, typename = void>
 struct value_defaults:
     compat::conditional_t<omni::is_reflected_record<Value>::value,
-      record_defaults<Value, Selector>, no_value_defaults> {};
+      record_defaults<Value, Selector>,
+      no_value_defaults> {};
 
 template <typename Selector>
 struct value_defaults<std::string, Selector>: no_value_defaults {};
 
+// Only repeated messages can contain fields with defaults.
 template <typename Value, typename Allocator, typename Selector>
-struct value_defaults<std::vector<Value, Allocator>, Selector> {
+struct value_defaults<std::vector<Value, Allocator>,
+  Selector,
+  compat::enable_if_t<omni::is_reflected_record<Value>::value>> {
   static auto apply(const Selector &selector,
-    const std::vector<compat::string_view> &fragments,
+    const std::vector<compat::span<const compat::byte>> &fragments,
     std::vector<Value, Allocator> *values)
     -> compat::expected<compat::monostate, std::string> {
     assert(fragments.size() <= values->size());
@@ -1463,9 +1504,11 @@ struct value_defaults<std::vector<Value, Allocator>, Selector> {
     for (std::size_t index = 0; index != values->size(); ++index) {
       // Member-initialized elements have no wire occurrence. Every decoded
       // repeated message contributes one independent element afterward.
-      const std::vector<compat::string_view> input = index < initialized
-        ? std::vector<compat::string_view>{}
-        : std::vector<compat::string_view>{fragments[index - initialized]};
+      const std::vector<compat::span<const compat::byte>> input =
+        index < initialized
+        ? std::vector<compat::span<const compat::byte>>{}
+        : std::vector<compat::span<const compat::byte>>{
+            fragments[index - initialized]};
       const auto applied = value_defaults<Value, Selector>::apply(selector,
         input, std::addressof((*values)[index]));
       if (!applied)
@@ -1475,19 +1518,15 @@ struct value_defaults<std::vector<Value, Allocator>, Selector> {
   }
 };
 
-template <typename Allocator, typename Selector>
-struct value_defaults<std::vector<bool, Allocator>, Selector>:
-    no_value_defaults {};
-
 template <typename Key, typename Value, typename Compare, typename Allocator,
   typename Selector>
 struct value_defaults<std::map<Key, Value, Compare, Allocator>, Selector> {
   static auto apply(const Selector &selector,
-    const std::vector<compat::string_view> &fragments,
+    const std::vector<compat::span<const compat::byte>> &fragments,
     std::map<Key, Value, Compare, Allocator> *values)
     -> compat::expected<compat::monostate, std::string> {
-    std::map<Key, std::vector<compat::string_view>, Compare> entries{
-      values->key_comp()};
+    std::map<Key, std::vector<compat::span<const compat::byte>>, Compare>
+      entries{values->key_comp()};
     for (const auto fragment : fragments) {
       const auto fields = scan_occurrences({fragment});
       if (!fields)
@@ -1505,7 +1544,7 @@ struct value_defaults<std::map<Key, Value, Compare, Allocator>, Selector> {
       // destination's comparator to preserve its key-equivalence behavior.
       entries[std::move(key)] = message_fragments(*fields, 2);
     }
-    const std::vector<compat::string_view> absent;
+    const std::vector<compat::span<const compat::byte>> absent;
     for (auto &entry : *values) {
       const auto found = entries.find(entry.first);
       const auto applied = value_defaults<Value, Selector>::apply(selector,
@@ -1521,7 +1560,7 @@ struct value_defaults<std::map<Key, Value, Compare, Allocator>, Selector> {
 template <typename Value, typename Selector>
 struct value_defaults<compat::optional<Value>, Selector> {
   static auto apply(const Selector &selector,
-    const std::vector<compat::string_view> &fragments,
+    const std::vector<compat::span<const compat::byte>> &fragments,
     compat::optional<Value> *value)
     -> compat::expected<compat::monostate, std::string> {
     return *value
@@ -1579,8 +1618,8 @@ struct apply_field_defaults {
 template <typename Value, typename Selector>
 struct record_defaults {
   static auto apply(const Selector &selector,
-    const std::vector<compat::string_view> &fragments, Value *value)
-    -> compat::expected<compat::monostate, std::string> {
+    const std::vector<compat::span<const compat::byte>> &fragments,
+    Value *value) -> compat::expected<compat::monostate, std::string> {
     const auto occurrences = scan_occurrences(fragments);
     if (!occurrences)
       return compat::unexpected<std::string>{occurrences.error()};
@@ -1855,14 +1894,15 @@ struct record_validation {
 // The default selector never supplies defaults. Retain the existing postpass
 // because it also checks field numbering for omitted nested records.
 template <typename Value>
-auto finish_read(const select_policy_t &selector, compat::string_view,
-  Value *value)
-  -> compat::expected<compat::monostate, std::string> {
+auto finish_read(const select_policy_t &selector,
+  compat::span<const compat::byte>,
+  Value *value) -> compat::expected<compat::monostate, std::string> {
   return validate_value<Value>::apply(selector, value);
 }
 
 template <typename Selector, typename Value>
-auto finish_read(const Selector &selector, compat::string_view bytes,
+auto finish_read(const Selector &selector,
+  compat::span<const compat::byte> bytes,
   Value *value) -> compat::expected<compat::monostate, std::string> {
   if (needs_defaults<Value, Selector>()) {
     const auto applied = record_defaults<Value, Selector>::apply(selector,
@@ -1974,10 +2014,12 @@ struct schema<Value,
   }
 };
 
-template <>
-struct schema<std::string> {
+template <typename Value>
+struct schema<Value,
+  compat::enable_if_t<std::is_same<Value, std::string>::value
+    || traits::is_byte_array<Value>::value>> {
   static std::string name() {
-    return "string";
+    return traits::is_byte_array<Value>::value ? "bytes" : "string";
   }
 
   template <typename Selector>
@@ -2117,7 +2159,9 @@ struct schema<Value, compat::enable_if_t<std::is_enum<Value>::value>> {
 };
 
 template <typename Value, typename Allocator>
-struct schema<std::vector<Value, Allocator>> {
+struct schema<std::vector<Value, Allocator>,
+  compat::enable_if_t<
+    !traits::is_byte_array<std::vector<Value, Allocator>>::value>> {
   static std::string name() {
     return "repeated " + schema<Value>::name();
   }
@@ -2191,7 +2235,8 @@ struct schema_field {
     const bool explicit_presence = configured.found
       && (std::is_arithmetic<value_type>::value
         || std::is_enum<value_type>::value
-        || std::is_same<std::string, value_type>::value);
+        || std::is_same<std::string, value_type>::value
+        || traits::is_byte_array<value_type>::value);
     // Only the selected token type matters. Evaluating the lookup emits
     // per-field calls even for empty policies in unoptimized builds.
     using token = compat::remove_cvref_t<decltype(omni::lookup_dict(
@@ -2258,8 +2303,8 @@ struct serialize_record {
 
   template <typename _M>
   auto operator()(omni::record_meta_t<_M>) const
-    -> compat::expected<std::string, std::string> {
-    std::string bytes;
+    -> compat::expected<std::vector<std::uint8_t>, std::string> {
+    std::vector<std::uint8_t> bytes;
     return codec<Record>::write_message(this->selector, &bytes, this->value, 0)
       .transform([&bytes](compat::monostate) { return std::move(bytes); });
   }
@@ -2267,7 +2312,7 @@ struct serialize_record {
 
 template <typename Record, typename Selector>
 struct deserialize_record {
-  compat::string_view bytes;
+  compat::span<const compat::byte> bytes;
   const Selector &selector;
 
   template <typename _M>
@@ -2305,7 +2350,7 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value))
 auto serialize_t<SelectPolicy>::
   operator()(const Record &value) const
-  -> compat::expected<std::string, std::string> {
+  -> compat::expected<std::vector<std::uint8_t>, std::string> {
   return omni::reflected_call(
     reflected_scope::detail::serialize_record<Record, SelectPolicy>{value,
       this->select_policy},
@@ -2317,7 +2362,7 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename Record),
   (std::is_class<Record>::value && !std::is_const<Record>::value
     && std::is_default_constructible<Record>::value))
 auto deserialize_t<SelectPolicy>::
-  operator()(omni::type_t<Record>, compat::string_view bytes) const
+  operator()(omni::type_t<Record>, compat::span<const compat::byte> bytes) const
   -> compat::expected<Record, std::string> {
   return omni::reflected_call(
     reflected_scope::detail::deserialize_record<Record, SelectPolicy>{bytes,

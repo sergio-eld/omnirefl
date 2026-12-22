@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.18.2)
+
+string(RANDOM suffix)
+set(dir "${CMAKE_CURRENT_BINARY_DIR}/cddl-${suffix}")
+file(MAKE_DIRECTORY "${dir}")
+set(ENV{OMNI_CBOR_CDDL_EXAMPLES} 1)
+execute_process(COMMAND "${GUIDE}" --gtest_filter=advanced.cddl
+    WORKING_DIRECTORY "${dir}" RESULT_VARIABLE status)
+if(NOT status EQUAL 0)
+    message(FATAL_ERROR "Cannot generate CBOR guide examples")
+endif()
+
+function(check_schema schema)
+    foreach(sample IN ITEMS written legacy missing conflict extra invalid)
+        execute_process(COMMAND "${CDDL}" "${schema}.cddl" validate "${sample}.cbor"
+            WORKING_DIRECTORY "${dir}" RESULT_VARIABLE status ERROR_VARIABLE error)
+        if(sample IN_LIST ARGN)
+            if(NOT status EQUAL 0)
+                message(FATAL_ERROR "${schema} rejected ${sample}: ${error}")
+            endif()
+        elseif(NOT error MATCHES "CDDL validation failure" OR status EQUAL 0)
+            message(FATAL_ERROR "${schema} should reject ${sample}: ${error}")
+        endif()
+    endforeach()
+endfunction()
+
+check_schema(output written)
+check_schema(input written legacy missing)
+check_schema(open written legacy missing extra)
+file(REMOVE_RECURSE "${dir}")

@@ -4,7 +4,7 @@ enable_testing()
 get_filename_component(omnirefl_PROJECTS_DIR
     "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 if(NOT TARGET omni::tool)
-    find_package(omnirefl CONFIG REQUIRED)
+    find_package(omnirefl CONFIG REQUIRED COMPONENTS compat)
 endif()
 
 include("${omnirefl_PROJECTS_DIR}/cmake/toolchain_checks.cmake")
@@ -41,6 +41,8 @@ if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
     if(OMNI_TEST_SUITE STREQUAL "full")
         add_subdirectory("${omnirefl_PROJECTS_DIR}/examples/protobuf/tests"
             examples/protobuf)
+        add_subdirectory("${omnirefl_PROJECTS_DIR}/examples/cbor/tests"
+            examples/cbor)
     endif()
     add_subdirectory("${omnirefl_PROJECTS_DIR}/extensions/serialization/tests"
         extensions/serialization)

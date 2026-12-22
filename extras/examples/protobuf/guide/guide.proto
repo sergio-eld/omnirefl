@@ -10,4 +10,5 @@ message models__packet {
   models__location origin = 3;
   repeated int32 samples = 4;
   map<string, int32> scores = 5;
+  bytes payload = 6;
 }

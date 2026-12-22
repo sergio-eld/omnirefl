@@ -33,6 +33,7 @@ struct unique_keys<std::tuple<Entry...>> {
 
 namespace omni {
 
+// REFACTORME: [high] Rename lookup_dict to describe the lookup by field name.
 /** Select a unique static-key pair's mapped value by field metadata or binding.
  * Missing entries return `fallback`; the tuple and fallback must outlive use
  * of the returned reference. */

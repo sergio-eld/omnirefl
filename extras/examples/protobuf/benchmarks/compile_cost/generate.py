@@ -34,7 +34,7 @@ calls = {
 }
 ''',
     'write': '''auto map(const record &value)
-  -> omni::compat::expected<std::string, std::string> {
+  -> omni::compat::expected<std::vector<std::uint8_t>, std::string> {
   return omni::protobuf::serialize(value);
 }
 ''',

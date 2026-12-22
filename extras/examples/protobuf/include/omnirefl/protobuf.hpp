@@ -10,12 +10,15 @@
 // contract; expected<Record, string> cannot preserve successful warnings.
 // Accept expected-returning validators until that contract is available.
 
+#include <omnirefl/extensions/byte_array.hpp>
 #include <omnirefl/protobuf/policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
 
+#include <cstdint>
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace omni {
 namespace protobuf {
@@ -30,13 +33,13 @@ struct serialize_t final:
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_select_policy;
 
-  /** serialize :: Record -> expected<bytes, string>
+  /** serialize :: Record -> expected<vector<uint8_t>, string>
    * Nested records use the same .select_policy selector.
    * See \ref message_policy_t for numbering and field selection. */
   OMNI_CONSTRAINED_TEMPLATE((typename Record),
     (std::is_class<Record>::value && !std::is_const<Record>::value))
   auto operator()(const Record &value) const
-    -> compat::expected<std::string, std::string>;
+    -> compat::expected<std::vector<std::uint8_t>, std::string>;
 
 // Before C++17, aggregate bases need constructors for tdm_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
@@ -60,7 +63,8 @@ struct deserialize_t final:
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
   using tdm_provider::tdm_select_policy;
 
-  /** deserialize :: (type<Record>, bytes) -> expected<Record, string>
+  /** deserialize :: (type<Record>, byte_array_like | string_view) ->
+   * expected<Record, string>
    * Unknown fields are skipped; last singular/map entries win. Repeated
    * values append, while occurrences of a singular embedded message merge.
    * Missing fields use record_policy.defaults_by_name or Record{} defaults.
@@ -72,8 +76,30 @@ struct deserialize_t final:
   OMNI_CONSTRAINED_TEMPLATE((typename Record),
     (std::is_class<Record>::value && !std::is_const<Record>::value
       && std::is_default_constructible<Record>::value))
-  auto operator()(omni::type_t<Record>, compat::string_view bytes) const
+  auto operator()(omni::type_t<Record>,
+    compat::span<const compat::byte> bytes) const
     -> compat::expected<Record, std::string>;
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Record),
+    (std::is_class<Record>::value && !std::is_const<Record>::value
+      && std::is_default_constructible<Record>::value))
+  auto operator()(omni::type_t<Record> type, compat::string_view bytes) const
+    -> compat::expected<Record, std::string> {
+    return (*this)(type,
+      compat::as_bytes(compat::span<const char>{bytes.data(), bytes.size()}));
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE((typename Record, typename Source),
+    (std::is_class<Record>::value && !std::is_const<Record>::value
+      && std::is_default_constructible<Record>::value
+      && traits::is_byte_array<Source>::value))
+  auto operator()(omni::type_t<Record> type, const Source &source) const
+    -> compat::expected<Record, std::string> {
+    using element = compat::range_value_t<Source>;
+    return (*this)(type,
+      compat::as_bytes(
+        compat::span<const element>{source.data(), source.size()}));
+  }
 
 // Before C++17, aggregate bases need constructors for tdm_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
@@ -137,13 +163,6 @@ static constexpr const render_proto_t<> &render_proto =
 } // namespace omni
 
 #include <omnirefl/protobuf/impl.hpp>
-
-#if defined(OMNI_TOOL_RUN)
-// Compatibility wrappers expose dependencies through value_type/error_type;
-// the mapper does not query wrapper record metadata.
-OMNI_SKIP_METADATA(omni::compat::optional<int>,
-  omni::compat::expected<int, int>);
-#endif
 
 // TODO: [medium] Decide presence-aware behavior for collection initializers:
 // values{1, 2} plus supplied values{3} decodes as {1, 2, 3}. Empty repeated

@@ -8,6 +8,7 @@
 
 #include <omnirefl/compat.hpp>
 #include <omnirefl/traits.hpp>
+#include <omnirefl/functional/impl/field_name.hpp>
 #include <omnirefl/functional/lookup_table.hpp>
 
 #include <cstddef>
@@ -905,20 +906,6 @@ constexpr auto diff_by_values(Left &&left, Right &&)
         std::tuple_size<compat::remove_cvref_t<Left>>::value>>::type{});
 }
 
-constexpr bool same_field_name(const char *left, const char *right) noexcept {
-  return *left == *right
-    && ('\0' == *left || same_field_name(left + 1, right + 1));
-}
-
-template <typename Field>
-struct field_name_key {};
-
-template <typename Left, typename Right>
-constexpr bool operator==(field_name_key<Left>, field_name_key<Right>) {
-  return same_field_name(compat::remove_cvref_t<Left>::name(),
-    compat::remove_cvref_t<Right>::name());
-}
-
 // An empty result lets `each` remain constexpr under C++11 while preserving
 // its discard-only semantics.
 struct discard_result {
@@ -1278,6 +1265,13 @@ constexpr not_predicate_t<Predicate> not_(Predicate) {
   return {};
 }
 
+/** Negate a stateless predicate, including a composed expression. */
+OMNI_CONSTRAINED_TEMPLATE((typename Predicate),
+  (detail::is_predicate<Predicate>::value))
+constexpr not_predicate_t<Predicate> operator!(Predicate predicate) {
+  return not_(predicate);
+}
+
 /// Accept every type or value in compile-time predicate composition.
 template <typename>
 using always_true_t = std::true_type;
@@ -1365,16 +1359,50 @@ static constexpr const predicate_t<is_assignable_t> &is_assignable =
   compat::detail::shared_state<predicate_t<is_assignable_t>>::value;
 #endif
 
-/** QoL key projection for comparing reflected fields by name. */
+/** Project a field name for `diff_by` or match it in a compile-time filter.
+ * Pass a static string token, e.g.
+ * `!field_name.starts_with(OMNI_META_STRING("_"))`. Matching uses the C++ name,
+ * including when a mapping overrides its spelling. */
 // TODO: Constrain Field to reflected field metadata or field bindings.
 // TODO: Consider a predicate for assignment through a particular binding;
 // is_assignable checks only the declared field type.
-struct field_name {
+struct field_name_t {
   template <typename Field>
   constexpr detail::field_name_key<Field> operator()() const {
     return {};
   }
+
+  template <typename Pattern>
+  constexpr auto equals(Pattern) const
+    -> predicate_t<detail::field_name_matches<Pattern>::template equals> {
+    return {};
+  }
+
+  template <typename Pattern>
+  constexpr auto starts_with(Pattern) const
+    -> predicate_t<detail::field_name_matches<Pattern>::template starts_with> {
+    return {};
+  }
+
+  template <typename Pattern>
+  constexpr auto ends_with(Pattern) const
+    -> predicate_t<detail::field_name_matches<Pattern>::template ends_with> {
+    return {};
+  }
+
+  template <typename Pattern>
+  constexpr auto contains(Pattern) const
+    -> predicate_t<detail::field_name_matches<Pattern>::template contains> {
+    return {};
+  }
 };
+
+#if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
+inline constexpr field_name_t field_name{};
+#else
+static constexpr const field_name_t &field_name =
+  compat::detail::shared_state<field_name_t>::value;
+#endif
 
 /**
  * Select left tuple elements unmatched by any right tuple element.

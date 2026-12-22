@@ -19,7 +19,7 @@
  *   advanced.record_validation - nested finalization after message merging
  *
  * Limitations
- * Groups, extensions, oneofs, zig-zag sint types, and distinct bytes fields
+ * Groups, extensions, oneofs and zig-zag sint types
  * are not implemented. Custom byte representations need an explicit schema
  * contract. UTF-8 and narrow C++ integer range checks remain incomplete.
  * Enums require a fixed underlying type: `enum class` or an explicit `: type`.
@@ -42,6 +42,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -92,6 +93,7 @@ struct packet {
   location origin;
   std::vector<int> samples;
   std::map<std::string, int> scores;
+  std::vector<std::uint8_t> payload;
 
   bool operator==(const packet &) const = default;
 };
@@ -117,6 +119,7 @@ message models__packet {
   models__location origin = 3;
   repeated int32 samples = 4;
   map<string, int32> scores = 5;
+  bytes payload = 6;
 }
 )proto";
 
@@ -128,10 +131,10 @@ message models__packet {
   }
 
   // Adapt Google's Boolean parsing API to an owned value or error.
-  static auto read_google(const std::string &bytes)
+  static auto read_google(omni::compat::span<const std::uint8_t> bytes)
     -> omni::compat::expected<models__packet, std::string> {
     models__packet message;
-    if (!message.ParseFromString(bytes)) {
+    if (!message.ParseFromArray(bytes.data(), static_cast<int>(bytes.size()))) {
       // Google versions return either an owning string or a string view.
       const auto name = message.GetTypeName();
       return omni::compat::unexpected<std::string>{
@@ -158,6 +161,7 @@ TEST_F(basics, round_trip_record) {
     .origin = {.city = "Oslo", .count = 4},
     .samples = {1, -2, 300},
     .scores = {{"alpha", 7}, {"beta", -1}},
+    .payload = {0, 0xff},
   };
 
   const omni::compat::expected bytes = omni::protobuf::serialize(source);
@@ -177,6 +181,13 @@ TEST_F(basics, round_trip_record) {
   EXPECT_TRUE(std::ranges::equal(source.samples, intermediary->samples()))
     << "Expected samples: " << testing::PrintToString(source.samples)
     << "\nGoogle message: " << intermediary->DebugString();
+  // Google stores bytes in a string. Compare the unsigned octets.
+  EXPECT_TRUE(std::ranges::equal(source.payload,
+    intermediary->payload(),
+    {},
+    {},
+    [](char c) { return static_cast<std::uint8_t>(c); }));
+
   // Google's map iteration order is unspecified.
   EXPECT_TRUE(std::ranges::is_permutation(source.scores,
     intermediary->scores(),
@@ -186,6 +197,8 @@ TEST_F(basics, round_trip_record) {
     << "Expected scores: " << testing::PrintToString(source.scores)
     << "\nGoogle message: " << intermediary->DebugString();
 
+  // deserialize borrows a byte_array_like range (including std::span),
+  // std::string or std::string_view for the duration of the call.
   const omni::compat::expected result = omni::protobuf::deserialize(
     omni::type<models::packet>,
     intermediary->SerializeAsString());
@@ -272,7 +285,7 @@ inline constexpr auto
  * specialize the `cp::field_numbers_t<Record>` nullary callable instead.
  * Use canonical C++ names as keys. */
 TEST(advanced, registered_field_numbers) {
-  const std::string bytes{"\x88\x01\x07", 3};
+  const std::vector<std::uint8_t> bytes{0x88, 1, 7};
   EXPECT_EQ(bytes, omni::protobuf::serialize(registered_numbers::counter{7}));
   const omni::compat::expected result =
     omni::protobuf::deserialize(omni::type<registered_numbers::counter>, bytes);
@@ -354,7 +367,8 @@ TEST(advanced, shared_policy) {
     .token = "not-public"};
 
   const omni::compat::expected bytes = serialize(source);
-  EXPECT_EQ((std::string{"\x88\x01\x07\x12\x03" "Ada", 8}), bytes);
+  EXPECT_EQ((std::vector<std::uint8_t>{0x88, 1, 7, 0x12, 3, 'A', 'd', 'a'}),
+    bytes);
   if (!bytes)
     return;
   const omni::compat::expected result =
