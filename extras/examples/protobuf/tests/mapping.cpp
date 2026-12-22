@@ -1,6 +1,7 @@
 #include "model.hpp"
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <gtest/gtest.h>
 #include <map>
 #include <omnirefl/protobuf.hpp>
@@ -252,10 +253,9 @@ TEST(protobuf_mapping, exchanges_packed_and_unpacked_floating_point_values) {
     "\x00\x00\x00\x00\x00\x00\x00\xc0", 28};
   const auto bytes = omni::protobuf::serialize(source);
 
-  EXPECT_TRUE(bytes);
-  if (bytes)
-    EXPECT_EQ(std::vector<std::uint8_t>(expected.begin(), expected.end()),
-      *bytes);
+  ASSERT_TRUE(bytes) << bytes.error();
+  ASSERT_EQ(expected.size(), bytes->size());
+  EXPECT_EQ(0, std::memcmp(expected.data(), bytes->data(), expected.size()));
 
   // Another packed float block, an unpacked double, and an empty block append
   // to the preceding repetitions without overwriting them.
@@ -357,10 +357,13 @@ TEST(protobuf_mapping, accepts_scalar_payloads_at_the_message_depth_limit) {
   }
   const auto result =
     omni::protobuf::deserialize(omni::type_t<recursive_message>{}, input);
-  EXPECT_TRUE(result) << result.error();
-  if (result)
-    EXPECT_EQ(std::vector<std::uint8_t>(canonical.begin(), canonical.end()),
-      omni::protobuf::serialize(*result));
+  ASSERT_TRUE(result) << result.error();
+  const auto encoded = omni::protobuf::serialize(*result);
+
+  ASSERT_TRUE(encoded) << encoded.error();
+  ASSERT_EQ(canonical.size(), encoded->size());
+  EXPECT_EQ(0,
+    std::memcmp(canonical.data(), encoded->data(), canonical.size()));
 }
 
 TEST(protobuf_mapping, bounds_nested_map_messages_consistently) {
@@ -393,7 +396,7 @@ TEST(protobuf_mapping, rejects_every_truncated_length_delimited_value) {
   for (std::size_t cut = 1; cut < encoded->size(); ++cut) {
     SCOPED_TRACE(cut);
     EXPECT_FALSE(omni::protobuf::deserialize(omni::type_t<text_record>{},
-      std::vector<std::uint8_t>(encoded->begin(), encoded->begin() + cut)));
+      omni::compat::span<const std::uint8_t>{encoded->data(), cut}));
   }
 }
 

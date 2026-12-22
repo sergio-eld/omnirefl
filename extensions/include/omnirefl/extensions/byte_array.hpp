@@ -9,30 +9,7 @@
 #include <utility>
 #include <vector>
 
-#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
-#  include <span>
-#else
-#  include <tcb/span.hpp>
-#endif
-
 namespace omni {
-namespace compat {
-
-#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
-using std::as_bytes;
-using std::byte;
-using std::span;
-#else
-// FIXME: [high] TCB implements as_bytes with reinterpret_cast. Indexing
-// across the resulting view relies on object representation access that
-// older C++ wording does not guarantee (WG21 P1839).
-using tcb::as_bytes;
-using tcb::byte;
-using tcb::span;
-#endif
-
-} // namespace compat
-
 namespace traits {
 
 /** A sized contiguous range of uint8_t or std::byte. */

@@ -13,7 +13,8 @@ struct message {
   std::vector<std::uint8_t> data;
 };
 
-void print_bytes(const char *label, const std::vector<std::uint8_t> &bytes) {
+void print_bytes(const char *label,
+  omni::compat::span<const std::uint8_t> bytes) {
   std::printf("%s", label);
   for (const auto b : bytes)
     std::printf(" %02x", static_cast<unsigned>(b));

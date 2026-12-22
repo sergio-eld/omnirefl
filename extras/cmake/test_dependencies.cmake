@@ -88,6 +88,7 @@ if(NOT TARGET std_compat)
         tl::expected
         tl::optional
         mpark_variant
+        tcb::span
         nonstd::string-view-lite)
     if(NOT DEFINED omnirefl_DIR)
         target_include_directories(std_compat INTERFACE

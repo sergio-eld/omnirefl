@@ -52,8 +52,27 @@ struct omni::variant_alternative<Index, mpark::variant<Alternative...>>:
 #  include <tl/expected.hpp>
 #endif
 
+#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
+#  include <span>
+#else
+#  include <tcb/span.hpp>
+#endif
+
 namespace omni {
 namespace compat {
+
+#if defined(__cpp_lib_span) && __cpp_lib_span >= 202002L
+using std::as_bytes;
+using std::byte;
+using std::span;
+#else
+// FIXME: [high] TCB implements as_bytes with reinterpret_cast. Indexing
+// across the resulting view relies on object representation access that
+// older C++ wording does not guarantee (WG21 P1839).
+using tcb::as_bytes;
+using tcb::byte;
+using tcb::span;
+#endif
 
 #if defined(__cpp_lib_string_view) && 201606L <= __cpp_lib_string_view
 using std::basic_string_view;

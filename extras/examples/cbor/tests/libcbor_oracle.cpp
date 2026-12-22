@@ -94,7 +94,7 @@ std::vector<std::uint8_t> libcbor_encode_sample() {
   return result;
 }
 
-std::string libcbor_describe(const std::vector<std::uint8_t> &bytes) {
+std::string libcbor_describe(omni::compat::span<const std::uint8_t> bytes) {
   cbor_load_result loaded{};
   auto *root = cbor_load(bytes.data(), bytes.size(), &loaded);
   if (!root)

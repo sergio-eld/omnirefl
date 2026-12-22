@@ -9,7 +9,7 @@ if(BUILD_EXTENSIONS)
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
     target_link_libraries(extensions_common INTERFACE
         omni::refl tl::expected tl::optional nonstd::string-view-lite
-        mpark_variant)
+        mpark_variant tcb::span)
 endif()
 
 add_subdirectory(serialization)

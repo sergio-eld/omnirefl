@@ -49,7 +49,7 @@ auto read_schema_file(const std::string &path)
 // Google's parser exposes only a Boolean; retain the concrete message or error.
 OMNI_CONSTRAINED_TEMPLATE((typename Message),
   (std::is_base_of<::google::protobuf::MessageLite, Message>::value))
-auto read_google(const std::vector<std::uint8_t> &bytes)
+auto read_google(omni::compat::span<const std::uint8_t> bytes)
   -> omni::compat::expected<Message, std::string> {
   Message message;
   if (!message.ParseFromArray(bytes.data(), static_cast<int>(bytes.size()))) {

@@ -131,7 +131,7 @@ message models__packet {
   }
 
   // Adapt Google's Boolean parsing API to an owned value or error.
-  static auto read_google(const std::vector<std::uint8_t> &bytes)
+  static auto read_google(omni::compat::span<const std::uint8_t> bytes)
     -> omni::compat::expected<models__packet, std::string> {
     models__packet message;
     if (!message.ParseFromArray(bytes.data(), static_cast<int>(bytes.size()))) {
