@@ -134,6 +134,8 @@ using mpark::holds_alternative;
 
 // Skip all specializations of these wrappers throughout the translation unit.
 // Discovery still follows value_type and error_type to the wrapped types.
-OMNI_SKIP_METADATA(omni::compat::optional<int>,
+OMNI_SKIP_METADATA(omni::compat::span<int>,
+  omni::compat::string_view,
+  omni::compat::optional<int>,
   omni::compat::expected<int, int>);
 #endif
