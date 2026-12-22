@@ -4,6 +4,8 @@ cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 if(BUILD_EXTENSIONS OR ENABLE_TESTING OR ENABLE_BENCH)
     include(dependencies.cmake)
     add_library(extensions_common INTERFACE)
+    # FIXME: [high] Rename the compat component and target to reflect that
+    # they also expose shared mapping policies and validators.
     add_library(omni::compat ALIAS extensions_common)
     target_include_directories(extensions_common INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
