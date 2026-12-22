@@ -1,7 +1,7 @@
 # 3.18.2 is the current project floor for CMake APIs used by the package.
 cmake_minimum_required(VERSION 3.18.2 FATAL_ERROR)
 
-if(BUILD_EXTENSIONS)
+if(BUILD_EXTENSIONS OR ENABLE_TESTING OR ENABLE_BENCH)
     include(dependencies.cmake)
     add_library(extensions_common INTERFACE)
     add_library(omni::compat ALIAS extensions_common)

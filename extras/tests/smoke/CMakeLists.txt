@@ -30,7 +30,7 @@ foreach(_standard IN LISTS _supported_cpp_standards)
         CXX_STANDARD_REQUIRED YES
         CXX_EXTENSIONS NO)
     target_compile_definitions(${_target} PRIVATE CXX_STANDARD=${_standard})
-    target_link_libraries(${_target} PRIVATE omni::refl gtest_main std_compat)
+    target_link_libraries(${_target} PRIVATE gtest_main omni::compat)
     target_include_directories(${_target} PRIVATE
         "${omnirefl_PROJECTS_DIR}/tests")
     omni_reflected_target(${_target})

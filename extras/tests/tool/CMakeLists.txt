@@ -513,7 +513,7 @@ if("17" IN_LIST _supported_cpp_standards)
             CXX_EXTENSIONS NO
         )
         target_compile_definitions(${_target} PRIVATE CXX_STANDARD=17)
-        target_link_libraries(${_target} PRIVATE std_compat)
+        target_link_libraries(${_target} PRIVATE omni::compat)
         omni_reflected_target(${_target})
 
         add_test(NAME "${_target}.run_omni"
@@ -548,7 +548,7 @@ if("17" IN_LIST _supported_cpp_standards)
         target_link_libraries(${_target} PRIVATE
             GTest::GTest
             gtest_main
-            std_compat)
+            omni::compat)
         omni_reflected_target(${_target} LOG_LEVEL ${_log_level})
 
         add_test(NAME "${_target}.run_omni"
@@ -963,7 +963,7 @@ if("17" IN_LIST _supported_cpp_standards)
         target_link_libraries(${_target} PRIVATE
             GTest::GTest
             gtest_main
-            std_compat)
+            omni::compat)
         target_include_directories(${_target} PRIVATE
             "${omnirefl_PROJECTS_DIR}/tests")
         omni_reflected_target(${_target} LOG_LEVEL warning)
@@ -1009,7 +1009,7 @@ if("20" IN_LIST _supported_cpp_standards)
         CXX_STANDARD 20
         CXX_STANDARD_REQUIRED YES
         CXX_EXTENSIONS NO)
-    target_link_libraries(${_constrained_template_target} PRIVATE std_compat)
+    target_link_libraries(${_constrained_template_target} PRIVATE omni::compat)
     omni_reflected_target(${_constrained_template_target} LOG_LEVEL warning)
 
     add_test(NAME "${_constrained_template_target}.run_omni"
@@ -1039,7 +1039,7 @@ foreach(cpp_standard IN LISTS _supported_cpp_standards)
     )
 
     target_compile_definitions(${_static_odr_tgt} PRIVATE CXX_STANDARD=${cpp_standard})
-    target_link_libraries(${_static_odr_tgt} PRIVATE GTest::GTest std_compat)
+    target_link_libraries(${_static_odr_tgt} PRIVATE GTest::GTest omni::compat)
     omni_reflected_target(${_static_odr_tgt})
 
     set(_test_tgt "${cpp_prefix}.test")
@@ -1067,7 +1067,7 @@ foreach(cpp_standard IN LISTS _supported_cpp_standards)
     )
 
     target_compile_definitions(${_test_tgt} PRIVATE CXX_STANDARD=${cpp_standard})
-    target_link_libraries(${_test_tgt} PRIVATE GTest::GTest std_compat ${_static_odr_tgt})
+    target_link_libraries(${_test_tgt} PRIVATE GTest::GTest omni::compat ${_static_odr_tgt})
     target_include_directories(${_test_tgt} PRIVATE
         "${omnirefl_PROJECTS_DIR}/tests")
     omni_reflected_target(${_test_tgt})
@@ -1109,7 +1109,7 @@ foreach(_cpp_standard IN ITEMS 11 23)
             CXX_STANDARD ${_cpp_standard}
             CXX_STANDARD_REQUIRED YES
             CXX_EXTENSIONS NO)
-        target_link_libraries(${_target} PRIVATE GTest::GTest gtest_main std_compat)
+        target_link_libraries(${_target} PRIVATE GTest::GTest gtest_main omni::compat)
         omni_reflected_target(${_target} LOG_LEVEL info)
 
         if("direct_reflected_call_args" STREQUAL "${_case}")

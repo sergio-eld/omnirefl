@@ -10,7 +10,7 @@ function(_reflected_compile_failure cpp_standard name)
         CXX_STANDARD_REQUIRED YES
         CXX_EXTENSIONS NO
     )
-    target_link_libraries(${_target} PRIVATE std_compat)
+    target_link_libraries(${_target} PRIVATE omni::compat)
     omni_reflected_target(${_target})
 
     add_test(NAME "${_target}.build"

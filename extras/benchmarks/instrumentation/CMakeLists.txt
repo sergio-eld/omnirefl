@@ -17,7 +17,7 @@ set_target_properties(benchmark.baseline PROPERTIES
 )
 
 target_compile_definitions(benchmark.baseline PRIVATE CXX_STANDARD=${_benchmark_cpp_standard})
-target_link_libraries(benchmark.baseline PRIVATE GTest::GTest std_compat)
+target_link_libraries(benchmark.baseline PRIVATE GTest::GTest omni::compat)
 omni_reflected_target(benchmark.baseline TIMINGS LOG_LEVEL silent)
 
 
