@@ -204,7 +204,7 @@ TEST(cli_policy, rejects_alias_colliding_with_normalized_field) {
 const auto lower_key = OMNI_META_STRING("lower_bound");
 const auto upper_key = OMNI_META_STRING("upper_bound");
 
-const auto bound_checks = omni::mapping::validators_dict(
+const auto bound_checks = std::make_tuple(
   std::make_pair(lower_key, omni::fn::expect::non_negative),
   std::make_pair(upper_key, omni::fn::expect::non_negative));
 
@@ -281,8 +281,8 @@ TEST(cli_policy, overrides_primary_name_and_defaults_only_when_omitted) {
     public_policy
       .tdm_name_overrides(omni::fn::constant(std::make_tuple(
         std::make_pair(OMNI_META_STRING("input"), OMNI_META_STRING("1_file")))))
-      .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
-        std::make_pair(OMNI_META_STRING("input"), [] {
+      .tdm_defaults_by_name(omni::fn::constant(
+        std::make_tuple(std::make_pair(OMNI_META_STRING("input"), [] {
           return std::string{"stdin"};
         }))));
   const auto read =

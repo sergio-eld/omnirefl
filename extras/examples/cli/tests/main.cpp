@@ -7,6 +7,7 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -219,7 +220,7 @@ TEST(cli_mapping, rejects_bitfield_truncation) {
   }
 
   const auto policy = omni::mapping::record_policy.tdm_defaults_by_name(
-    omni::fn::constant(omni::mapping::defaults_dict(
+    omni::fn::constant(std::make_tuple(
       std::make_pair(OMNI_META_STRING("level"), [] { return 4U; }))));
   const auto read =
     omni::cli::deserialize.tdm_policy(omni::fn::constant(policy));

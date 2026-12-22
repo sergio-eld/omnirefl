@@ -246,7 +246,7 @@ TEST(advanced, defaults_and_filtering) {
     .filter_fields =
       !omni::fn::field_name.equals(omni::nttp_string<"secret">{}),
     // The producer runs only for an omitted option, before validation.
-    .defaults_by_name = omni::mapping::defaults_dict(
+    .defaults_by_name = std::make_tuple(
       std::pair{omni::nttp_string<"jobs">{}, [] { return 4; }})};
   const omni::cli::deserialize_t read{.policy = policy};
   const char *argv[]{"tool"};
