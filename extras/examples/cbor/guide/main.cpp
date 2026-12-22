@@ -3,9 +3,8 @@
  * Search for TEST(suite, topic), or use --gtest_filter=suite.topic.
  *
  * Basics
- *   basics.deserialize_record - read bytes from nlohmann::json::to_cbor
- *     and check re-encoded output with nlohmann::json::from_cbor
- *   basics.dynamic_keys - store readings by sensor name in std::map
+ *   basics.deserialize_record - read a record with a std::map of sensor
+ *     readings and check both directions with nlohmann JSON
  *   basics.binary_and_text - binary values differ from UTF-8 text
  *   basics.optional_fields - null and omitted optional fields
  *
@@ -41,10 +40,7 @@ namespace models {
 
 struct measurement {
   std::int32_t value;
-};
-
-struct report {
-  std::map<std::string, int> readings;
+  std::map<std::string, std::int32_t> readings;
 };
 
 struct binary_payload {
@@ -60,6 +56,10 @@ struct optional_measurement {
 /** A type tag selects the destination record. `omni::compat::expected` holds
  * the decoded value or an owned error string.
  *
+ * The record fixes the keys "value" and "readings". The nested map takes
+ * its sensor names from the document. The mapper also accepts integer and
+ * enum keys, but the JSON oracle needs text keys.
+ *
  * `deserialize` borrows the encoded bytes only for the call. It accepts
  * a `omni::traits::byte_array_like` range such as `std::vector<std::uint8_t>`
  * or `std::span<const std::byte>`. If the bytes already live in a string, pass
@@ -68,16 +68,16 @@ struct optional_measurement {
  *
  * Before C++14, replace `omni::type<T>` with `omni::type_t<T>{}`. */
 TEST(basics, deserialize_record) {
-  constexpr std::string_view document = R"({"value":42})";
+  constexpr std::string_view document =
+    R"({"readings":{"hall":21,"roof":8},"value":42})";
   const std::vector<std::uint8_t> bytes = oracle::to_cbor(document);
   const omni::compat::expected result =
     omni::cbor::deserialize(omni::type<models::measurement>, bytes);
 
-  EXPECT_TRUE(result);
-  if (!result)
-    return;
-
+  ASSERT_TRUE(result);
+  const std::map<std::string, std::int32_t> expected{{"hall", 21}, {"roof", 8}};
   EXPECT_EQ(42, result->value);
+  EXPECT_EQ(expected, result->readings);
 
   // Serialization returns an owning vector<uint8_t>. Use an independent
   // decoder to check the text-keyed map, including the integer value.
@@ -95,24 +95,6 @@ TEST(basics, deserialize_record) {
   if (!truncated) {
     EXPECT_EQ("expected a complete record map", truncated.error());
   }
-}
-
-/** The record fixes the key "readings". The nested map takes its sensor
- * names from the document. CBOR also supports integer and enum keys here,
- * but the JSON oracle needs text keys. */
-TEST(basics, dynamic_keys) {
-  constexpr std::string_view document = R"({"readings":{"hall":21,"roof":8}})";
-  const std::vector<std::uint8_t> bytes = oracle::to_cbor(document);
-  const omni::compat::expected result =
-    omni::cbor::deserialize(omni::type<models::report>, bytes);
-
-  ASSERT_TRUE(result);
-  const std::map<std::string, int> expected{{"hall", 21}, {"roof", 8}};
-  EXPECT_EQ(expected, result->readings);
-
-  const omni::compat::expected encoded = omni::cbor::serialize(*result);
-  ASSERT_TRUE(encoded);
-  EXPECT_EQ(document, oracle::from_cbor(*encoded));
 }
 
 /** std::string fields hold UTF-8 text. Contiguous uint8_t and std::byte
@@ -152,7 +134,7 @@ TEST(basics, optional_fields) {
 
 /** By default, the C++ field `measurement::value` becomes the CBOR map key
  * "value". A device that uses "reading" instead needs a name override
- * for both reading and writing.
+ * for both reading and writing. The sensor names in readings stay unchanged.
  *
  * A record policy tells CBOR how to map the fields of one C++ record.
  * Start with the default rules and change only the key names. Each `.tdm_`
@@ -190,8 +172,8 @@ TEST(advanced, rename_key) {
   const omni::cbor::deserialize_t read{.select_policy = device::select_policy};
   const omni::cbor::serialize_t write{.select_policy = device::select_policy};
 
-  const omni::compat::expected result =
-    read(omni::type<models::measurement>, oracle::to_cbor(R"({"reading":42})"));
+  const omni::compat::expected result = read(omni::type<models::measurement>,
+    oracle::to_cbor(R"({"reading":42,"readings":{"hall":21}})"));
 
   EXPECT_TRUE(result);
   if (!result)
@@ -203,7 +185,8 @@ TEST(advanced, rename_key) {
 
   EXPECT_TRUE(encoded);
   if (encoded)
-    EXPECT_EQ(R"({"reading":42})", oracle::from_cbor(*encoded));
+    EXPECT_EQ(R"({"reading":42,"readings":{"hall":21}})",
+      oracle::from_cbor(*encoded));
 }
 
 /** An alias adds a spelling for input only. Keep writing "reading" but
@@ -252,11 +235,13 @@ TEST(advanced, cddl) {
   ASSERT_TRUE(output);
   EXPECT_EQ(R"cddl(root = {
   ? ("reading" / "value") ^ => -2147483648..2147483647,
+  ? "readings": {* (tstr) => -2147483648..2147483647},
 }
 )cddl",
     *input);
   EXPECT_EQ(R"cddl(root = {
   "reading": -2147483648..2147483647,
+  "readings": {* (tstr) => -2147483648..2147483647},
 }
 )cddl",
     *output);
@@ -264,7 +249,7 @@ TEST(advanced, cddl) {
   const omni::compat::expected open =
     read.render_cddl(type, omni::cbor::unknown_policy::allow);
   const omni::compat::expected encoded =
-    write(models::measurement{.value = 42});
+    write(models::measurement{.value = 42, .readings = {{"hall", 21}}});
 
   ASSERT_TRUE(open);
   ASSERT_TRUE(encoded);

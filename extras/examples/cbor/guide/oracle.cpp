@@ -11,7 +11,7 @@
 
 namespace oracle {
 
-std::vector<std::uint8_t> to_cbor(std::string_view json) {
+std::vector<std::uint8_t> to_cbor(omni::compat::string_view json) {
   return nlohmann::json::to_cbor(nlohmann::json::parse(json));
 }
 
@@ -26,9 +26,9 @@ std::vector<std::uint8_t> binary_value(
 }
 
 // The optional CTest oracle runs the guide in a dedicated working directory.
-void save_cddl_examples(const std::string &input,
-  const std::string &output,
-  const std::string &open,
+void save_cddl_examples(omni::compat::string_view input,
+  omni::compat::string_view output,
+  omni::compat::string_view open,
   omni::compat::span<const std::uint8_t> encoded) {
   if (!std::getenv("OMNI_CBOR_CDDL_EXAMPLES"))
     return;
