@@ -218,6 +218,8 @@ struct is_alias_resolver<F,
 
 } // namespace detail
 
+// REFACTORME: [high] Rename aliases_dict to make clear that it builds a
+// resolver from input aliases to canonical names.
 /** Builds an alias-to-name resolver from tuple-like string-view groups.
  * Each group starts with the canonical name; remaining entries are aliases.
  * The caller must ensure aliases do not match another group's canonical
