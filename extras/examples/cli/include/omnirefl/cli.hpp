@@ -116,13 +116,6 @@ static constexpr const render_help_t<> &render_help =
 
 #include <omnirefl/cli/impl.hpp>
 
-#if defined(OMNI_TOOL_RUN)
-// Compatibility wrappers expose value_type/error_type dependencies without
-// requiring their own record metadata.
-OMNI_SKIP_METADATA(omni::compat::optional<int>,
-  omni::compat::expected<int, int>);
-#endif
-
 // TODO: [high] Define per-type scalar conversion customization before exposing
 // it; keep default conversion available as a non-recursive implementation.
 // TODO: Define a structured result for successful help handling at arbitrary
