@@ -5,6 +5,7 @@
  * Basics
  *   basics.deserialize_record - read bytes from nlohmann::json::to_cbor
  *     and check re-encoded output with nlohmann::json::from_cbor
+ *   basics.dynamic_keys - store readings by sensor name in std::map
  *   basics.binary_and_text - binary values differ from UTF-8 text
  *   basics.optional_fields - null and omitted optional fields
  *
@@ -28,6 +29,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +41,10 @@ namespace models {
 
 struct measurement {
   std::int32_t value;
+};
+
+struct report {
+  std::map<std::string, int> readings;
 };
 
 struct binary_payload {
@@ -89,6 +95,24 @@ TEST(basics, deserialize_record) {
   if (!truncated) {
     EXPECT_EQ("expected a complete record map", truncated.error());
   }
+}
+
+/** The record fixes the key "readings". The nested map takes its sensor
+ * names from the document. CBOR also supports integer and enum keys here,
+ * but the JSON oracle needs text keys. */
+TEST(basics, dynamic_keys) {
+  constexpr std::string_view document = R"({"readings":{"hall":21,"roof":8}})";
+  const std::vector<std::uint8_t> bytes = oracle::to_cbor(document);
+  const omni::compat::expected result =
+    omni::cbor::deserialize(omni::type<models::report>, bytes);
+
+  ASSERT_TRUE(result);
+  const std::map<std::string, int> expected{{"hall", 21}, {"roof", 8}};
+  EXPECT_EQ(expected, result->readings);
+
+  const omni::compat::expected encoded = omni::cbor::serialize(*result);
+  ASSERT_TRUE(encoded);
+  EXPECT_EQ(document, oracle::from_cbor(*encoded));
 }
 
 /** std::string fields hold UTF-8 text. Contiguous uint8_t and std::byte
