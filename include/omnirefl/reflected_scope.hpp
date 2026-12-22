@@ -82,6 +82,12 @@ struct skip_metadata {
 #define OMNI_SKIP_METADATA(...) \
   static_assert(sizeof(::omni::tweaks::skip_metadata<__VA_ARGS__>), "")
 
+#if defined(OMNI_TOOL_RUN) && OMNI_CPLUSPLUS < 201402L
+// Match std::array and std::pair discovery for the C++11 fallbacks.
+// The core compatibility headers must remain independent of reflection.
+OMNI_SKIP_METADATA(omni::compat::array<int, 1>, omni::compat::pair<int, int>);
+#endif
+
 enum class reflected_entity {
   /** `struct`, `class`, or named `union`. */
   record,

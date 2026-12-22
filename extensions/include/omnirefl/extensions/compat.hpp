@@ -3,6 +3,10 @@
 #include <omnirefl/compat.hpp>
 #include <omnirefl/traits.hpp>
 
+#if defined(OMNI_TOOL_RUN)
+#  include <omnirefl/reflected_scope.hpp>
+#endif
+
 #if defined(__has_include)
 #  if __has_include(<version>)
 #    include <version>
@@ -33,6 +37,10 @@
 
 #if !defined(__cpp_lib_variant) || defined(MPARK_VARIANT_HPP)
 #  include <mpark/variant.hpp>
+#  if defined(OMNI_TOOL_RUN)
+// MPark can coexist with std::variant, even when compat uses std::monostate.
+OMNI_SKIP_METADATA(mpark::monostate);
+#  endif
 
 // Register the fallback or MPark explicitly included before this header.
 // Qualified specializations follow the selected std or Omni declarations.
@@ -130,12 +138,12 @@ using mpark::holds_alternative;
 } // namespace omni
 
 #if defined(OMNI_TOOL_RUN)
-#  include <omnirefl/reflected_scope.hpp>
-
-// Skip all specializations of these wrappers throughout the translation unit.
-// Discovery still follows value_type and error_type to the wrapped types.
+// One specialization covers the entire template. Discovery still follows
+// value_type and error_type. The variant protocol already skips its wrapper.
 OMNI_SKIP_METADATA(omni::compat::span<int>,
   omni::compat::string_view,
   omni::compat::optional<int>,
-  omni::compat::expected<int, int>);
+  omni::compat::nullopt_t,
+  omni::compat::expected<int, int>,
+  omni::compat::unexpected<int>);
 #endif
