@@ -35,6 +35,5 @@ foreach(_dependency IN LISTS _compat_dependencies)
 endforeach()
 
 add_library(omni::compat INTERFACE IMPORTED)
-target_compile_features(omni::compat INTERFACE cxx_std_11)
 target_link_libraries(omni::compat INTERFACE omni::refl ${_compat_dependencies})
 set(omnirefl_compat_FOUND TRUE)

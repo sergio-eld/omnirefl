@@ -5,7 +5,6 @@ if(BUILD_EXTENSIONS)
     include(dependencies.cmake)
     add_library(extensions_common INTERFACE)
     add_library(omni::compat ALIAS extensions_common)
-    target_compile_features(extensions_common INTERFACE cxx_std_11)
     target_include_directories(extensions_common INTERFACE
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
     target_link_libraries(extensions_common INTERFACE
