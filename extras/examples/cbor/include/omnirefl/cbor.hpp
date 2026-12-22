@@ -25,24 +25,8 @@
 namespace omni {
 namespace cbor {
 
-/** Select the shared default record policy for each record type.
- * select_policy :: type<Record> -> mapping::record_policy */
-struct select_policy_t final {
-  template <typename Record>
-  constexpr mapping::record_policy_t<> operator()(omni::type_t<Record>) const {
-    return {};
-  }
-};
-
-#if defined(__cpp_inline_variables) && 201606L <= __cpp_inline_variables
-inline constexpr select_policy_t select_policy{};
-#else
-static constexpr const select_policy_t &select_policy =
-  compat::detail::shared_state<select_policy_t>::value;
-#endif
-
 /** Encode reflected records as maps with configurable text keys. */
-template <typename SelectPolicy = select_policy_t>
+template <typename SelectPolicy = fn::default_value<mapping::record_policy_t<>>>
 struct serialize_t final:
     detail::select_policy_updates<serialize_t, SelectPolicy> {
   using tdm_provider = detail::select_policy_updates<serialize_t, SelectPolicy>;
@@ -85,7 +69,7 @@ struct serialize_t final:
 enum class unknown_policy { reject, allow };
 
 /** Decode one complete CBOR record using shared mapping policies. */
-template <typename SelectPolicy = select_policy_t>
+template <typename SelectPolicy = fn::default_value<mapping::record_policy_t<>>>
 struct deserialize_t final:
     detail::select_policy_updates<deserialize_t, SelectPolicy> {
   using tdm_provider =

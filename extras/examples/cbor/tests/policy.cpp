@@ -59,9 +59,8 @@ const auto profile_aliases =
 
 struct public_selector {
   template <typename T>
-  constexpr auto operator()(omni::type_t<T> type) const
-    -> decltype(omni::cbor::select_policy(type)) {
-    return omni::cbor::select_policy(type);
+  constexpr omni::mapping::record_policy_t<> operator()(omni::type_t<T>) const {
+    return {};
   }
 
   auto operator()(omni::type_t<profile>) const
@@ -98,9 +97,8 @@ const auto window_policy =
 
 struct checked_selector {
   template <typename T>
-  constexpr auto operator()(omni::type_t<T> type) const
-    -> decltype(omni::cbor::select_policy(type)) {
-    return omni::cbor::select_policy(type);
+  constexpr omni::mapping::record_policy_t<> operator()(omni::type_t<T>) const {
+    return {};
   }
 
   auto operator()(omni::type_t<window>) const -> decltype(window_policy) {

@@ -156,11 +156,11 @@ constexpr auto measurement_policy =
 
 // CBOR asks for a policy for each record it encounters, including nested
 // records. Change only measurement and keep the defaults for other types.
-constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
+constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, models::measurement>)
     return measurement_policy;
   else
-    return omni::cbor::select_policy(type);
+    return omni::mapping::record_policy;
 };
 
 } // namespace device
@@ -194,13 +194,13 @@ TEST(advanced, rename_key) {
  * name, even when its wire name has changed. */
 namespace device {
 
-constexpr auto accept_legacy_keys = []<typename T>(omni::type_t<T> type) {
+constexpr auto accept_legacy_keys = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, models::measurement>) {
     return measurement_policy.tdm_aliases_by_name([](auto /*previous*/) {
       return std::make_tuple(std::pair{value, std::tuple{value}});
     });
   } else {
-    return omni::cbor::select_policy(type);
+    return omni::mapping::record_policy;
   }
 };
 
@@ -326,7 +326,7 @@ auto ordered(range v) -> omni::compat::expected<range, std::string_view> {
 }
 
 // Check every range, including each element of schedule::windows.
-constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
+constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, range>) {
     return omni::mapping::record_policy
       .tdm_validate_fields([](auto) {
@@ -336,7 +336,7 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T> type) {
       })
       .tdm_finalize([](auto) { return ordered; });
   } else {
-    return omni::cbor::select_policy(type);
+    return omni::mapping::record_policy;
   }
 };
 
