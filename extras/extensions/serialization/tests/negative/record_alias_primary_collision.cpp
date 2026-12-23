@@ -6,7 +6,6 @@ int main() {
     std::make_pair(OMNI_META_STRING("first"),
       std::make_tuple(OMNI_META_STRING("second"))),
     std::make_pair(OMNI_META_STRING("second"), std::tuple<>{}));
-  const auto policy = omni::mapping::record_policy.tdm_aliases_by_name(
-    omni::fn::constant(aliases));
+  const auto policy = omni::mapping::record_policy.fru_aliases_by_name(aliases);
   static_cast<void>(policy);
 }

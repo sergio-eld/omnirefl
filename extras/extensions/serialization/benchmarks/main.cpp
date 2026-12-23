@@ -55,11 +55,11 @@ void tree_mapping_invalid_elements(benchmark::State &state) {
     value.set_val_style(::ryml::VAL_DQUO);
   }
 
-  const auto map =
-    omni::ryml::map_by_schema.tdm_config([count](omni::ryml::config_t<> s) {
+  const auto map = omni::ryml::map_by_schema.fru_config(omni::fn::over(
+    [count](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
       s.error_policy.error_limit = static_cast<std::uint16_t>(count);
       return s;
-    });
+    }));
 
   const auto probe = map(omni::type_t<diagnostic_record>{}, tree.crootref());
   if (count != probe.diagnostics.issues.size() || probe.value.has_value()) {

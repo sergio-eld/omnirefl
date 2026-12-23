@@ -20,8 +20,8 @@ struct endpoint { T port; };
 const auto endpoint_aliases =
   std::make_tuple(std::make_pair(OMNI_META_STRING("port"),
     std::make_tuple(OMNI_META_STRING("service_port"))));
-const auto endpoint_policy = omni::mapping::record_policy.tdm_aliases_by_name(
-  omni::fn::constant(endpoint_aliases));
+const auto endpoint_policy =
+  omni::mapping::record_policy.fru_aliases_by_name(endpoint_aliases);
 
 struct shifted_integer { int value; };
 
@@ -32,8 +32,7 @@ namespace ryml {
 namespace cp {
 
 const auto endpoint_reader = compose::with_node_check<core::expect_object_node>(
-  reflected_scope::map_object_node.tdm_policy(
-    omni::fn::constant(endpoint_policy)));
+  reflected_scope::map_object_node.fru_policy(endpoint_policy));
 
 // C++14 supports variable-template registration and partial specialization.
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
@@ -62,7 +61,7 @@ struct from_type_t<endpoint<T>> {
 // C++11 uses class registration for the configured compositor.
 template <typename T>
 struct to_type_t<endpoint<T>> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   template <typename... Args>
   auto operator()(Args &&...args) const

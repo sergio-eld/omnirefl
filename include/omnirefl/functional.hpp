@@ -89,6 +89,24 @@ constexpr auto constant(Value &&value)
   return {std::forward<Value>(value)};
 }
 
+/** A transformation for a functional record update.
+ * Member overloads take the wrapper by value and consume its callable.
+ * They materialize the result before delegating to replacement because
+ * a callback can return a reference to a sibling about to be moved. */
+template <typename F>
+struct over_t final {
+  F function;
+};
+
+/** Invoke f(previous_member, previous_record) in a fru_ update.
+ * The record is a const reference. On an rvalue update the focused member
+ * may already be moved from. Read it through the first argument.
+ * Without over(), even a callable replaces the member directly. */
+template <typename F>
+constexpr auto over(F &&f) -> over_t<compat::decay_t<F>> {
+  return {std::forward<F>(f)};
+}
+
 /** (Ad hoc: see detail) Boolean validation across instrumentation.
  * @details OMNI_TOOL_RUN selects std::true_type without invoking check;
  * normal compilation evaluates static_cast<bool>(check(args...)). The real

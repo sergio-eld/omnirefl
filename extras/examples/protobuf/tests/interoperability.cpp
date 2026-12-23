@@ -15,8 +15,8 @@ namespace {
 
 TEST(protobuf_interoperability,
   distinguishes_google_zero_from_missing_default) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
+  const auto read = omni::protobuf::deserialize.fru_select_policy(
+    wire_models::custom_select_policy{});
   wire_models__defaulted_record message;
   const auto missing = read(omni::type_t<wire_models::defaulted_record>{},
     message.SerializeAsString());

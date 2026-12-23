@@ -264,11 +264,12 @@ TEST(node_mapping, returns_a_value_with_multiple_custom_warnings) {
 }
 
 TEST(node_mapping, reports_warning_limit_once_for_a_custom_warning_batch) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.warning_limit = 0;
       return options;
-    });
+    }));
 
   const auto result = load(
     omni::type_t<compatible_integer>{}, R"("-7")");
@@ -282,11 +283,12 @@ TEST(node_mapping, reports_warning_limit_once_for_a_custom_warning_batch) {
 }
 
 TEST(node_mapping, preserves_one_limit_error_through_nested_mapping) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.warning_limit = 1;
       return options;
-    });
+    }));
 
   const auto result = load(
     omni::type_t<std::vector<compatible_integer>>{}, R"(["-7", "bad"])");

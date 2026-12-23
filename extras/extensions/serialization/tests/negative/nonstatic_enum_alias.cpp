@@ -8,7 +8,6 @@ struct runtime_alias {
 int main() {
   const auto aliases = std::make_tuple(std::make_pair(OMNI_META_STRING("busy"),
     std::make_tuple(runtime_alias{})));
-  const auto policy = omni::mapping::enum_policy.tdm_aliases_by_name(
-    omni::fn::constant(aliases));
+  const auto policy = omni::mapping::enum_policy.fru_aliases_by_name(aliases);
   static_cast<void>(policy);
 }

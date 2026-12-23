@@ -20,28 +20,27 @@ struct settings {
 
 const auto record_policy =
   omni::mapping::record_policy
-    .tdm_name_overrides(omni::fn::constant(std::make_tuple(
+    .fru_name_overrides(std::make_tuple(
       std::make_pair(OMNI_META_STRING("retry_count"),
         OMNI_META_STRING("retry-count")),
       omni::compat::make_pair(OMNI_META_STRING("current_state"),
-        OMNI_META_STRING("state")))))
-    .tdm_aliases_by_name(omni::fn::constant(
+        OMNI_META_STRING("state"))))
+    .fru_aliases_by_name(
       std::make_tuple(std::make_pair(OMNI_META_STRING("retry_count"),
-        std::make_tuple(OMNI_META_STRING("retries"))))))
-    .tdm_defaults_by_name(omni::fn::constant(omni::mapping::defaults_dict(
-      std::make_pair("retry_count", omni::fn::constant(3)))))
-    .tdm_validate_fields(omni::fn::constant(omni::mapping::validators_dict(
-      std::make_pair("retry_count", omni::fn::expect::non_negative))));
+        std::make_tuple(OMNI_META_STRING("retries")))))
+    .fru_defaults_by_name(omni::mapping::defaults_dict(
+      std::make_pair("retry_count", omni::fn::constant(3))))
+    .fru_validate_fields(omni::mapping::validators_dict(
+      std::make_pair("retry_count", omni::fn::expect::non_negative)));
 
 const auto enum_policy =
   omni::mapping::enum_policy
-    .tdm_name_overrides(omni::fn::constant(
+    .fru_name_overrides(
       std::make_tuple(omni::compat::make_pair(OMNI_META_STRING("busy"),
-        OMNI_META_STRING("running")))))
-    .tdm_aliases_by_name(omni::fn::constant(std::make_tuple(std::make_pair(
+        OMNI_META_STRING("running"))))
+    .fru_aliases_by_name(std::make_tuple(std::make_pair(
       OMNI_META_STRING("busy"),
-      std::make_tuple(OMNI_META_STRING("working"),
-        OMNI_META_STRING("busy"))))));
+      std::make_tuple(OMNI_META_STRING("working"), OMNI_META_STRING("busy")))));
 
 } // namespace name_override_models
 
@@ -53,19 +52,19 @@ struct select_read {
   OMNI_CONSTRAINED_TEMPLATE((typename Path),
     (omni::ryml::is_schema_path<Path>::value))
   auto operator()(Path, omni::type_t<settings>) const
-    -> decltype(omni::ryml::reflected_scope::map_object_node.tdm_policy(
-      omni::fn::constant(record_policy))) {
-    return omni::ryml::reflected_scope::map_object_node.tdm_policy(
-      omni::fn::constant(record_policy));
+    -> decltype(omni::ryml::reflected_scope::map_object_node.fru_policy(
+      record_policy)) {
+    return omni::ryml::reflected_scope::map_object_node.fru_policy(
+      record_policy);
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Path),
     (omni::ryml::is_schema_path<Path>::value))
   auto operator()(Path, omni::type_t<status>) const
-    -> decltype(omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
-      omni::fn::constant(enum_policy))) {
-    return omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
-      omni::fn::constant(enum_policy));
+    -> decltype(omni::ryml::reflected_scope::map_node_to_enum.fru_policy(
+      enum_policy)) {
+    return omni::ryml::reflected_scope::map_node_to_enum.fru_policy(
+      enum_policy);
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Path, typename T),
@@ -81,19 +80,16 @@ struct select_write {
   OMNI_CONSTRAINED_TEMPLATE((typename Path),
     (omni::ryml::is_schema_path<Path>::value))
   auto operator()(Path, omni::type_t<settings>) const
-    -> decltype(omni::ryml::reflected_scope::map_record.tdm_policy(
-      omni::fn::constant(record_policy))) {
-    return omni::ryml::reflected_scope::map_record.tdm_policy(
-      omni::fn::constant(record_policy));
+    -> decltype(omni::ryml::reflected_scope::map_record.fru_policy(
+      record_policy)) {
+    return omni::ryml::reflected_scope::map_record.fru_policy(record_policy);
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Path),
     (omni::ryml::is_schema_path<Path>::value))
   auto operator()(Path, omni::type_t<status>) const
-    -> decltype(omni::ryml::reflected_scope::map_enum.tdm_policy(
-      omni::fn::constant(enum_policy))) {
-    return omni::ryml::reflected_scope::map_enum.tdm_policy(
-      omni::fn::constant(enum_policy));
+    -> decltype(omni::ryml::reflected_scope::map_enum.fru_policy(enum_policy)) {
+    return omni::ryml::reflected_scope::map_enum.fru_policy(enum_policy);
   }
 
   OMNI_CONSTRAINED_TEMPLATE((typename Path, typename T),
@@ -106,10 +102,9 @@ struct select_write {
   }
 };
 
-const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-  omni::fn::default_value<select_read>{});
-const auto as_json = omni::ryml::as_json.tdm_select_mapping(
-  omni::fn::default_value<select_write>{});
+const auto deserialize =
+  omni::ryml::deserialize.fru_select_mapping(select_read{});
+const auto as_json = omni::ryml::as_json.fru_select_mapping(select_write{});
 
 } // namespace name_override_models
 
@@ -213,28 +208,26 @@ TEST(name_overrides, enum_string_alternative) {
 TEST(name_overrides, completes_enum_alias_checks_with_declared_names) {
   const auto aliases = std::make_tuple(std::make_pair(OMNI_META_STRING("idle"),
     std::make_tuple(OMNI_META_STRING("busy"))));
-  const auto policy = omni::mapping::enum_policy.tdm_aliases_by_name(
-    omni::fn::constant(aliases));
+  const auto policy = omni::mapping::enum_policy.fru_aliases_by_name(aliases);
 
   // The policy alone does not know that busy is another enumerator.
   const std::array<omni::compat::string_view, 2> names{{"idle", "busy"}};
   EXPECT_FALSE(omni::mapping::valid_enum_policy(names, policy));
 
   // Overriding that primary name makes busy available as an alias for idle.
-  const auto renamed =
-    policy.tdm_name_overrides(omni::fn::constant(std::make_tuple(
-      std::make_pair(OMNI_META_STRING("busy"), OMNI_META_STRING("running")))));
+  const auto renamed = policy.fru_name_overrides(std::make_tuple(
+    std::make_pair(OMNI_META_STRING("busy"), OMNI_META_STRING("running"))));
   EXPECT_TRUE(omni::mapping::valid_enum_policy(names, renamed));
 }
 
 TEST(name_overrides, rejects_colliding_and_unknown_policy_names) {
   const std::array<omni::compat::string_view, 2> names{{"first", "second"}};
-  const auto collision = omni::mapping::record_policy.tdm_name_overrides(
-    omni::fn::constant(std::make_tuple(
-      std::make_pair(OMNI_META_STRING("first"), OMNI_META_STRING("second")))));
-  const auto unknown = omni::mapping::record_policy.tdm_name_overrides(
-    omni::fn::constant(std::make_tuple(
-      std::make_pair(OMNI_META_STRING("missing"), OMNI_META_STRING("name")))));
+  const auto collision =
+    omni::mapping::record_policy.fru_name_overrides(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("first"), OMNI_META_STRING("second"))));
+  const auto unknown =
+    omni::mapping::record_policy.fru_name_overrides(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("missing"), OMNI_META_STRING("name"))));
 
   EXPECT_FALSE(omni::mapping::valid_record_policy(names, collision));
   EXPECT_FALSE(omni::mapping::valid_record_policy(names, unknown));
@@ -242,10 +235,10 @@ TEST(name_overrides, rejects_colliding_and_unknown_policy_names) {
   // A table's own alias/name overlap is now rejected at policy instantiation;
   // see negative/overlapping_enum_aliases.cpp. Unknown keys still need binding.
   const std::array<omni::compat::string_view, 2> enum_names{{"idle", "busy"}};
-  const auto unknown_enum_alias = omni::mapping::enum_policy
-    .tdm_aliases_by_name(omni::fn::constant(std::make_tuple(
-      std::make_pair(OMNI_META_STRING("missing"),
-        std::make_tuple(OMNI_META_STRING("working"))))));
+  const auto unknown_enum_alias =
+    omni::mapping::enum_policy.fru_aliases_by_name(
+      std::make_tuple(std::make_pair(OMNI_META_STRING("missing"),
+        std::make_tuple(OMNI_META_STRING("working")))));
   EXPECT_FALSE(omni::mapping::valid_enum_policy(
     enum_names, unknown_enum_alias));
 }

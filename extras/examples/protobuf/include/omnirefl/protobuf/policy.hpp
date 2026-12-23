@@ -1,7 +1,7 @@
 #pragma once
 
 #include <omnirefl/extensions/mapping_policy.hpp>
-#include <omnirefl/protobuf/impl/tdm.hpp>
+#include <omnirefl/protobuf/impl/fru.hpp>
 
 #include <tuple>
 #include <type_traits>
@@ -22,21 +22,21 @@ template <typename RecordPolicy = mapping::record_policy_t<>,
   typename FieldNumbers = std::tuple<>>
 struct message_policy_t final:
     detail::message_policy_updates<RecordPolicy, FieldNumbers> {
-  using tdm_provider =
+  using fru_provider =
     detail::message_policy_updates<RecordPolicy, FieldNumbers>;
 
   // record :: mapping::record_policy_t
   RecordPolicy record OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_record;
+  using fru_provider::fru_record;
 
   // field_numbers :: {C++ field name: number}; omitted names retain defaults.
   FieldNumbers field_numbers OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_field_numbers;
+  using fru_provider::fru_field_numbers;
 
   static_assert(mapping::is_record_policy<RecordPolicy>::value,
     "message_policy_t requires mapping::record_policy_t");
 
-// Before C++17, aggregate bases need constructors for constexpr tdm_ updates.
+// Before C++17, aggregate bases need constructors for constexpr fru_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr message_policy_t(): record{}, field_numbers{} {}
 

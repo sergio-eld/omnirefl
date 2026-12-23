@@ -8,7 +8,7 @@ namespace cp {
 
 template <>
 struct to_type_t<int> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto arithmetic_mapping()
     -> decltype(map_arithmetic_node_t<>{}) {

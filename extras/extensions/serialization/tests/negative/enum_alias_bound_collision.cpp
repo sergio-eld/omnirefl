@@ -4,9 +4,9 @@
 
 enum class mode { idle, busy };
 
-const auto policy = omni::mapping::enum_policy.tdm_aliases_by_name(
-  omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("idle"),
-    std::make_tuple(OMNI_META_STRING("busy"))))));
+const auto policy = omni::mapping::enum_policy.fru_aliases_by_name(
+  std::make_tuple(std::make_pair(OMNI_META_STRING("idle"),
+    std::make_tuple(OMNI_META_STRING("busy")))));
 
 template <>
 struct omni::ryml::cp::to_type_t<mode> {
@@ -14,8 +14,8 @@ struct omni::ryml::cp::to_type_t<mode> {
     (omni::ryml::is_read_state<State>::value))
   auto operator()(State state, ::ryml::ConstNodeRef node,
     omni::type_t<mode> type) const -> omni::ryml::with_diagnostics_t<mode> {
-    return omni::ryml::reflected_scope::map_node_to_enum.tdm_policy(
-      omni::fn::constant(policy))(std::move(state), node, type);
+    return omni::ryml::reflected_scope::map_node_to_enum.fru_policy(
+      policy)(std::move(state), node, type);
   }
 };
 

@@ -38,7 +38,7 @@ const auto omni::ryml::cp::to_type<composed_boolean::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_boolean::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_boolean_node(
@@ -116,7 +116,7 @@ const auto omni::ryml::cp::to_type<composed_integer::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_integer::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_integer_node(
@@ -194,7 +194,7 @@ const auto omni::ryml::cp::to_type<composed_real::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_real::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_number_node(
@@ -258,7 +258,7 @@ const auto omni::ryml::cp::to_type<composed_string::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_string::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_string_node(
@@ -328,7 +328,7 @@ const auto omni::ryml::cp::to_type<composed_enum::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_enum::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_string_node(
@@ -415,7 +415,7 @@ const auto omni::ryml::cp::to_type<composed_arithmetic::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_arithmetic::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_arithmetic_node(
@@ -493,7 +493,7 @@ const auto omni::ryml::cp::to_type<composed_range::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_range::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_array_node(
@@ -572,7 +572,7 @@ const auto omni::ryml::cp::to_type<composed_optional::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_optional::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_value_node(
@@ -676,7 +676,7 @@ const auto omni::ryml::cp::to_type<composed_record::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_record::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_object_node(
@@ -844,7 +844,7 @@ const auto omni::ryml::cp::to_type<composed_existing::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_existing::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_object_node(
@@ -947,7 +947,7 @@ const auto omni::ryml::cp::to_type<composed_state_expected::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_state_expected::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_boolean_node(
@@ -1007,7 +1007,7 @@ const auto omni::ryml::cp::to_type<composed_state_diagnostics::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_state_diagnostics::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_boolean_node(
@@ -1086,7 +1086,7 @@ const auto omni::ryml::cp::to_type<composed_value_precedence::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_value_precedence::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_boolean_node(
@@ -1182,7 +1182,7 @@ const auto omni::ryml::cp::to_type<composed_move_only::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_move_only::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_boolean_node(
@@ -1242,7 +1242,7 @@ const auto omni::ryml::cp::to_type<composed_rvalue_state::value> =
 #else
 template <>
 struct omni::ryml::cp::to_type_t<composed_rvalue_state::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_boolean_node(
@@ -1315,7 +1315,7 @@ struct envelope {
 // The C++11 registration form remains usable in every supported standard.
 template <>
 struct omni::ryml::cp::to_type_t<composed_constructed::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_integer_node(
@@ -1420,7 +1420,7 @@ struct read {
 
 template <>
 struct omni::ryml::cp::to_type_t<composed_bound_input::value> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_integer_node(
@@ -1485,7 +1485,7 @@ struct read {
 
 template <>
 struct omni::ryml::cp::to_type_t<composed_nonassignable::constructed> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_integer_node(
@@ -1504,7 +1504,7 @@ struct omni::ryml::cp::to_type_t<composed_nonassignable::constructed> {
 
 template <>
 struct omni::ryml::cp::to_type_t<composed_nonassignable::defaulted> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_integer_node(
@@ -1554,7 +1554,7 @@ struct add {
 
 template <>
 struct omni::ryml::cp::to_type_t<composed_bitfield::digit> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_integer_node(

@@ -3,9 +3,9 @@
 
 struct settings { int first; int second; };
 
-const auto policy = omni::mapping::record_policy.tdm_aliases_by_name(
-  omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("first"),
-    std::make_tuple(OMNI_META_STRING("second"))))));
+const auto policy = omni::mapping::record_policy.fru_aliases_by_name(
+  std::make_tuple(std::make_pair(OMNI_META_STRING("first"),
+    std::make_tuple(OMNI_META_STRING("second")))));
 
 template <>
 struct omni::ryml::cp::to_type_t<settings> {
@@ -14,8 +14,8 @@ struct omni::ryml::cp::to_type_t<settings> {
   auto operator()(State state, ::ryml::ConstNodeRef node,
     omni::type_t<settings> type) const
     -> omni::ryml::with_diagnostics_t<settings> {
-    return omni::ryml::reflected_scope::map_object_node.tdm_policy(
-      omni::fn::constant(policy))(std::move(state), node, type);
+    return omni::ryml::reflected_scope::map_object_node.fru_policy(
+      policy)(std::move(state), node, type);
   }
 };
 

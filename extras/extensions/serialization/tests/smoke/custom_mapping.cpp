@@ -8,11 +8,8 @@
 namespace {
 
 TEST(mapping_dispatch, deserialize_selection_override) {
-  const auto customize = [](omni::ryml::reflected_scope::mapping_to_type_t) {
-    return local_mapping::select_mapping{5};
-  };
-  const auto deserialize = omni::ryml::deserialize
-    .tdm_select_mapping(customize);
+  const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
+    local_mapping::select_mapping{5});
   const auto result = deserialize(omni::type_t<local_mapping::record>{},
     R"({"value": 7})");
 
@@ -52,10 +49,8 @@ struct select_mapping {
 } // namespace local_write_mapping
 
 TEST(mapping_dispatch, serialize_selection_override) {
-  const auto as_json = omni::ryml::as_json.tdm_select_mapping(
-    [](omni::ryml::reflected_scope::mapping_from_type_t) {
-      return local_write_mapping::select_mapping{5};
-    });
+  const auto as_json = omni::ryml::as_json.fru_select_mapping(
+    local_write_mapping::select_mapping{5});
 
   EXPECT_TRUE(serialization_test::matches_json(
     R"({"value": 12})", as_json(local_mapping::record{7})));

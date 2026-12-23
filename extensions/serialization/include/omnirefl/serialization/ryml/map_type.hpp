@@ -8,9 +8,9 @@
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/reflected_scope.hpp>
 #include <omnirefl/serialization/ryml/core.hpp>
-#include <omnirefl/serialization/ryml/impl/tdm_enum.hpp>
-#include <omnirefl/serialization/ryml/impl/tdm_record.hpp>
-#include <omnirefl/serialization/ryml/impl/tdm_type.hpp>
+#include <omnirefl/serialization/ryml/impl/fru_enum.hpp>
+#include <omnirefl/serialization/ryml/impl/fru_record.hpp>
+#include <omnirefl/serialization/ryml/impl/fru_type.hpp>
 #include <omnirefl/serialization/ryml/state.hpp>
 #include <omnirefl/traits.hpp>
 
@@ -36,9 +36,9 @@ map_record :: (state, const T&) -> node
  * @pre Record metadata must be available in reflected scope. */
 template <typename Policy = mapping::record_policy_t<>>
 struct map_record_t final:
-    detail::tdm_for_map_record<Policy>,
+    detail::fru_for_map_record<Policy>,
     omni::ryml::detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_record<Policy>;
+  using fru_provider = detail::fru_for_map_record<Policy>;
   using omni::ryml::detail::with_depth_exceeded_operator::operator();
 
   static_assert(mapping::is_record_policy<Policy>::value,
@@ -46,7 +46,7 @@ struct map_record_t final:
 
   /** \ref mapping::record_policy_t */
   Policy policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_policy;
+  using fru_provider::fru_policy;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (compat::conjunction<omni::is_reflected_record<T>,
@@ -81,9 +81,9 @@ map_enum :: (state, T) -> node
  * @pre Metadata for T must be available in reflected scope. */
 template <typename Policy = mapping::enum_policy_t<>>
 struct map_enum_t final:
-    detail::tdm_for_map_enum<Policy>,
+    detail::fru_for_map_enum<Policy>,
     omni::ryml::detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_enum<Policy>;
+  using fru_provider = detail::fru_for_map_enum<Policy>;
   using omni::ryml::detail::with_depth_exceeded_operator::operator();
 
   static_assert(mapping::is_enum_policy<Policy>::value,
@@ -91,7 +91,7 @@ struct map_enum_t final:
 
   /** \ref mapping::enum_policy_t */
   Policy policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_policy;
+  using fru_provider::fru_policy;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (compat::conjunction<omni::is_reflected_enum<T>,
@@ -300,9 +300,9 @@ map_range :: (state, const T&) -> node
  * Enum keys have reflected names. */
 template <typename Policy = mapping::range_policy_t<>>
 struct map_range_t final:
-    detail::tdm_for_map_range<Policy>,
+    detail::fru_for_map_range<Policy>,
     detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_range<Policy>;
+  using fru_provider = detail::fru_for_map_range<Policy>;
   using detail::with_depth_exceeded_operator::operator();
 
   static_assert(mapping::is_range_policy<Policy>::value,
@@ -310,7 +310,7 @@ struct map_range_t final:
 
   /** \ref mapping::range_policy_t */
   Policy policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_policy;
+  using fru_provider::fru_policy;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (compat::conjunction<omni::ryml::detail::is_mapped_range<const T>,

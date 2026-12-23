@@ -218,7 +218,7 @@ struct omni::ryml::cp::to_type_t<my_string> {
 
 template <>
 struct omni::ryml::cp::to_type_t<custom_depth::leaf> {
-  // Delegate because the mapper is final: `.tdm_` updates return its own type
+  // Delegate because the mapper is final: `.fru_` updates return its own type
   // and cannot preserve members added by derived registrations.
   static constexpr auto composed_mapping()
     -> decltype(omni::ryml::compose::map_object_node(
@@ -248,13 +248,11 @@ class deserialize_diagnostics:
 
 TEST_P(deserialize_diagnostics, uses_the_configured_value_renderer) {
   const auto &c = GetParam();
-  const auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
-      return options.tdm_transform_diagnostics(
-        [](omni::ryml::render_diagnostics_t) {
-          return diagnostic_callbacks::renderer{};
-        });
-    });
+  const auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
+      return options.fru_transform_diagnostics(
+        diagnostic_callbacks::renderer{});
+    }));
 
   const auto result = load(omni::type_t<int>{}, c.document);
 
@@ -264,13 +262,11 @@ TEST_P(deserialize_diagnostics, uses_the_configured_value_renderer) {
 
 TEST_P(deserialize_diagnostics, uses_the_configured_mutating_renderer) {
   const auto &c = GetParam();
-  const auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
-      return options.tdm_transform_diagnostics(
-        [](omni::ryml::render_diagnostics_t) {
-          return diagnostic_callbacks::renderer{};
-        });
-    });
+  const auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
+      return options.fru_transform_diagnostics(
+        diagnostic_callbacks::renderer{});
+    }));
 
   int into = 7;
   const auto result = load(&into, c.document);
@@ -285,15 +281,13 @@ TEST_P(deserialize_diagnostics, uses_the_configured_mutating_renderer) {
 
 TEST_P(deserialize_diagnostics, consumes_configuration_for_values) {
   const auto &c = GetParam();
-  auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
-      return options.tdm_transform_diagnostics(
-        [](omni::ryml::render_diagnostics_t) {
-          return diagnostic_callbacks::consuming_renderer{
-            omni::compat::make_unique<std::string>("consumed/"),
-          };
+  auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
+      return options.fru_transform_diagnostics(
+        diagnostic_callbacks::consuming_renderer{
+          omni::compat::make_unique<std::string>("consumed/"),
         });
-    });
+    }));
 
   const auto result = std::move(load)(omni::type_t<int>{}, c.document);
 
@@ -303,15 +297,13 @@ TEST_P(deserialize_diagnostics, consumes_configuration_for_values) {
 
 TEST_P(deserialize_diagnostics, consumes_configuration_for_mutation) {
   const auto &c = GetParam();
-  auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
-      return options.tdm_transform_diagnostics(
-        [](omni::ryml::render_diagnostics_t) {
-          return diagnostic_callbacks::consuming_renderer{
-            omni::compat::make_unique<std::string>("consumed/"),
-          };
+  auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
+      return options.fru_transform_diagnostics(
+        diagnostic_callbacks::consuming_renderer{
+          omni::compat::make_unique<std::string>("consumed/"),
         });
-    });
+    }));
 
   int into = 7;
   const auto result = std::move(load)(&into, c.document);
@@ -551,26 +543,25 @@ struct select_mapping {
   template <typename Path, typename T>
   auto operator()(Path, omni::type_t<T> type) const
     -> decltype(omni::ryml::reflected_scope::mapping_to_type(type)
-      .tdm_with_node_check(omni::fn::default_value<std::false_type>{})) {
+        .fru_with_node_check(std::false_type{})) {
     return omni::ryml::reflected_scope::mapping_to_type(type)
-      .tdm_with_node_check(omni::fn::default_value<std::false_type>{});
+      .fru_with_node_check(std::false_type{});
   }
 
   template <typename Path>
   auto operator()(Path, omni::type_t<short>) const
-    -> decltype(omni::ryml::map_arithmetic_node.tdm_with_node_check(
-      omni::fn::default_value<std::false_type>{})) {
-    return omni::ryml::map_arithmetic_node.tdm_with_node_check(
-      omni::fn::default_value<std::false_type>{});
+    -> decltype(omni::ryml::map_arithmetic_node.fru_with_node_check(
+      std::false_type{})) {
+    return omni::ryml::map_arithmetic_node.fru_with_node_check(
+      std::false_type{});
   }
 };
 
 } // namespace unchecked_nodes
 
 TEST(mapping_dispatch, built_in_readers_allow_prevalidated_nodes) {
-  const auto deserialize = serialization_test::deserialize
-    .tdm_select_mapping(
-      omni::fn::default_value<unchecked_nodes::select_mapping>{});
+  const auto deserialize = serialization_test::deserialize.fru_select_mapping(
+    unchecked_nodes::select_mapping{});
   const auto result = deserialize(omni::type_t<unchecked_nodes::record>{},
     R"({"enabled": true, "count": 3, "weight": 2.5, "label": "ready",
       "values": [4, 8], "scores": {"math": 15},
@@ -591,16 +582,13 @@ TEST(mapping_dispatch, built_in_readers_allow_prevalidated_nodes) {
 }
 
 TEST(mapping_dispatch, local_mapping_selection) {
-  const auto customize = [](omni::ryml::reflected_scope::mapping_to_type_t) {
-    return local_mapping::select_mapping{5};
-  };
   const auto parsed = omni::ryml::core::parse(R"({"value": 7})");
   EXPECT_TRUE(parsed);
   if (!parsed)
     return;
 
-  const auto map_by_schema = omni::ryml::map_by_schema
-    .tdm_select_mapping(customize);
+  const auto map_by_schema = omni::ryml::map_by_schema.fru_select_mapping(
+    local_mapping::select_mapping{5});
   const auto mapped = map_by_schema(omni::type_t<local_mapping::record>{},
     *parsed);
   EXPECT_TRUE(mapped.value);
@@ -642,8 +630,8 @@ TEST(mapping_dispatch, custom_recursive_fields_can_delegate_scalar_children) {
 
 TEST(mapping_dispatch, recursive_writers_preserve_path_specific_selection) {
   const custom_depth::node source{{1, 2}, {{{3, 4}, {}}}};
-  const auto as_json = omni::ryml::as_json.tdm_select_mapping(
-    omni::fn::default_value<custom_depth::select_writer>{});
+  const auto as_json =
+    omni::ryml::as_json.fru_select_mapping(custom_depth::select_writer{});
 
   EXPECT_TRUE(serialization_test::matches_json(R"({
     "data": {"checked": 11, "raw": 2},
@@ -774,8 +762,8 @@ struct select_writer {
 } // namespace schema_parent_selection
 
 TEST(mapping_dispatch, schema_parent_of_optional_fields_and_range_elements) {
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    omni::fn::default_value<schema_parent_selection::select_reader>{});
+  const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
+    schema_parent_selection::select_reader{});
   const auto result = deserialize(
     omni::type_t<schema_parent_selection::record>{},
     R"({"number": 1, "numbers": [2]})");
@@ -787,8 +775,8 @@ TEST(mapping_dispatch, schema_parent_of_optional_fields_and_range_elements) {
   EXPECT_TRUE(serialization_test::matches_json(
     R"({"number": 11, "numbers": [22]})", omni::ryml::as_json(*result.value)));
 
-  const auto serialize = omni::ryml::serialize.tdm_select_mapping(
-    omni::fn::default_value<schema_parent_selection::select_writer>{});
+  const auto serialize = omni::ryml::serialize.fru_select_mapping(
+    schema_parent_selection::select_writer{});
   EXPECT_TRUE(serialization_test::matches_json(
     R"({"number": 21, "numbers": [42]})", serialize(*result.value)));
 }
@@ -810,17 +798,15 @@ const std::string document =
 } // namespace wrapper_selection
 
 TEST(mapping_dispatch, selects_optional_record_field_by_exact_type) {
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping([](auto) {
-    return []<typename T>(omni::ryml::schema_path auto path,
-      omni::type_t<T> type) {
+  const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
+    []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
       if constexpr (std::is_same_v<T,
         std::optional<wrapper_selection::record>>)
         return omni::ryml::compose::map_value_node(omni::fn::default_value<
           omni::compat::expected<T, omni::ryml::issue>>{});
       else
         return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-    };
-  });
+    });
   const auto result = deserialize(omni::type<wrapper_selection::request>,
     wrapper_selection::document);
 
@@ -834,16 +820,14 @@ TEST(mapping_dispatch, selects_optional_record_field_by_exact_type) {
 }
 
 TEST(mapping_dispatch, selects_optional_record_field_by_concept) {
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping([](auto) {
-    return []<typename T>(omni::ryml::schema_path auto path,
-      omni::type_t<T> type) {
+  const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
+    []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
       if constexpr (omni::traits::optional_like<T>)
         return omni::ryml::compose::map_value_node(omni::fn::default_value<
           omni::compat::expected<T, omni::ryml::issue>>{});
       else
         return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-    };
-  });
+    });
   const auto result = deserialize(omni::type<wrapper_selection::request>,
     wrapper_selection::document);
 
@@ -859,16 +843,14 @@ TEST(mapping_dispatch, selects_optional_record_field_by_concept) {
 // The standard range concept also requires library ranges support.
 #if defined(__cpp_lib_ranges) && 201911L <= __cpp_lib_ranges
 TEST(mapping_dispatch, selects_record_vector_field_by_range_concept) {
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping([](auto) {
-    return []<typename T>(omni::ryml::schema_path auto path,
-      omni::type_t<T> type) {
+  const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
+    []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
       if constexpr (std::ranges::range<T>)
         return omni::ryml::compose::map_array_node(omni::fn::default_value<
           omni::compat::expected<T, omni::ryml::issue>>{});
       else
         return omni::ryml::reflected_scope::fn::mapping_to_type(path, type);
-    };
-  });
+    });
   const auto result = deserialize(omni::type<wrapper_selection::request>,
     wrapper_selection::document);
 
@@ -1035,9 +1017,8 @@ TEST(mapping_dispatch, depth_selects_read_and_write_decorations) {
     "offices": [{"number": 3}],
     "locations": {"remote": {"number": 4}}
   }]})";
-  const auto deserialize = omni::ryml::deserialize
-    .tdm_select_mapping(
-      omni::fn::default_value<traversal_depth::select_reader>{});
+  const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
+    traversal_depth::select_reader{});
   const auto result = deserialize(omni::type_t<schema_paths::root>{}, source);
   EXPECT_TRUE(result.value) << result.diagnostics;
   if (!result.value)
@@ -1050,9 +1031,8 @@ TEST(mapping_dispatch, depth_selects_read_and_write_decorations) {
     "locations": {"remote": {"number": 9}}
   }]})", omni::ryml::as_json(*result.value)));
 
-  const auto as_json = omni::ryml::as_json
-    .tdm_select_mapping(
-      omni::fn::default_value<traversal_depth::select_writer>{});
+  const auto as_json =
+    omni::ryml::as_json.fru_select_mapping(traversal_depth::select_writer{});
   EXPECT_TRUE(serialization_test::matches_json(R"({"records": [{
     "address": {"number": 9},
     "work_address": {"number": 10},
@@ -1070,9 +1050,8 @@ TEST(mapping_dispatch, schema_paths_select_reads_and_writes) {
     "offices": [{"number": 3}],
     "locations": {"remote": {"number": 4}}
   })";
-  const auto deserialize = omni::ryml::deserialize
-    .tdm_select_mapping(
-      omni::fn::default_value<schema_paths::select_reader>{});
+  const auto deserialize =
+    omni::ryml::deserialize.fru_select_mapping(schema_paths::select_reader{});
   const auto mapped = deserialize(omni::type_t<schema_paths::record>{}, source);
   EXPECT_TRUE(mapped.value);
   EXPECT_TRUE(mapped.diagnostics.empty());
@@ -1084,9 +1063,8 @@ TEST(mapping_dispatch, schema_paths_select_reads_and_writes) {
   }
 
   const schema_paths::record value{{1}, {2}, {{3}}, {{"remote", {4}}}};
-  constexpr auto as_json = omni::ryml::as_json
-    .tdm_select_mapping(
-      omni::fn::default_value<schema_paths::select_writer>{});
+  constexpr auto as_json =
+    omni::ryml::as_json.fru_select_mapping(schema_paths::select_writer{});
   EXPECT_TRUE(serialization_test::matches_json(R"({
     "address": {"number": 1},
     "work_address": {"number": 102},
@@ -1114,9 +1092,8 @@ TEST(mapping_dispatch, reads_and_writes_use_parent_root_and_schema_location) {
     "offices": [{"number": 3}],
     "locations": {"remote": {"number": 4}}
   }]})";
-  const auto deserialize = omni::ryml::deserialize
-    .tdm_select_mapping(
-      omni::fn::default_value<schema_paths::select_context_reader>{});
+  const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
+    schema_paths::select_context_reader{});
   const auto mapped = deserialize(omni::type_t<schema_paths::root>{}, source);
   EXPECT_TRUE(mapped.value) << mapped.diagnostics;
   if (!mapped.value)
@@ -1135,9 +1112,8 @@ TEST(mapping_dispatch, reads_and_writes_use_parent_root_and_schema_location) {
   EXPECT_EQ(3, record.offices.at(0).number);
   EXPECT_EQ(4, record.locations.at("remote").number);
 
-  constexpr auto as_json = omni::ryml::as_json
-    .tdm_select_mapping(
-      omni::fn::default_value<schema_paths::select_context_writer>{});
+  constexpr auto as_json = omni::ryml::as_json.fru_select_mapping(
+    schema_paths::select_context_writer{});
   EXPECT_TRUE(serialization_test::matches_json(R"({"records": [{
     "address": {"number": 1},
     "work_address": {"number": 22},

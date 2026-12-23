@@ -10,7 +10,7 @@ testing conventions used in Omnirefl.
   - [Names and macros](#names-and-macros)
 - [Types, objects, traits, and concepts](#types-objects-traits-and-concepts)
 - [Reflected scope](#reflected-scope)
-- [`tdm_` prefix: functional data-member updates][tdm-updates]
+- [Functional Record Update (FRU)][fru-updates]
 - [Constraints](#constraints)
 - [Customization points](#customization-points)
   - [Dispatchers](#dispatchers)
@@ -22,7 +22,7 @@ testing conventions used in Omnirefl.
 - [Standard compatibility](#standard-compatibility)
 - [Value-based metaprogramming](#value-based-metaprogramming)
 
-[tdm-updates]: #tdm_-prefix-functional-data-member-updates
+[fru-updates]: #functional-record-update-fru
 
 ## Code style
 
@@ -32,7 +32,7 @@ reserved for template parameters, such as `Value` or `BufferSize`.
 
 Class declarations group using declarations, data members, call operators,
 other convenience members, compatibility machinery, and local
-TODO/FIXME/REFACTORME notes, in that order. Each `tdm_` declaration follows its
+TODO/FIXME/REFACTORME notes, in that order. Each `fru_` declaration follows its
 corresponding data member.
 
 ### Functional composition notation
@@ -146,83 +146,24 @@ or subnamespace. This includes queries deferred until a member template is
 instantiated. The qualified name makes that dependency visible, as in
 `codec::reflected_scope::map_object_node_t`.
 
-## `tdm_` prefix: functional data-member updates
+## Functional Record Update (FRU)
 
-QoL for functional inplace modifications: update a data member within a single
-expression, returning a new object. `const &` overloads preserve the source;
-`&&` overloads may move from it.
+The `fru_` prefix denotes a member function that returns an updated record by
+value. Unchanged members are copied from lvalues and moved from mutable rvalues.
 
-- `tdm_<member>(f)` immediately computes `f(current_member)` and returns a
-  configured object.
-- Constrain updater invocation against the current member.
-
-Provide `const &` and `&&` overloads when data members may be movable: the
-`const &` overload copies unchanged members, while the `&&` overload moves them
-from the source.
+- `fru_<member>(value)` replaces the member, even when `value` is callable.
+- `fru_<member>(omni::fn::over(f))` passes the previous member and a const
+  reference to the enclosing record to `f`.
 
 ```cpp
-#include <concepts>
-#include <functional>
-#include <string>
-#include <string_view>
-#include <utility>
-
-template <typename Host>
-struct config_t {
-  Host host;
-  unsigned port;
-
-  template <std::invocable<const Host &> F>
-  constexpr auto tdm_host(F &&f) const & {
-    return ::config_t{
-      .host = std::invoke(std::forward<F>(f), this->host),
-      .port = this->port,
-    };
-  }
-
-  template <std::invocable<Host &&> F>
-  constexpr auto tdm_host(F &&f) && {
-    return ::config_t{
-      .host = std::invoke(std::forward<F>(f), std::move(this->host)),
-      .port = this->port,
-    };
-  }
-
-  template <std::invocable<const unsigned &> F>
-  constexpr auto tdm_port(F &&f) const & {
-    return ::config_t{
-      .host = this->host,
-      .port = std::invoke(std::forward<F>(f), this->port),
-    };
-  }
-
-  template <std::invocable<unsigned &> F>
-  constexpr auto tdm_port(F &&f) && {
-    return ::config_t{
-      .host = std::move(this->host),
-      .port = std::invoke(std::forward<F>(f), this->port),
-    };
-  }
-};
-
-namespace global {
-
-using namespace std::string_view_literals;
-
-// C++20: designated initialization with CTAD deduces Host = std::string_view.
-constexpr config_t config{.host = "api"sv, .port = 8080};
-
-}
-
-const auto configured = global::config
-  .tdm_host([](auto old) { return std::string{old} + ".example.com"; })
-  .tdm_port([](auto old) { return old + 1; }); //< `.host` is moved.
-// configured.host is std::string{"api.example.com"}.
-// configured.port is 8081.
+const auto policy = omni::mapping::record_policy
+  .fru_filter_fields(omni::fn::is_non_static)
+  .fru_filter_fields(omni::fn::over([](auto previous, const auto & /*unused*/) {
+    return previous && omni::fn::is_non_functional;
+  }));
 ```
 
-The example uses C++20 for brevity; implementations should also provide
-C++11-compatible versions.
+Reflection could eventually generate these overloads to avoid boilerplate.
 
 ## Constraints
 

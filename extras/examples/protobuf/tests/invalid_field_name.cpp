@@ -6,15 +6,14 @@ struct shared_selector: wire_models::custom_select_policy {
   using wire_models::custom_select_policy::operator();
 
   auto operator()(omni::type_t<wire_models::custom_packet>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(
-      omni::fn::constant(wire_models::shared_record))) {
-    return omni::protobuf::message_policy.tdm_record(
-      omni::fn::constant(wire_models::shared_record));
+    -> decltype(omni::protobuf::message_policy.fru_record(
+      wire_models::shared_record)) {
+    return omni::protobuf::message_policy.fru_record(
+      wire_models::shared_record);
   }
 };
 
 int main() {
-  omni::protobuf::render_proto.tdm_select_policy(
-    omni::fn::default_value<shared_selector>{})(
+  omni::protobuf::render_proto.fru_select_policy(shared_selector{})(
     omni::type_t<wire_models::custom_packet>{});
 }

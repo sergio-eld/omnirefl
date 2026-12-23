@@ -8,9 +8,9 @@
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/reflected_scope.hpp>
 #include <omnirefl/serialization/ryml/core.hpp>
-#include <omnirefl/serialization/ryml/impl/tdm_enum.hpp>
-#include <omnirefl/serialization/ryml/impl/tdm_node.hpp>
-#include <omnirefl/serialization/ryml/impl/tdm_record.hpp>
+#include <omnirefl/serialization/ryml/impl/fru_enum.hpp>
+#include <omnirefl/serialization/ryml/impl/fru_node.hpp>
+#include <omnirefl/serialization/ryml/impl/fru_record.hpp>
 #include <omnirefl/serialization/ryml/state.hpp>
 #include <omnirefl/serialization/ryml/with_diagnostics.hpp>
 #include <omnirefl/traits.hpp>
@@ -57,10 +57,10 @@ map_object_node :: {
 template <typename Policy = mapping::record_policy_t<>,
   typename WithNodeCheck = std::true_type>
 struct map_object_node_t final:
-    detail::tdm_for_map_object_node<Policy, WithNodeCheck>,
+    detail::fru_for_map_object_node<Policy, WithNodeCheck>,
     omni::ryml::detail::with_depth_exceeded_operator {
-  using tdm_provider =
-    detail::tdm_for_map_object_node<Policy, WithNodeCheck>;
+  using fru_provider =
+    detail::fru_for_map_object_node<Policy, WithNodeCheck>;
   using omni::ryml::detail::with_depth_exceeded_operator::operator();
 
   static_assert(mapping::is_record_policy<Policy>::value,
@@ -68,11 +68,11 @@ struct map_object_node_t final:
 
   /** \ref mapping::record_policy_t */
   Policy policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_policy;
+  using fru_provider::fru_policy;
 
   /** Disable only when the node is already known to be an object. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (omni::is_reflected_record<T>::value
@@ -126,10 +126,10 @@ map_node_to_enum :: {
 template <typename Policy = mapping::enum_policy_t<>,
   typename WithNodeCheck = std::true_type>
 struct map_node_to_enum_t final:
-    detail::tdm_for_map_node_to_enum<Policy, WithNodeCheck>,
+    detail::fru_for_map_node_to_enum<Policy, WithNodeCheck>,
     omni::ryml::detail::with_depth_exceeded_operator {
-  using tdm_provider =
-    detail::tdm_for_map_node_to_enum<Policy, WithNodeCheck>;
+  using fru_provider =
+    detail::fru_for_map_node_to_enum<Policy, WithNodeCheck>;
   using omni::ryml::detail::with_depth_exceeded_operator::operator();
 
   static_assert(mapping::is_enum_policy<Policy>::value,
@@ -137,11 +137,11 @@ struct map_node_to_enum_t final:
 
   /** \ref mapping::enum_policy_t */
   Policy policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_policy;
+  using fru_provider::fru_policy;
 
   /** Disable only when the node is already known to be a string. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (omni::is_reflected_enum<T>::value && is_read_state<State>::value))
@@ -200,12 +200,12 @@ map_arithmetic_node :: {
  */
 template <typename WithNodeCheck = std::true_type>
 struct map_arithmetic_node_t final:
-    detail::tdm_for_map_arithmetic_node<WithNodeCheck>,
+    detail::fru_for_map_arithmetic_node<WithNodeCheck>,
     detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_arithmetic_node<WithNodeCheck>;
+  using fru_provider = detail::fru_for_map_arithmetic_node<WithNodeCheck>;
   using detail::with_depth_exceeded_operator::operator();
 
-  // Leaf templates are forward-declared in impl/tdm_node.hpp for rebinding.
+  // Leaf templates are forward-declared in impl/fru_node.hpp for rebinding.
   // Validate the category required by T, rather than accepting every scalar.
   template <typename T>
   using mapping_type = typename traits::select<
@@ -217,7 +217,7 @@ struct map_arithmetic_node_t final:
 
   /** Disable only when the node satisfies the destination's shape. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (std::is_arithmetic<T>::value
@@ -265,14 +265,14 @@ map_integer_node :: {
  */
 template <typename WithNodeCheck = std::true_type>
 struct map_integer_node_t final:
-    detail::tdm_for_map_integer_node<WithNodeCheck>,
+    detail::fru_for_map_integer_node<WithNodeCheck>,
     detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_integer_node<WithNodeCheck>;
+  using fru_provider = detail::fru_for_map_integer_node<WithNodeCheck>;
   using detail::with_depth_exceeded_operator::operator();
 
   /** Disable only when the node satisfies the destination's shape. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (std::is_integral<T>::value
@@ -321,14 +321,14 @@ map_number_node :: {
  */
 template <typename WithNodeCheck = std::true_type>
 struct map_number_node_t final:
-    detail::tdm_for_map_number_node<WithNodeCheck>,
+    detail::fru_for_map_number_node<WithNodeCheck>,
     detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_number_node<WithNodeCheck>;
+  using fru_provider = detail::fru_for_map_number_node<WithNodeCheck>;
   using detail::with_depth_exceeded_operator::operator();
 
   /** Disable only when the node satisfies the destination's shape. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (std::is_floating_point<T>::value && is_read_state<State>::value))
@@ -374,14 +374,14 @@ map_boolean_node :: {
  */
 template <typename WithNodeCheck = std::true_type>
 struct map_boolean_node_t final:
-    detail::tdm_for_map_boolean_node<WithNodeCheck>,
+    detail::fru_for_map_boolean_node<WithNodeCheck>,
     detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_boolean_node<WithNodeCheck>;
+  using fru_provider = detail::fru_for_map_boolean_node<WithNodeCheck>;
   using detail::with_depth_exceeded_operator::operator();
 
   /** Disable only when the node satisfies the destination's shape. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (std::is_same<bool, compat::remove_cv_t<T>>::value
@@ -431,14 +431,14 @@ map_string_node :: {
  * The tree and its character storage must remain valid while views are used. */
 template <typename WithNodeCheck = std::true_type>
 struct map_string_node_t final:
-    detail::tdm_for_map_string_node<WithNodeCheck>,
+    detail::fru_for_map_string_node<WithNodeCheck>,
     detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_string_node<WithNodeCheck>;
+  using fru_provider = detail::fru_for_map_string_node<WithNodeCheck>;
   using detail::with_depth_exceeded_operator::operator();
 
   /** Disable only when the node satisfies the destination's shape. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (traits::is_string_like<T>::value && is_read_state<State>::value))
@@ -535,14 +535,14 @@ map_value_node :: (state, node, T*) -> with_diagnostics<monostate>
  */
 template <typename WithNodeCheck = std::true_type>
 struct map_value_node_t final:
-    detail::tdm_for_map_value_node<WithNodeCheck>,
+    detail::fru_for_map_value_node<WithNodeCheck>,
     detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_value_node<WithNodeCheck>;
+  using fru_provider = detail::fru_for_map_value_node<WithNodeCheck>;
   using detail::with_depth_exceeded_operator::operator();
 
   /** Disable only when the node satisfies the destination's shape. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (traits::is_optional<T>::value && is_read_state<State>::value))
@@ -598,14 +598,14 @@ map_range_node :: (state, node, T*) -> with_diagnostics<monostate>
  */
 template <typename WithNodeCheck = std::true_type>
 struct map_range_node_t final:
-    detail::tdm_for_map_range_node<WithNodeCheck>,
+    detail::fru_for_map_range_node<WithNodeCheck>,
     detail::with_depth_exceeded_operator {
-  using tdm_provider = detail::tdm_for_map_range_node<WithNodeCheck>;
+  using fru_provider = detail::fru_for_map_range_node<WithNodeCheck>;
   using detail::with_depth_exceeded_operator::operator();
 
   /** Disable only when the node satisfies the destination's shape. */
   WithNodeCheck with_node_check OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_with_node_check;
+  using fru_provider::fru_with_node_check;
 
   OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
     (detail::is_mapped_range<T>::value && is_read_state<State>::value))

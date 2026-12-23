@@ -3,11 +3,11 @@
 /** Enum, record, and range mapping policies shared by protocol extensions.
  * Policies contain field selection, aliases, and value-preserving validation;
  * they do not depend on generated metadata or a document backend.
- * See docs/CONVENTIONS.md, functional data-member updates. */
+ * See docs/CONVENTIONS.md, Functional Record Update. */
 
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/extensions/impl/fru_mapping_policy.hpp>
 #include <omnirefl/extensions/impl/mapping_policy.hpp>
-#include <omnirefl/extensions/impl/tdm_mapping_policy.hpp>
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/functional.hpp>
 #include <omnirefl/traits.hpp>
@@ -76,10 +76,10 @@ struct non_overlapping_aliases<std::tuple<Pairs...>, Overrides> {
 /** Enum names and their accepted aliases. */
 template <typename NameOverrides = std::tuple<>,
   typename AliasesByName = std::tuple<>>
-struct enum_policy_t:
-    detail::tdm_for_enum_policy<NameOverrides, AliasesByName> {
-  using tdm_provider =
-    detail::tdm_for_enum_policy<NameOverrides, AliasesByName>;
+struct enum_policy_t final:
+    detail::fru_for_enum_policy<NameOverrides, AliasesByName> {
+  using fru_provider =
+    detail::fru_for_enum_policy<NameOverrides, AliasesByName>;
 
   static_assert(valid_override_strings<NameOverrides>::value,
     "Enum name overrides require static-string keys and values");
@@ -93,7 +93,7 @@ struct enum_policy_t:
    * replacements must not overlap other effective names or aliases. */
   // name_overrides :: {enumerator_name: external_name}
   NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_name_overrides;
+  using fru_provider::fru_name_overrides;
 
   static_assert(valid_alias_strings<AliasesByName>::value,
     "Enum aliases require pairs of static-string keys and alias tuples");
@@ -107,7 +107,7 @@ struct enum_policy_t:
    * Aliases must not overlap effective primary names or one another. */
   // aliases_by_name :: {enumerator_name: [alias]}
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_aliases_by_name;
+  using fru_provider::fru_aliases_by_name;
 
 // Ad hoc: classes with bases are not aggregates before C++17. These
 // constructors preserve field initialization in the older standards.
@@ -141,7 +141,7 @@ template <typename FilterFields =
   typename Finalize = omni::fn::identity,
   typename KeepNulls = compat::monostate,
   typename DefaultsByName = std::tuple<>>
-struct record_policy_t:
+struct record_policy_t final:
     detail::record_policy_updates<FilterFields,
       NameOverrides,
       AliasesByName,
@@ -149,7 +149,7 @@ struct record_policy_t:
       Finalize,
       KeepNulls,
       DefaultsByName> {
-  using tdm_provider = detail::record_policy_updates<FilterFields,
+  using fru_provider = detail::record_policy_updates<FilterFields,
     NameOverrides,
     AliasesByName,
     ValidateFields,
@@ -161,7 +161,7 @@ struct record_policy_t:
    * `fn::is_non_static && fn::is_non_functional`. */
   // filter_fields :: field_meta_like -> bool_constant
   FilterFields filter_fields OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_filter_fields;
+  using fru_provider::fru_filter_fields;
 
   static_assert(valid_override_strings<NameOverrides>::value,
     "Record name overrides require static-string keys and values");
@@ -174,7 +174,7 @@ struct record_policy_t:
    * `OMNI_META_STRING` supplies compatible tokens. */
   // name_overrides :: {field_name: external_name}
   NameOverrides name_overrides OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_name_overrides;
+  using fru_provider::fru_name_overrides;
 
   static_assert(valid_alias_strings<AliasesByName>::value,
     "Record aliases require pairs of static-string keys and alias tuples");
@@ -189,19 +189,19 @@ struct record_policy_t:
    */
   // aliases_by_name :: {field_name: [alias]}
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_aliases_by_name;
+  using fru_provider::fru_aliases_by_name;
 
   /** Validator for each named field, run after decoding; empty by default. */
   // validate_fields :: {field_name: validator}
   // validator :: T -> expected<T, Error> | with_diagnostics<T>
   ValidateFields validate_fields OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_validate_fields;
+  using fru_provider::fru_validate_fields;
 
   /** Post-processes the completed record; defaults to `fn::identity`
    * (no validation). */
   // finalize :: Record -> expected<Record, Error> | with_diagnostics<Record>
   Finalize finalize OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_finalize;
+  using fru_provider::fru_finalize;
 
   static_assert(std::is_same<compat::monostate, KeepNulls>::value
       || std::is_same<bool, KeepNulls>::value
@@ -214,16 +214,16 @@ struct record_policy_t:
    * `compat::monostate` inherits the output configuration. A `bool` or
    * `compat::bool_constant` overrides it: true keeps nulls, false omits. */
   KeepNulls keep_nulls OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_keep_nulls;
+  using fru_provider::fru_keep_nulls;
 
   /** Values produced for missing input fields, before field validation.
    * Supplied nulls and invalid values do not use these defaults.
    * Metadata-aware invocation takes precedence when both forms are supported. */
   // defaults_by_name :: {field_name: (() -> T) | (field_meta -> T)}
   DefaultsByName defaults_by_name OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_defaults_by_name;
+  using fru_provider::fru_defaults_by_name;
 
-// Before C++17, aggregate bases need constructors for constexpr tdm_ updates.
+// Before C++17, aggregate bases need constructors for constexpr fru_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr record_policy_t()
       : filter_fields{}
@@ -261,14 +261,13 @@ struct record_policy_t:
 /** Output policy for empty optional elements or mapped values.
  * Input mappings ignore this policy. */
 template <typename KeepNulls = compat::monostate>
-struct range_policy_t:
-    detail::tdm_for_range_policy<KeepNulls> {
-  using tdm_provider = detail::tdm_for_range_policy<KeepNulls>;
+struct range_policy_t final: detail::fru_for_range_policy<KeepNulls> {
+  using fru_provider = detail::fru_for_range_policy<KeepNulls>;
 
   /** `compat::monostate` inherits the output configuration. A `bool` or
    * `compat::bool_constant` overrides it: true keeps nulls, false omits. */
   KeepNulls keep_nulls OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_keep_nulls;
+  using fru_provider::fru_keep_nulls;
 
   static_assert(std::is_same<compat::monostate, KeepNulls>::value
       || std::is_same<bool, KeepNulls>::value
@@ -490,9 +489,3 @@ constexpr bool valid_record_policy(omni::type_t<Record> type,
 // TODO: [medium] Explore lazy dependent-field validation only if it offers
 // practical benefits over record finalization; dependency ordering and sibling
 // branch dependencies could substantially complicate the interface.
-
-// TODO: [medium] Consider direct-value tdm_ overloads. Unary callable values
-// can also be updaters: passing fn::identity{} to tdm_finalize could retain
-// the old finalizer or replace it
-// with the no-op finalizer. Resolve that interpretation before adding
-// overloads.
