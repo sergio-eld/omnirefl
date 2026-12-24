@@ -32,9 +32,16 @@ def run_step(name, environment, directory=None):
 class ReusedValidation(unittest.TestCase):
     def test_queued_benchmarks_do_not_block_validation(self):
         jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']
+
+        def dependencies(job):
+            needs = jobs[job].get('needs', [])
+            for name in [needs] if isinstance(needs, str) else needs:
+                yield name
+                yield from dependencies(name)
+
         for gate in ('required-ci', 'full-suite'):
             with self.subTest(gate=gate):
-                self.assertFalse({'benchmark-cosmo', 'benchmark-musl'} & set(jobs[gate]['needs']))
+                self.assertFalse({'benchmark-cosmo', 'benchmark-musl'} & set(dependencies(gate)))
 
     def test_package_reuse_decision(self):
         for name, event, full, force, rebuild, source, expected in [
