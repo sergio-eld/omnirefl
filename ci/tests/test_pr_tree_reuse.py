@@ -19,7 +19,7 @@ from test_package_reuse import GITHUB_CLI
 
 class MergedPRReuse(unittest.TestCase):
     def test_merged_source_and_artifacts(self):
-        for case in ('identical tree', 'different tree', 'amended head',
+        for case in ('partial macOS', 'identical tree', 'different tree', 'amended head',
                      'unrelated merge head', 'advanced tested base',
                      'failed full gate', 'smoke only', 'failed smoke',
                      'expired packages', 'missing symbols', 'expired proof',
@@ -96,9 +96,16 @@ class MergedPRReuse(unittest.TestCase):
                             'failed checked smoke gate'):
                     commit_proof.update(run_attempt='1', suite='full' if case ==
                         'checked full without full gate' else 'smoke')
+                if case == 'partial macOS':
+                    arm = {'runner': 'macos-26', 'arch': 'aarch64'}
+                    intel = {'runner': 'macos-26-intel', 'arch': 'x86_64'}
+                    environment['MATRIX'] = json.dumps(
+                        {'cosmo': {'test': {'macos': {'include': [arm, intel]}}}})
+                    commit_proof.update(run_attempt='1', suite='smoke',
+                                        missing_macos=['macos-26-aarch64'])
                 artifact('validated-commit-' + tested, 'validated-commit.json',
                          json.dumps(commit_proof))
-                if case not in ('smoke only', 'failed smoke',
+                if case not in ('partial macOS', 'smoke only', 'failed smoke',
                                 'failed smoke refreshed marker',
                                 'failed smoke untouched uploads',
                                 'stale green smoke metadata', 'checked smoke',
@@ -209,7 +216,7 @@ class MergedPRReuse(unittest.TestCase):
                                  'successful rerun without package validation',
                                  'successful rerun rebuilt packages',
                                  'failed rerun left packages intact')
-                packages = case in ('identical tree', 'advanced tested base',
+                packages = case in ('partial macOS', 'identical tree', 'advanced tested base',
                                     'smoke only', 'expired proof',
                                     'failed smoke untouched uploads', 'checked smoke',
                                     'checked full without full gate',
@@ -218,6 +225,8 @@ class MergedPRReuse(unittest.TestCase):
                                     'failed rerun left packages intact')
                 self.assertEqual('7' if packages else '', output['run_id'])
                 self.assertEqual(str(valid).lower(), output['full_suite'])
+                if case == 'partial macOS':
+                    self.assertEqual({'include': [arm]}, json.loads(output['retry_macos']))
                 if packages or not valid or case in (
                         'failed rerun after green full',
                         'successful rerun without package validation'):

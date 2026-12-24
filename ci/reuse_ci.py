@@ -249,6 +249,7 @@ def find(args):
     wait_for_runs(args)
     package_run = ''
     package_commit = ''
+    missing_macos = []
     build_commit = ''
     manifest = {}
     full_suite = False
@@ -298,6 +299,7 @@ def find(args):
             if not package_run or native_full:
                 package_run = str(run['id'])
                 package_commit = source_commit
+                missing_macos = proof.get('missing_macos', [])
                 build_commit = origin
                 manifest = {name: {key: available[name][key] for key in ('id', 'digest')}
                             for name in required}
@@ -309,6 +311,14 @@ def find(args):
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         print('run_id=' + package_run, file=output)
         print('artifact_commit=' + package_commit, file=output)
+        if missing_macos and not args.native:
+            # A PR can identify gaps, but only the current matrix selects runners.
+            rows = json.loads(os.environ['MATRIX'])['cosmo']['test']['macos']['include']
+            retry = [row for row in rows
+                     if f"{row['runner']}-{row['arch']}" in missing_macos]
+            if len(retry) != len(missing_macos):
+                retry = rows
+            print('retry_macos=' + json.dumps({'include': retry}), file=output)
         if build_commit:
             print('build_commit=' + build_commit, file=output)
         if package_run and (args.native or build_commit):
