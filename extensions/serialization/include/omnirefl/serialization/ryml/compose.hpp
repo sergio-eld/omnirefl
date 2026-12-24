@@ -380,8 +380,8 @@ constexpr auto map_integer_node(Function &&f)
 }
 
 /** (QoL) Higher-order function for mappings from JSON/YAML numeric nodes.
- * Unquoted integer or real text reaches f; other input returns an
- * expected-number diagnostic without calling f.
+ * Input accepted by core::expect_number_node reaches f, including the quoted
+ * non-finite spellings. Other input returns an expected-number diagnostic.
  *
 ```
 Error :: issue | input_range<issue>
@@ -426,8 +426,9 @@ constexpr auto map_number_node(Function &&f)
 }
 
 /** (QoL) Higher-order function for mappings from Boolean or numeric nodes.
- * JSON/YAML Boolean, integer, or real input reaches f; other input
- * returns an expected-scalar diagnostic without calling f.
+ * Boolean input and numbers accepted by core::expect_number_node reach f,
+ * including the quoted non-finite spellings. Other input returns an
+ * expected-scalar diagnostic without calling f.
  *
 ```
 Error :: issue | input_range<issue>

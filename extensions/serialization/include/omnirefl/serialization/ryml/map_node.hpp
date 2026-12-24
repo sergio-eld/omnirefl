@@ -476,6 +476,9 @@ static constexpr const map_string_node_t<> &map_string_node =
 /** Maps an untagged node to a variant alternative through local selection.
  * Ambiguous alternatives require a custom mapper until discriminator policy
  * is available. Enum names take precedence over unrestricted strings.
+ * A floating-point alternative reserves ".nan", ".inf", and "-.inf" for
+ * non-finite values. These spellings select the number even when they match
+ * an enum name or alias, so literal strings with these values lose their type.
  *
 ```
 map_node_to_variant_like :: (state, node, type<T>) -> with_diagnostics<T>

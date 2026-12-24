@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 #include <string>
 #include <vector>
@@ -49,6 +50,48 @@ TEST(variant_mapping, preserves_integral_valued_double) {
   EXPECT_TRUE(result.value) << result.diagnostics;
   if (result.value)
     EXPECT_TRUE(omni::compat::holds_alternative<double>(*result.value));
+}
+
+struct measurements {
+  double missing;
+  omni::compat::variant<std::string, double> upper;
+  omni::compat::variant<double, std::string> lower;
+  std::string label;
+};
+
+TEST(variant_mapping, nonfinite_numbers_round_trip) {
+  const auto infinity = std::numeric_limits<double>::infinity();
+  const measurements values{std::numeric_limits<double>::quiet_NaN(),
+    infinity,
+    -infinity,
+    ".inf"};
+
+  EXPECT_EQ(R"(".nan")", omni::ryml::as_json(-values.missing));
+
+  for (const auto &document :
+    {omni::ryml::as_json(values), omni::ryml::as_yaml(values)}) {
+    SCOPED_TRACE(document);
+    const auto result =
+      omni::ryml::deserialize(omni::type_t<measurements>{}, document);
+    EXPECT_TRUE(result.value) << result.diagnostics;
+    if (result.value) {
+      EXPECT_TRUE(std::isnan(result.value->missing));
+      EXPECT_EQ(values.upper, result.value->upper);
+      EXPECT_EQ(values.lower, result.value->lower);
+      EXPECT_EQ(values.label, result.value->label);
+    }
+  }
+}
+
+TEST(variant_mapping, quoted_decimal_stays_text) {
+  using value = omni::compat::variant<double, std::string>;
+  const auto result =
+    omni::ryml::deserialize(omni::type_t<std::vector<value>>{}, R"([42,"42"])");
+  EXPECT_TRUE(result.value) << result.diagnostics;
+  if (result.value)
+    EXPECT_EQ((std::vector<value>{42.0, std::string{"42"}}), *result.value);
+  EXPECT_FALSE(
+    omni::ryml::deserialize(omni::type_t<double>{}, R"("42")").value);
 }
 
 enum class status { idle, busy };

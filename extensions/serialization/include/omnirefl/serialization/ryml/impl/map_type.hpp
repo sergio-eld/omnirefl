@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <iterator>
 #include <limits>
 #include <tuple>
@@ -371,6 +372,12 @@ OMNI_CONSTRAINED_TEMPLATE_REDECL((typename T, typename State),
 auto map_floating_point_t::operator()(State context, const T &value) const
   -> ::ryml::NodeRef {
   auto node = context.node();
+  // RapidYAML quotes nan in JSON but emits -nan as an invalid bare token.
+  if (std::isnan(value)) {
+    node.set_val("nan");
+    return node;
+  }
+
   // Allow room for the sign, decimal point, exponent and trailing .0.
   constexpr int digits = std::numeric_limits<T>::max_digits10;
   char text[digits + 12];

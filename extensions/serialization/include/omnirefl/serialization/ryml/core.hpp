@@ -99,7 +99,7 @@ OMNI_CONSTRAINED_TEMPLATE((typename T),
 auto parse_as_string_like(::ryml::ConstNodeRef node)
   -> compat::expected<T, issue>;
 
-/** Checks for a Boolean or numeric node.
+/** Checks for a Boolean node or a number accepted by expect_number_node.
  * @pre node must belong to a valid tree. */
 inline auto expect_arithmetic_node(::ryml::ConstNodeRef node)
   -> compat::expected<::ryml::ConstNodeRef, issue>;
@@ -136,7 +136,8 @@ OMNI_CONSTRAINED_TEMPLATE((typename T),
 auto parse_as_integral(::ryml::ConstNodeRef node)
   -> compat::expected<compat::remove_cv_t<T>, issue>;
 
-/** Checks for unquoted numeric text.
+/** Checks for unquoted numeric text or RapidYAML's quoted non-finite
+ * spellings ".nan", ".inf" and "-.inf".
  * Destination range is checked on conversion.
  * @pre node must belong to a valid tree. */
 inline auto expect_number_node(::ryml::ConstNodeRef node)
