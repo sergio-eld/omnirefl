@@ -162,8 +162,8 @@ struct cpp11_write_member {
     if (std::tuple_size<Names>::value
       && name != compat::string_view{field.name()})
       child.set_key_style(::ryml::KEY_DQUO);
-    const auto state = this->context.at(child)
-      .template field<compat::remove_cvref_t<Record>>(field.as_meta());
+    const auto state = state_schema<compat::remove_cvref_t<Record>>::field(
+      this->context.at(child), field.as_meta());
     const auto mapping = select_write_mapping(state,
       omni::type_t<typename omni::data_member_meta_t<_F>::type>{});
     mapping(state, value);

@@ -50,13 +50,24 @@ struct name_as_string {
   static constexpr const char *str() { return Field::name(); }
 };
 
+// Traversing root.point.x only needs the segment types. A selector that
+// checks path.schema_parent can therefore skip building the text entirely.
+// When path.str() needs the characters, this function joins "." and "x"
+// for the last segment. Inheriting from cpp11_static_string would instantiate
+// that concatenation as soon as the compiler needs the complete segment type.
+// cpp11_static_string requires null-terminated text from raw segment providers.
 template <typename Name>
-struct field_path_name: cpp11_static_string<path_dot, Name> {};
+struct field_path_name {
+  static constexpr const char *str() noexcept {
+    return cpp11_static_string<path_dot, Name>::str();
+  }
+};
 
 template <typename... Segments>
 struct schema_path;
 
-// FIXME: [high] Reduce recursive path/depth specializations. For example:
+// FIXME: [high] Reduce recursive path specializations for custom selectors
+// and mappings that can observe the prefix. For example:
 //   struct node {
 //     std::vector<node> children, alternatives, fallbacks;
 //   };
@@ -163,10 +174,11 @@ struct read_state_config {
     typename Path::template child<Name>, Depth + 1, DepthLimit,
     path_parent<Record>, void>;
 
-  template <typename Record, typename Field>
+  template <typename Record, typename Field,
+    typename FieldPath = typename Path::template field<Field>>
   using field = read_state_config<Config, SelectMapping, Root,
     record_parent<Record>,
-    typename Path::template field<Field>, Depth + 1, DepthLimit,
+    FieldPath, Depth + 1, DepthLimit,
     path_parent<Record>, typename Field::type>;
 
   template <typename T>
@@ -211,10 +223,11 @@ struct write_state_config {
     typename Path::template child<Name>, Depth + 1, DepthLimit,
     path_parent<Record>, void>;
 
-  template <typename Record, typename Field>
+  template <typename Record, typename Field,
+    typename FieldPath = typename Path::template field<Field>>
   using field = write_state_config<BorrowStrings, SelectMapping, Root,
     record_parent<Record>,
-    typename Path::template field<Field>, Depth + 1, DepthLimit,
+    FieldPath, Depth + 1, DepthLimit,
     path_parent<Record>, typename Field::type>;
 
   template <typename T>
@@ -248,23 +261,6 @@ struct state_children<State, StateConfig, false> {
   using field = depth_exceeded;
 
   using element = depth_exceeded;
-};
-
-// Selection knows the current C++ type. Retain it for parameterless element()
-// and for default range mapping delegated to by a custom mapper.
-template <typename T>
-struct state_schema {
-  template <typename Config>
-  static constexpr auto bind(const read_state_t<Config> &state)
-    -> read_state_t<typename Config::template at_schema<T>> {
-    return {state};
-  }
-
-  template <typename Config>
-  static constexpr auto bind(const write_state_t<Config> &state)
-    -> write_state_t<typename Config::template at_schema<T>> {
-    return {state};
-  }
 };
 
 } // namespace detail

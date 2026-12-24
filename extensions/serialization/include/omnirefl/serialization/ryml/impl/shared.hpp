@@ -18,6 +18,50 @@ namespace omni {
 namespace ryml {
 namespace detail {
 
+// Only the default selectors can ignore paths. Check their concrete mappings
+// in impl/path.hpp once lookup is available.
+template <typename Selector, typename T, std::size_t Remaining>
+struct path_independent: std::false_type {};
+
+template <typename T>
+struct state_schema {
+  // Terminal children must not instantiate a mapping.
+  template <typename Config, typename F>
+  using shared_field = compat::conjunction<
+    compat::bool_constant<(Config::depth < Config::depth_limit)>,
+    path_independent<typename Config::select_mapping_type,
+      typename omni::data_member_meta_t<F>::type,
+      Config::depth_limit - Config::depth - 1>>;
+
+  // Only internal traversal can omit the path. Public field() always keeps it.
+  OMNI_CONSTRAINED_TEMPLATE(
+    (template <typename> class State, typename Config, typename F),
+    (shared_field<Config, F>::value))
+  static constexpr auto field(const State<Config> &state,
+    omni::data_member_meta_t<F> meta)
+    -> State<typename Config::template field<T, decltype(meta),
+      schema_path<root_path_name>>> {
+    return {state};
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE(
+    (template <typename> class State, typename Config, typename F),
+    (!shared_field<Config, F>::value))
+  static constexpr auto field(const State<Config> &state,
+    omni::data_member_meta_t<F> meta)
+    -> decltype(state.template field<T>(meta)) {
+    return state.template field<T>(meta);
+  }
+
+  // Preserve the current schema for parameterless element() and ranges
+  // delegated to by a custom mapper.
+  template <template <typename> class State, typename Config>
+  static constexpr auto bind(const State<Config> &state)
+    -> State<typename Config::template at_schema<T>> {
+    return {state};
+  }
+};
+
 // Before constexpr if, tag dispatch selects among different result types.
 #if !defined(__cpp_if_constexpr) || 201606L > __cpp_if_constexpr
 template <bool FirstAvailable, bool SecondAvailable>
