@@ -19,7 +19,7 @@ namespace ryml {
 namespace detail {
 
 // Only the default selectors can ignore paths. Check their concrete mappings
-// in customization.hpp once lookup is available.
+// in impl/path.hpp once lookup is available.
 template <typename Selector, typename T, std::size_t Remaining>
 struct path_independent: std::false_type {};
 
