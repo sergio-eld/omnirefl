@@ -375,17 +375,14 @@ bool process_record_member(Frame *frame) {
   auto &slot = static_cast<
     reflected_scope::detail::record_value_slot<Field> &>(frame->values);
   const bool present = frame->pending[Index] != ::ryml::NONE;
-  if (!present) {
-    mapping::reflected_scope::detail::record_field_default<Field> configured{
-      &slot.stored, false};
-    frame->policy.defaults_by_name | omni::fn::each(std::ref(configured));
-  }
+  constexpr Field field{};
+  if (!present)
+    mapping::reflected_scope::detail::apply_field_default(field,
+      frame->policy.defaults_by_name,
+      &slot.stored);
   if (present || (slot.stored && std::tuple_size<decltype(
       frame->policy.validate_fields)>::value != 0)) {
-    constexpr auto type = omni::type_t<
-      typename compat::remove_cvref_t<decltype(slot)>::type>{};
-    constexpr auto field = typename compat::remove_cvref_t<
-      decltype(slot)>::field_type{};
+    constexpr auto type = omni::type_t<typename Field::type>{};
     const auto &state = frame->result->state.template field<Record>(field);
     const auto node = present
       ? ::ryml::ConstNodeRef{frame->object.tree(),
@@ -393,18 +390,26 @@ bool process_record_member(Frame *frame) {
       : ::ryml::ConstNodeRef{};
     // Validation needs the enclosing policy/progress, not the child's path.
     // A terminal child has no state, so keep the parent for validation.
-    auto mapped = validate_record_field(frame->result->state, node, field,
-      compat::invoke([frame, &slot, &state, &node, &type, present]()
-        -> with_diagnostics_t<typename decltype(type)::type> {
-        if (!present)
-          return {std::move(slot.stored),
-            {{
+    auto mapped = validate_record_field(frame->result->state,
+      node,
+      compat::invoke( //
+        [frame, &slot, &state, &node, &type, present]()
+          -> with_diagnostics_t<typename decltype(type)::type> {
+          if (!present)
+            return {std::move(slot.stored),
+              {{
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-              /*base=*/{},
+                 /*base=*/{},
 #endif
-              frame->result->state.config.error_policy, {}}, {}, {}}};
-        return map_record_field_value(state, node, type);
-      }), frame->policy.validate_fields);
+                 frame->result->state.config.error_policy,
+                 {}},
+                {},
+                {}}};
+          return map_record_field_value(state, node, type);
+        }),
+      omni::lookup_dict(frame->policy.validate_fields,
+        field,
+        mapping::detail::no_callback{}));
     if (!present)
       for (auto &entry : mapped.diagnostics.issues) {
         if (entry.node_id != ::ryml::NONE)

@@ -6,8 +6,6 @@
 #include <omnirefl/extensions/traits.hpp>
 #include <omnirefl/reflected_scope.hpp>
 
-#include <functional>
-
 namespace omni {
 namespace mapping {
 namespace reflected_scope {
@@ -59,42 +57,6 @@ struct policy_filter_for<Filter, Field, compat::void_t<
     compat::conjunction<omni::fn::detail::is_type_callable<Filter>,
       std::is_default_constructible<Filter>> {};
 
-template <typename Field, typename Group>
-constexpr bool valid_selected_validators(std::false_type) { return true; }
-
-template <typename Field, typename Group>
-constexpr bool valid_selected_validators(std::true_type) {
-  return policy_validator_for<
-    const typename std::tuple_element<1, Group>::type &,
-    typename Field::type>::value;
-}
-
-template <typename Field, typename Group>
-constexpr bool valid_named_validators(const Group &, std::true_type) {
-  return valid_selected_validators<Field, Group>(compat::bool_constant<
-    std::tuple_element<0, Group>::type::equals(Field::name())>{});
-}
-
-template <typename Field, typename Group>
-OMNI_CPP14_CONSTEXPR bool valid_named_validators(const Group &group,
-  std::false_type) {
-  return compat::string_view{std::get<0>(group)} != Field::name()
-    || valid_selected_validators<Field, Group>(std::true_type{});
-}
-
-template <typename Field, typename Groups, std::size_t... Index>
-OMNI_CPP14_CONSTEXPR bool valid_field_callbacks(const Groups &groups,
-  compat::index_sequence<Index...>) {
-  const bool valid[] = {true,
-    valid_named_validators<Field>(std::get<Index>(groups),
-      traits::is_static_string<typename std::tuple_element<0,
-        typename std::tuple_element<Index, Groups>::type>::type>{})...};
-  for (const bool entry : valid)
-    if (!entry)
-      return false;
-  return true;
-}
-
 // Preserve metadata-aware producers when both callable forms are available.
 template <typename Producer, typename Field>
 auto invoke_default_producer(const Producer &producer, Field field)
@@ -120,86 +82,43 @@ struct policy_default_for<Field, Producer, compat::void_t<
       decltype(invoke_default_producer(std::declval<const Producer &>(),
         Field{}))> {};
 
-// Name selection precedes callback instantiation for type-carried keys.
-// A null destination queries availability without producing a value.
-template <typename Field>
-struct record_field_default {
-  compat::optional<typename Field::type> *into;
-  bool found;
+// Select by name before probing a generic callback with the field type.
+template <typename Field, typename Table>
+using field_callback = decltype(omni::lookup_dict(std::declval<const Table &>(),
+  Field{},
+  mapping::detail::no_callback{}));
 
-  template <typename Group>
-  void store(const Group &group, std::true_type) {
-    this->found = true;
-    if (this->into)
-      this->into->emplace(invoke_default_producer(
-        std::get<1>(group), Field{}));
-  }
+template <typename Field, typename Table>
+using has_field_default =
+  policy_default_for<Field, field_callback<Field, Table>>;
 
-  template <typename Group>
-  void store(const Group &, std::false_type) {}
+template <typename Field, typename Table>
+using valid_field_defaults = compat::disjunction<
+  std::is_same<field_callback<Field, Table>,
+    const mapping::detail::no_callback &>,
+  has_field_default<Field, Table>>;
 
-  template <typename Group>
-  void selected(const Group &, std::false_type) {}
+template <typename Field, typename Table>
+using valid_field_callbacks = compat::disjunction<
+  std::is_same<field_callback<Field, Table>,
+    const mapping::detail::no_callback &>,
+  policy_validator_for<field_callback<Field, Table>, typename Field::type>>;
 
-  template <typename Group>
-  void selected(const Group &group, std::true_type) {
-    this->store(group, policy_default_for<Field,
-      typename std::tuple_element<1, Group>::type>{});
-  }
-
-  template <typename Group>
-  void select(const Group &group, std::true_type) {
-    this->selected(group, compat::bool_constant<
-      std::tuple_element<0, Group>::type::equals(Field::name())>{});
-  }
-
-  template <typename Group>
-  void select(const Group &group, std::false_type) {
-    if (compat::string_view{std::get<0>(group)} == Field::name())
-      this->selected(group, std::true_type{});
-  }
-
-  template <typename Group>
-  void operator()(const Group &group) {
-    this->select(group,
-      traits::is_static_string<typename std::tuple_element<0, Group>::type>{});
-  }
-};
-
-template <typename Field, typename Group>
-constexpr bool valid_selected_default(std::false_type) { return true; }
-
-template <typename Field, typename Group>
-constexpr bool valid_selected_default(std::true_type) {
-  return policy_default_for<Field,
-    typename std::tuple_element<1, Group>::type>::value;
+OMNI_CONSTRAINED_TEMPLATE((typename Meta, typename Table),
+  (has_field_default<omni::data_member_meta_t<Meta>, Table>::value))
+void apply_field_default(omni::data_member_meta_t<Meta> field,
+  const Table &table,
+  compat::optional<typename omni::data_member_meta_t<Meta>::type> *into) {
+  into->emplace(invoke_default_producer(
+    omni::lookup_dict(table, field, mapping::detail::no_callback{}),
+    field));
 }
 
-template <typename Field, typename Group>
-constexpr bool valid_named_default(const Group &, std::true_type) {
-  return valid_selected_default<Field, Group>(compat::bool_constant<
-    std::tuple_element<0, Group>::type::equals(Field::name())>{});
-}
-
-template <typename Field, typename Group>
-OMNI_CPP14_CONSTEXPR bool valid_named_default(const Group &group,
-  std::false_type) {
-  return compat::string_view{std::get<0>(group)} != Field::name()
-    || valid_selected_default<Field, Group>(std::true_type{});
-}
-
-template <typename Field, typename Groups, std::size_t... Index>
-OMNI_CPP14_CONSTEXPR bool valid_field_defaults(const Groups &groups,
-  compat::index_sequence<Index...>) {
-  const bool valid[] = {true,
-    valid_named_default<Field>(std::get<Index>(groups),
-      traits::is_static_string<typename std::tuple_element<0,
-        typename std::tuple_element<Index, Groups>::type>::type>{})...};
-  for (const bool entry : valid)
-    if (!entry)
-      return false;
-  return true;
-}
+OMNI_CONSTRAINED_TEMPLATE((typename Meta, typename Table),
+  (!has_field_default<omni::data_member_meta_t<Meta>, Table>::value))
+void apply_field_default(omni::data_member_meta_t<Meta>,
+  const Table &,
+  compat::optional<typename omni::data_member_meta_t<Meta>::type> *) {}
 
 template <typename Policy>
 struct record_policy_check {
@@ -220,12 +139,10 @@ struct record_policy_check {
 
     const bool valid[] = {true,
       (policy_filter_for<decltype(this->policy.filter_fields), Field>::value
-        && valid_field_callbacks<Field>(this->policy.validate_fields,
-          compat::make_index_sequence<std::tuple_size<
-            decltype(this->policy.validate_fields)>::value>{})
-        && valid_field_defaults<Field>(this->policy.defaults_by_name,
-          compat::make_index_sequence<std::tuple_size<
-            decltype(this->policy.defaults_by_name)>::value>{}))...};
+        && valid_field_callbacks<Field,
+          decltype(this->policy.validate_fields)>::value
+        && valid_field_defaults<Field,
+          decltype(this->policy.defaults_by_name)>::value)...};
     for (const bool entry : valid)
       if (!entry)
         return false;

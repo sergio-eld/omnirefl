@@ -17,8 +17,6 @@ namespace omni {
 namespace mapping {
 namespace detail {
 
-// TODO: [high] Reassess runtime-string acceptance in other name APIs and
-// whether their referenced lifetime requirements are intentional.
 // string-view-lite equality is not constexpr in C++11.
 constexpr bool same_policy_name(compat::string_view left,
   compat::string_view right, std::size_t index = 0) {
@@ -343,37 +341,29 @@ OMNI_CPP14_CONSTEXPR bool valid_alias_groups(const Names &names,
   return true;
 }
 
-template <typename Names, typename Groups, std::size_t... Index>
+template <typename Names, typename... Pairs>
 OMNI_CPP14_CONSTEXPR bool valid_field_groups(const Names &names,
-  const Groups &groups, compat::index_sequence<Index...>) {
-  const std::array<compat::string_view, sizeof...(Index)> keys{{
-    compat::string_view{std::get<0>(std::get<Index>(groups))}...}};
-  for (std::size_t index = 0; index < keys.size(); ++index) {
-    if (!contains_name(names, keys[index]))
+  const std::tuple<Pairs...> &) {
+  if (!unique_keys<std::tuple<Pairs...>>::value)
+    return false;
+  const bool present[] = {true,
+    contains_name(names, omni::detail::dictionary::key_type<Pairs>::view())...};
+  for (const bool found : present)
+    if (!found)
       return false;
-    for (std::size_t previous = 0; previous < index; ++previous)
-      if (keys[index] == keys[previous])
-        return false;
-  }
   return true;
 }
 
-// Type-only probe: malformed pair entries fail substitution.
-template <typename Groups, std::size_t... Index>
-auto valid_policy_entries(compat::index_sequence<Index...>)
-  -> compat::conjunction<compat::bool_constant<
-    std::tuple_size<typename std::tuple_element<Index, Groups>::type>::value
-    == 2>...>;
+// A supplied nullptr is an invalid callback, not a missing entry.
+struct no_callback {};
 
-template <typename Groups, typename = void>
+// Reject malformed entries before instantiating key or callback lookup.
+template <typename Table>
 struct valid_policy_table: std::false_type {};
 
-template <typename Groups>
-struct valid_policy_table<Groups,
-  compat::void_t<decltype(valid_policy_entries<Groups>(
-    compat::make_index_sequence<std::tuple_size<Groups>::value>{}))>>:
-    decltype(valid_policy_entries<Groups>(
-      compat::make_index_sequence<std::tuple_size<Groups>::value>{})) {};
+template <typename... Entries>
+struct valid_policy_table<std::tuple<Entries...>>:
+    compat::conjunction<traits::is_pair_like<Entries>...> {};
 
 template <typename Policy>
 using valid_record_tables = compat::conjunction<
@@ -412,14 +402,8 @@ template <typename Names, typename Policy>
 OMNI_CPP14_CONSTEXPR bool check_record_policy_names(const Names &names,
   const Policy &policy, std::true_type) {
   return check_policy_names(names, policy)
-    && valid_field_groups(names,
-      policy.validate_fields,
-      compat::make_index_sequence<
-        std::tuple_size<decltype(policy.validate_fields)>::value>{})
-    && valid_field_groups(names,
-      policy.defaults_by_name,
-      compat::make_index_sequence<
-        std::tuple_size<decltype(policy.defaults_by_name)>::value>{});
+    && valid_field_groups(names, policy.validate_fields)
+    && valid_field_groups(names, policy.defaults_by_name);
 }
 
 } // namespace detail

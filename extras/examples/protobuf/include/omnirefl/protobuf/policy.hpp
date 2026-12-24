@@ -16,7 +16,7 @@ namespace protobuf {
  * in 1..536870911, and outside 19000..19999, including filtered fields.
  * Use explicit numbers for schemas that must survive C++ member reordering.
  * Canonical C++ names identify fields; aliases do not change binary numbering.
- * Borrowed names must outlive the configured operations.
+ * Use static-string tokens such as OMNI_META_STRING("id") for keys.
  * See \ref mapping::record_policy_t for field filtering and validation. */
 template <typename RecordPolicy = mapping::record_policy_t<>,
   typename FieldNumbers = std::tuple<>>
@@ -28,6 +28,9 @@ struct message_policy_t final:
   // record :: mapping::record_policy_t
   RecordPolicy record OMNI_CPP14_DEFAULT_INIT();
   using fru_provider::fru_record;
+
+  static_assert(mapping::static_field_keys<FieldNumbers>::value,
+    "Protobuf field numbers require static-string keys");
 
   // field_numbers :: {C++ field name: number}; omitted names retain defaults.
   FieldNumbers field_numbers OMNI_CPP14_DEFAULT_INIT();
@@ -71,13 +74,6 @@ inline constexpr message_policy_t<> message_policy{};
 static constexpr const message_policy_t<> &message_policy =
   compat::detail::shared_state<message_policy_t<>>::value;
 #endif
-
-/** Canonical field-name/number pairs for a message policy or registration. */
-template <typename... Pairs>
-constexpr auto field_numbers_dict(Pairs &&...pairs)
-  -> std::tuple<compat::decay_t<Pairs>...> {
-  return {std::forward<Pairs>(pairs)...};
-}
 
 namespace cp {
 

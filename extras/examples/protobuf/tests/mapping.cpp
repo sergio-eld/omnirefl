@@ -73,8 +73,8 @@ struct packed_nested {
 
 TEST(protobuf_mapping, reads_and_defaults_packed_text) {
   const auto policy = omni::mapping::record_policy.fru_defaults_by_name(
-    omni::mapping::defaults_dict(
-      std::make_pair("text", omni::fn::constant(std::string{"default"}))));
+    std::make_tuple(std::make_pair(OMNI_META_STRING("text"),
+      omni::fn::constant(std::string{"default"}))));
   // This selector supplies one policy for this single-record schema.
   const auto selector =
     omni::fn::constant(omni::protobuf::message_policy.fru_record(policy));

@@ -371,6 +371,14 @@ static_assert(path::ends_with("city"));
 template <detail::static_string_literal Text>
 using nttp_string = cpp11_static_string<detail::nttp_string_source<Text>>;
 
+namespace literals {
+
+/** C++20 shorthand for OMNI_META_STRING("name"). */
+template <detail::static_string_literal Text>
+consteval nttp_string<Text> operator""_meta() noexcept { return {}; }
+
+} // namespace literals
+
 namespace detail {
 
 // Sized NTTP text has its extent independently of any terminating character.

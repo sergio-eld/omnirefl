@@ -73,10 +73,10 @@ const auto interval_aliases = std::make_tuple(
   std::make_pair(OMNI_META_STRING("end"),
     std::make_tuple(OMNI_META_STRING("finish"))));
 
-const auto interval_validators = omni::mapping::validators_dict(
-  std::make_tuple("begin", omni::fn::expect::in_range(0, 100)),
-  std::make_tuple("end", omni::fn::expect::non_negative),
-  std::make_tuple("label", review_label{}));
+const auto interval_validators = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("begin"), omni::fn::expect::in_range(0, 100)),
+  std::make_pair(OMNI_META_STRING("end"), omni::fn::expect::non_negative),
+  std::make_pair(OMNI_META_STRING("label"), review_label{}));
 
 const auto interval_policy =
   omni::mapping::record_policy.fru_aliases_by_name(interval_aliases)
@@ -183,7 +183,7 @@ struct require_value {
 };
 
 const auto field_checks =
-  std::make_tuple(std::make_tuple("value", require_value{}));
+  std::make_tuple(std::make_pair(OMNI_META_STRING("value"), require_value{}));
 
 } // namespace optional_policy_examples
 
@@ -201,7 +201,8 @@ auto nonnegative(int value)
   return omni::fn::expect::non_negative(value);
 }
 
-const auto field_checks = std::make_tuple(std::make_tuple("age", &nonnegative));
+const auto field_checks =
+  std::make_tuple(std::make_pair(OMNI_META_STRING("age"), &nonnegative));
 
 } // namespace numeric_policy_examples
 
@@ -259,8 +260,8 @@ const auto age_key = OMNI_META_STRING("age");
 const auto name_key = OMNI_META_STRING("name");
 
 const auto field_checks = std::make_tuple(
-  std::make_tuple(age_key, nonnegative{}),
-  std::make_tuple(name_key, nonempty{}));
+  std::make_pair(age_key, nonnegative{}),
+  std::make_pair(name_key, nonempty{}));
 
 } // namespace generic_policy_examples
 
@@ -754,7 +755,7 @@ TEST(mapping_policy, missing_fields_use_member_initializer_policy) {
       [](omni::mapping::record_policy_t<> policy,
         const omni::ryml::reflected_scope::map_object_node_t<> &) {
         return policy.fru_defaults_by_name(
-          omni::mapping::defaults_dict(std::make_pair("retries",
+          std::make_tuple(std::make_pair(OMNI_META_STRING("retries"),
             omni::reflected_scope::fn::from_member_initializer)));
       }));
   const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
@@ -786,8 +787,9 @@ TEST_P(missing_field_defaults, deserializes_with_field_defaults) {
   const auto &input = GetParam();
   const int fallback = input.fallback;
   const auto policy = policy_examples::interval_policy.fru_defaults_by_name(
-    omni::mapping::defaults_dict(
-      std::make_pair("begin", [fallback] { return fallback; })));
+    std::make_tuple(std::make_pair(OMNI_META_STRING("begin"), [fallback] {
+      return fallback;
+    })));
   const auto mapping =
     omni::ryml::reflected_scope::map_object_node.fru_policy(policy);
   const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
@@ -820,12 +822,15 @@ INSTANTIATE_TEST_SUITE_P(mapping_policy, missing_field_defaults,
   });
 
 TEST(mapping_policy, checks_missing_field_default_producers) {
-  const auto valid = omni::mapping::record_policy.fru_defaults_by_name(
-    omni::mapping::defaults_dict(std::make_pair("begin", [] { return 3; })));
-  const auto unknown = omni::mapping::record_policy.fru_defaults_by_name(
-    omni::mapping::defaults_dict(std::make_tuple("beign", [] { return 3; })));
-  const auto wrong_type = omni::mapping::record_policy.fru_defaults_by_name(
-    omni::mapping::defaults_dict(std::make_tuple("label", [] { return 3; })));
+  const auto valid =
+    omni::mapping::record_policy.fru_defaults_by_name(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("begin"), [] { return 3; })));
+  const auto unknown =
+    omni::mapping::record_policy.fru_defaults_by_name(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("beign"), [] { return 3; })));
+  const auto wrong_type =
+    omni::mapping::record_policy.fru_defaults_by_name(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("label"), [] { return 3; })));
 
   EXPECT_TRUE(omni::mapping::valid_record_policy(
     omni::type_t<policy_examples::interval>{}, valid));

@@ -1780,13 +1780,14 @@ struct connection {
 } // namespace missing_defaults
 
 /** `.policy.defaults_by_name` supplies values for missing input fields;
- * `defaults_dict` builds its field-name/producer table.
+ * pair each static C++ field name with a producer. `std::make_tuple` keeps
+ * a single pair intact where `std::tuple{pair}` would unpack it.
  * Producers can be nullary (`[] { return 7U; }`) or take field metadata.
  * Supplied nulls and invalid input still fail normally; defaults undergo field
  * validation. An empty table preserves the normal missing-field rules. */
 TEST(advanced, missing_field_defaults) {
   static constexpr auto defaults =
-    omni::mapping::defaults_dict(std::pair{"retries", [] { return 7U; }});
+    std::make_tuple(std::pair{OMNI_META_STRING("retries"), [] { return 7U; }});
 
   const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
     []<typename T>(omni::ryml::schema_path auto path, omni::type_t<T> type) {
@@ -1812,8 +1813,8 @@ TEST(advanced, missing_field_defaults) {
  * `.defaults_by_name` to use a field's declared initializer when input is
  * missing. Here port is supplied; retries uses its declared 3, not `int{}`. */
 TEST(advanced, member_initializer_defaults) {
-  static constexpr auto defaults = omni::mapping::defaults_dict(std::pair{
-    "retries",
+  static constexpr auto defaults = std::make_tuple(std::pair{
+    OMNI_META_STRING("retries"),
     omni::reflected_scope::fn::from_member_initializer,
   });
 
@@ -1942,8 +1943,8 @@ const auto omni::ryml::cp::to_type<policy_aliases::status> =
 /** Record and enum policies accept aliases through `.aliases_by_name`.
  * Entries pair a compile-time C++ name with an alias tuple;
  * overlapping names are rejected when the policy is instantiated.
- * `OMNI_META_STRING("busy")` works across standards; where class NTTPs are
- * supported, C++20 can spell it directly as `omni::nttp_string<"busy">{}`.
+ * `OMNI_META_STRING("busy")` works across standards. With C++20 class NTTPs,
+ * `using namespace omni::literals;` also allows `"busy"_meta`.
  * Here `name` supplies `title`, and `working` selects `status::busy`.
  * Aliases do not change output names. */
 TEST(advanced, policy_aliases) {
@@ -1988,12 +1989,13 @@ const auto omni::ryml::cp::to_type<policy_validation::interval> =
   omni::ryml::reflected_scope::map_object_node.fru_policy(omni::fn::over(
     [](omni::mapping::record_policy_like auto policy, const auto & /*unused*/) {
       return policy
-        .fru_validate_fields(omni::mapping::validators_dict(
-          std::tuple{
-            "begin",
+        .fru_validate_fields(std::tuple{
+          std::pair{
+            OMNI_META_STRING("begin"),
             omni::fn::expect::non_negative && omni::fn::expect::max(100),
           },
-          std::tuple{"end", omni::fn::expect::non_negative}))
+          std::pair{OMNI_META_STRING("end"), omni::fn::expect::non_negative},
+        })
         .fru_finalize(policy_validation::ordered);
     }));
 

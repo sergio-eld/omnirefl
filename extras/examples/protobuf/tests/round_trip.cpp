@@ -351,11 +351,11 @@ const auto public_record =
     .fru_name_overrides(std::make_tuple(
       std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet_id"))));
 
-const auto packet_numbers = omni::protobuf::field_numbers_dict(
-  std::make_pair(omni::compat::string_view{"id"}, 17u));
+const auto packet_numbers =
+  std::make_tuple(std::make_pair(OMNI_META_STRING("id"), 17u));
 
-const auto location_numbers = omni::protobuf::field_numbers_dict(
-  std::make_pair(omni::compat::string_view{"count"}, 9u));
+const auto location_numbers =
+  std::make_tuple(std::make_pair(OMNI_META_STRING("count"), 9u));
 
 struct custom_select_policy {
   template <typename T>
@@ -426,8 +426,8 @@ struct compare_defaulted_record {
   }
 };
 
-const auto count_defaults = omni::mapping::defaults_dict(
-  std::make_pair(omni::compat::string_view{"count"}, omni::fn::constant(5)));
+const auto count_defaults = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("count"), omni::fn::constant(5)));
 
 const auto default_record_policy = omni::fn::over(
   [](omni::mapping::record_policy_t<> policy,

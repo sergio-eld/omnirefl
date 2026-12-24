@@ -84,17 +84,6 @@ struct integer_checks {
   }
 };
 
-struct field_constraints {
-  compat::string_view name;
-  integer_checks checks;
-
-  template <typename Group>
-  void operator()(const Group &group) const {
-    if (compat::string_view{std::get<0>(group)} == this->name)
-      this->checks(std::get<1>(group));
-  }
-};
-
 template <typename Selector, bool Input>
 struct cddl_schema {
   static constexpr bool input = Input;
@@ -165,8 +154,9 @@ struct cddl_schema {
         }
         if (Input) {
           bool known = true;
-          this->policy.validate_fields
-            | omni::fn::each(field_constraints{field.name(), {type, known}});
+          constexpr mapping::detail::no_callback absent{};
+          integer_checks{type, known}(
+            omni::lookup_dict(this->policy.validate_fields, field, absent));
         }
       }
       this->body += type + ",\n";

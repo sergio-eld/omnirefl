@@ -49,14 +49,14 @@ const auto shared_record =
 const auto public_record = shared_record.fru_name_overrides(std::make_tuple(
   std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet_id"))));
 
-const auto packet_numbers = omni::protobuf::field_numbers_dict(
-  std::make_pair(omni::compat::string_view{"id"}, 17u));
+const auto packet_numbers =
+  std::make_tuple(std::make_pair(OMNI_META_STRING("id"), 17u));
 
-const auto location_numbers = omni::protobuf::field_numbers_dict(
-  std::make_pair(omni::compat::string_view{"count"}, 9u));
+const auto location_numbers =
+  std::make_tuple(std::make_pair(OMNI_META_STRING("count"), 9u));
 
-const auto count_defaults = omni::mapping::defaults_dict(
-  std::make_pair(omni::compat::string_view{"count"}, omni::fn::constant(5)));
+const auto count_defaults = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("count"), omni::fn::constant(5)));
 
 // Named functional update keeps this shared oracle fixture usable in C++11.
 const auto default_record_policy = omni::fn::over(
@@ -119,13 +119,3 @@ inline custom_packet custom_sample() {
 }
 
 } // namespace wire_models
-
-// Register canonical names once; default wire and schema operations reuse it.
-template <>
-struct omni::protobuf::cp::field_numbers_t<wire_models::registered_record> {
-  auto operator()() const
-    -> std::tuple<std::pair<omni::compat::string_view, unsigned>,
-      std::pair<omni::compat::string_view, unsigned>> {
-    return {{"first", 17u}, {"second", 4u}};
-  }
-};

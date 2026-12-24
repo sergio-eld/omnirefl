@@ -136,14 +136,13 @@ namespace device {
 
 // Before C++20, use OMNI_META_STRING("value") for a compile-time name.
 // See tests/policy.cpp for the C++11 spelling.
-constexpr auto value = omni::nttp_string<"value">{};
-constexpr auto reading = omni::nttp_string<"reading">{};
+using namespace omni::literals;
 
 // std::tuple{std::pair{a, b}} uses the converting constructor from a pair
 // to build a two-element tuple. Use std::make_tuple to get a tuple of one pair.
 constexpr auto measurement_policy =
   omni::mapping::record_policy.fru_name_overrides(
-    std::make_tuple(std::pair{value, reading}));
+    std::make_tuple(std::pair{"value"_meta, "reading"_meta}));
 
 // CBOR asks for a policy for each record it encounters, including nested
 // records. Change only measurement and keep the defaults for other types.
@@ -189,7 +188,7 @@ namespace device {
 constexpr auto accept_legacy_keys = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, models::measurement>) {
     return measurement_policy.fru_aliases_by_name(
-      std::make_tuple(std::pair{value, std::tuple{value}}));
+      std::make_tuple(std::pair{"value"_meta, std::tuple{"value"_meta}}));
   } else {
     return omni::mapping::record_policy;
   }
@@ -262,10 +261,12 @@ struct account {
  * like any other unknown key. By default this rejects the document.
  * Pass unknown_policy::allow to skip unknown keys throughout the document. */
 TEST(advanced, exclude_field) {
+  using namespace omni::literals;
+
   // Filter by the C++ field name, regardless of the stored value.
   constexpr auto public_account =
     omni::mapping::record_policy.fru_filter_fields(
-      !omni::fn::field_name.equals(omni::nttp_string<"token">{}));
+      !omni::fn::field_name.equals("token"_meta));
 
   // This document contains just one record type, so the selector always
   // returns the same policy.
@@ -297,6 +298,7 @@ TEST(advanced, exclude_field) {
 
 namespace validation {
 
+using namespace omni::literals;
 using namespace std::string_view_literals;
 
 struct range {
@@ -325,8 +327,8 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, range>) {
     return omni::mapping::record_policy
       .fru_validate_fields(std::tuple{
-        std::pair{"begin"sv, omni::fn::expect::non_negative},
-        std::pair{"end"sv, omni::fn::expect::non_negative},
+        std::pair{"begin"_meta, omni::fn::expect::non_negative},
+        std::pair{"end"_meta, omni::fn::expect::non_negative},
       })
       .fru_finalize(ordered);
   } else {

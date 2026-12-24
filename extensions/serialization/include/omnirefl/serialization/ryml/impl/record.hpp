@@ -192,73 +192,25 @@ struct validation_frame {
   }
 };
 
-// A callable may accept an unrelated scalar by implicit conversion. Its
-// result must also preserve this field's type before its body is instantiated.
-template <typename Check, typename T, typename = void>
-struct is_validator_for: std::false_type {};
-
-template <typename Check, typename T>
-struct is_validator_for<Check, T, compat::void_t<typename compat::decay_t<
-    compat::invoke_result_t<Check, T &&>>::value_type>>:
-    std::is_same<T, typename compat::decay_t<
-      compat::invoke_result_t<Check, T &&>>::value_type> {};
-
-template <typename Frame, typename Field>
-struct validate_field_group {
-  Frame *frame;
-  Field field;
-
-  template <typename Group>
-  void apply_selected(const Group &, std::false_type) const {}
-
-  template <typename Group>
-  void apply_selected(const Group &group, std::true_type) const {
-    this->frame->check(std::get<1>(group),
-      is_validator_for<decltype(std::get<1>(group)),
-        typename Frame::value_type>{});
-  }
-
-  template <typename Group>
-  void select(const Group &group, std::true_type) const {
-    using key_type = typename std::tuple_element<0, Group>::type;
-    this->apply_selected(group,
-      compat::bool_constant<key_type::equals(Field{}.name())>{});
-  }
-
-  template <typename Group>
-  void select(const Group &group, std::false_type) const {
-    if (compat::string_view{this->field.name()}
-      == compat::string_view{std::get<0>(group)})
-      this->apply_selected(group, std::true_type{});
-  }
-
-  template <typename Group>
-  void operator()(const Group &group) const {
-    static_assert(std::tuple_size<Group>::value == 2,
-      "Field validators require (name, validator) pairs; "
-      "compose multiple checks with fn::expect::all or operator&&");
-    this->select(group,
-      traits::is_static_string<typename std::tuple_element<0, Group>::type>{});
-  }
-};
-
-template <typename State, typename Field, typename T>
-auto validate_record_field(State, ::ryml::ConstNodeRef,
-  Field, with_diagnostics_t<T> mapped, const std::tuple<> &)
-  -> with_diagnostics_t<T> {
+template <typename State, typename T>
+auto validate_record_field(State,
+  ::ryml::ConstNodeRef,
+  with_diagnostics_t<T> mapped,
+  mapping::detail::no_callback) -> with_diagnostics_t<T> {
   return mapped;
 }
 
-template <typename State, typename Field, typename T, typename Groups>
-auto validate_record_field(State state, ::ryml::ConstNodeRef node,
-  Field field, with_diagnostics_t<T> mapped,
-  const Groups &groups) -> with_diagnostics_t<T> {
+template <typename State, typename T, typename Check>
+auto validate_record_field(State state,
+  ::ryml::ConstNodeRef node,
+  with_diagnostics_t<T> mapped,
+  const Check &check) -> with_diagnostics_t<T> {
   validation_frame<State, T> frame{
     make_node_accumulator(std::move(state)), std::move(mapped.value), node};
   frame.result.append(std::move(mapped).transform(
     omni::fn::default_value<compat::monostate>{}));
-  groups | omni::fn::each(
-    validate_field_group<decltype(frame), Field>{&frame, field});
+  frame.check(check,
+    mapping::reflected_scope::detail::policy_validator_for<const Check &, T>{});
   return std::move(frame).finish();
 }
 
@@ -331,13 +283,11 @@ template <typename State, typename Slot, typename Defaults, typename Names>
 bool process_record_presence(node_accumulator<State> *result,
   ::ryml::ConstNodeRef object,
   Slot *slot,
-  const Defaults &defaults,
+  const Defaults &,
   const Names &overrides) {
-  mapping::reflected_scope::detail::record_field_default<
-    typename Slot::field_type> configured{
-    /*into=*/nullptr, /*found=*/false};
-  defaults | omni::fn::each(std::ref(configured));
-  if (configured.found)
+  if (mapping::reflected_scope::detail::has_field_default<
+        typename Slot::field_type,
+        Defaults>::value)
     return true;
 
   using member_type = typename Slot::type;

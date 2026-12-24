@@ -277,7 +277,7 @@ struct counter {
 template <>
 inline constexpr auto
   omni::protobuf::cp::field_numbers<registered_numbers::counter> =
-    omni::protobuf::field_numbers_dict(std::pair{"value", 17u});
+    std::make_tuple(std::pair{OMNI_META_STRING("value"), 17u});
 
 /** Register field numbers once with `cp::field_numbers<Record>`.
  * Without a registration, numbering follows accessible non-static member
@@ -303,8 +303,6 @@ TEST(advanced, registered_field_numbers) {
 
 namespace public_view {
 
-using namespace std::string_view_literals;
-
 struct profile {
   unsigned id;
   std::string name;
@@ -326,7 +324,7 @@ constexpr omni::protobuf::message_policy_t profile_policy{
       .filter_fields = reflected_scope::public_fields,
       .name_overrides = std::make_tuple(
         std::pair{OMNI_META_STRING("id"), OMNI_META_STRING("profile_id")})},
-  .field_numbers = omni::protobuf::field_numbers_dict(std::pair{"id"sv, 17u})};
+  .field_numbers = std::make_tuple(std::pair{OMNI_META_STRING("id"), 17u})};
 
 constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, profile>)
@@ -426,12 +424,11 @@ TEST(advanced, wire_occurrences) {
  * after message fragments merge and before validation; an explicit invalid
  * value still fails. Custom defaults are C++ behavior, not proto3 options. */
 TEST(advanced, missing_field_defaults) {
-  using namespace std::string_view_literals;
   const omni::mapping::record_policy_t policy{
-    .validate_fields = omni::mapping::validators_dict(
-      std::pair{"value"sv, omni::fn::expect::min(1)}),
+    .validate_fields = std::make_tuple(
+      std::pair{OMNI_META_STRING("value"), omni::fn::expect::min(1)}),
     .defaults_by_name =
-      omni::mapping::defaults_dict(std::pair{"value"sv, [] { return 7; }})};
+      std::make_tuple(std::pair{OMNI_META_STRING("value"), [] { return 7; }})};
   const omni::protobuf::deserialize_t read{
     .select_policy = [policy]<typename T>(omni::type_t<T> type) {
       if constexpr (type == omni::type<models::counter>) {
@@ -486,9 +483,11 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
       [](omni::mapping::record_policy_like auto policy,
         const auto & /*unused*/) {
         return policy
-          .fru_validate_fields(omni::mapping::validators_dict(
-            std::pair{"begin"sv, omni::fn::expect::non_negative},
-            std::pair{"end"sv, omni::fn::expect::non_negative}))
+          .fru_validate_fields(std::tuple{
+            std::pair{OMNI_META_STRING("begin"),
+              omni::fn::expect::non_negative},
+            std::pair{OMNI_META_STRING("end"), omni::fn::expect::non_negative},
+          })
           .fru_finalize(ordered);
       }));
   } else {

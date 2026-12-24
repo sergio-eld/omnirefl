@@ -681,9 +681,8 @@ struct apply_default {
     omni::data_member_binding_t<Record, Meta> field) const
     -> compat::expected<compat::monostate, std::string> {
     using field_meta = omni::data_member_meta_t<Meta>;
-    if (!mapping::reflected_scope::detail::valid_field_defaults<field_meta>(
-          this->groups,
-          compat::make_index_sequence<std::tuple_size<Groups>::value>{}))
+    if (!mapping::reflected_scope::detail::valid_field_defaults<field_meta,
+          Groups>::value)
       return compat::unexpected<std::string>{
         std::string{field.name()} + ": invalid default producer"};
     const auto index =
@@ -693,10 +692,10 @@ struct apply_default {
       - this->names.begin();
     if (!this->spellings[index]) {
       compat::optional<typename field_meta::type> replacement;
-      mapping::reflected_scope::detail::record_field_default<field_meta>
-        configured{&replacement, false};
-      this->groups | omni::fn::each(std::ref(configured));
-      if (configured.found)
+      mapping::reflected_scope::detail::apply_field_default(field.as_meta(),
+        this->groups,
+        &replacement);
+      if (replacement)
         return store_field(field, std::move(*replacement));
     }
     return compat::monostate{};
@@ -1000,6 +999,13 @@ struct validate_with_case;
 
 template <>
 struct validate_with_case<false> {
+  template <typename Value>
+  auto
+    operator()(mapping::detail::no_callback, Value *, compat::string_view) const
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+
   template <typename Check, typename Value>
   auto operator()(const Check &, Value *, compat::string_view name) const
     -> compat::expected<compat::monostate, std::string> {
@@ -1026,53 +1032,6 @@ struct validate_with_case<true> {
   }
 };
 
-template <typename Meta>
-struct validate_group {
-  using Field = omni::data_member_meta_t<Meta>;
-  typename Field::type *value;
-
-  // Select typed keys before instantiating a generic validator for unrelated
-  // fields.
-  template <typename Group>
-  auto selected(const Group &, std::false_type) const
-    -> compat::expected<compat::monostate, std::string> {
-    return compat::monostate{};
-  }
-
-  template <typename Group>
-  auto selected(const Group &group, std::true_type) const
-    -> compat::expected<compat::monostate, std::string> {
-    return validate_with_case<is_validator_for<decltype(std::get<1>(group)),
-      typename Field::type>::value>{}(std::get<1>(group),
-      this->value,
-      Field::name());
-  }
-
-  template <typename Group>
-  auto select(const Group &group, std::true_type) const
-    -> compat::expected<compat::monostate, std::string> {
-    using key_type = typename std::tuple_element<0, Group>::type;
-    return this->selected(group,
-      compat::bool_constant<key_type::equals(Field::name())>{});
-  }
-
-  template <typename Group>
-  auto select(const Group &group, std::false_type) const
-    -> compat::expected<compat::monostate, std::string> {
-    return compat::string_view{std::get<0>(group)}
-        == compat::string_view{Field::name()}
-      ? this->selected(group, std::true_type{})
-      : compat::expected<compat::monostate, std::string>{compat::monostate{}};
-  }
-
-  template <typename Group>
-  auto operator()(compat::monostate, const Group &group) const
-    -> compat::expected<compat::monostate, std::string> {
-    return this->select(group,
-      traits::is_static_string<typename std::tuple_element<0, Group>::type>{});
-  }
-};
-
 template <typename Selector, typename Groups>
 struct validate_field {
   const Selector &selector;
@@ -1088,10 +1047,10 @@ struct validate_field {
       validate_value<value_type>::apply(this->selector, std::addressof(value));
     if (!nested)
       return nested;
-    const auto checked = omni::fn::try_fold(
-      validate_group<Meta>{std::addressof(value)},
-      compat::expected<compat::monostate, std::string>{compat::monostate{}},
-      this->groups);
+    constexpr mapping::detail::no_callback absent{};
+    const auto &check = omni::lookup_dict(this->groups, field, absent);
+    const auto checked = validate_with_case<is_validator_for<decltype(check),
+      value_type>::value>{}(check, std::addressof(value), field.name());
     if (!checked)
       return checked;
     field.set_value(std::move(value));

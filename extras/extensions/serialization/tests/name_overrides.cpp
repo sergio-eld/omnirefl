@@ -28,10 +28,11 @@ const auto record_policy =
     .fru_aliases_by_name(
       std::make_tuple(std::make_pair(OMNI_META_STRING("retry_count"),
         std::make_tuple(OMNI_META_STRING("retries")))))
-    .fru_defaults_by_name(omni::mapping::defaults_dict(
-      std::make_pair("retry_count", omni::fn::constant(3))))
-    .fru_validate_fields(omni::mapping::validators_dict(
-      std::make_pair("retry_count", omni::fn::expect::non_negative)));
+    .fru_defaults_by_name(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("retry_count"), omni::fn::constant(3))))
+    .fru_validate_fields(
+      std::make_tuple(std::make_pair(OMNI_META_STRING("retry_count"),
+        omni::fn::expect::non_negative)));
 
 const auto enum_policy =
   omni::mapping::enum_policy
