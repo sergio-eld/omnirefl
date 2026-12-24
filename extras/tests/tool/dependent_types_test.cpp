@@ -4,6 +4,7 @@
 
 #include <omnirefl/reflected_scope.hpp>
 
+#include <chrono>
 #include <functional>
 #include <string>
 #include <tuple>
@@ -101,6 +102,10 @@ struct omni::variant_alternative<0, custom_discovery::variant<T>> {
 };
 
 namespace dependency_types {
+
+struct with_timeout {
+  std::chrono::milliseconds timeout;
+};
 
 // Keep this template otherwise unused. The test below verifies that a visible
 // primary definition is sufficient when no specialization was instantiated
@@ -389,6 +394,13 @@ TEST(field_dependency, private_alias_does_not_shadow_public_field_path) {
 
   EXPECT_TRUE(
     omni::reflected_call(dt::inspect::first_field_type_is_reflected, input));
+}
+
+TEST(field_dependency, nested_standard_namespace) {
+  namespace dt = dependency_types;
+
+  EXPECT_FALSE(omni::reflected_call(dt::inspect::first_field_type_is_reflected,
+    dt::with_timeout{}));
 }
 
 TEST(field_dependency, level_2_value) {

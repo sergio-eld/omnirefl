@@ -1118,6 +1118,17 @@ std::string format_error(const source_error &error) {
 
 namespace meta {
 
+// Clang's isInStdNamespace() follows inline namespaces only. Standard
+// library types also live in non-inline namespaces such as std::chrono.
+bool in_std_namespace(const clang::Decl &decl) {
+  for (const auto *dc = decl.getDeclContext(); dc; dc = dc->getParent()) {
+    if (dc->isStdNamespace())
+      return true;
+  }
+
+  return false;
+}
+
 bool has_template_record_parent(const clang::DeclContext *dc) {
   for (const clang::DeclContext *cur = dc; cur; cur = cur->getParent()) {
     const auto *rd = llvm::dyn_cast<clang::CXXRecordDecl>(cur);
@@ -1467,7 +1478,7 @@ std::expected<clang::QualType, std::string> instantiate_type_t_arg(
 
   if (!specialization //
     || specialization->getDefinition() //
-    || specialization->isInStdNamespace() //
+    || in_std_namespace(*specialization) //
     || clang::TSK_ExplicitSpecialization
       == specialization->getSpecializationKind()) {
     return type;
@@ -1858,7 +1869,7 @@ std::expected<reflected_call_arg, reflected_call_arg_error>
       "ensure the type is fully defined upon instantiation of this reflected_call"));
   }
 
-  if (tag.getDecl()->isInStdNamespace()) {
+  if (in_std_namespace(*tag.getDecl())) {
     return std::unexpected(invalid_arg_error(
       /*reason*/ //
       "reflected_call argument is a standard-library type; "
@@ -6033,7 +6044,7 @@ collected_dependencies recursively_collect_dependency_types(
       auto *record = dependency->getAsCXXRecordDecl();
 
       // Exclusion suppresses metadata, not the dependency discovery protocol.
-      if (dependency->getDecl()->isInStdNamespace()
+      if (meta::in_std_namespace(*dependency->getDecl())
         || (record && protocol_for(record))
         || (!metadata_skips.empty()
           && metadata_skips.contains(
@@ -6157,7 +6168,7 @@ collected_dependencies recursively_collect_dependency_types(
       // need their own record metadata; non-protocol wrappers retain discovery
       // through inherited aliases.
       const bool needs_bases = !is_compound_dependency
-        || (!is_variant && !cur_decl->isInStdNamespace());
+        || (!is_variant && !meta::in_std_namespace(*cur_decl));
 
       // Complete otherwise-unused wrappers when supported aliases need them.
       if (primary_definition && !is_partial && !is_explicit
@@ -6220,7 +6231,7 @@ collected_dependencies recursively_collect_dependency_types(
     const clang::TagType *cur_type =
       meta::map_decl_to_canonical_type(ast, cur_decl);
 
-    const bool in_std = cur_decl->isInStdNamespace();
+    const bool in_std = meta::in_std_namespace(*cur_decl);
     const bool is_excluded = !pending.is_root
       && !metadata_skips.empty()
       && metadata_skips.contains(
@@ -6316,7 +6327,7 @@ collected_dependencies recursively_collect_dependency_types(
 
     // bases
     for (const clang::CXXRecordDecl *base : public_bases_view(cur_decl)) {
-      if (base->isInStdNamespace()) {
+      if (meta::in_std_namespace(*base)) {
         log(log_level::warning, [base, cur_decl] {
           return std::format(
             "\nstandard-library public base '{}' of '{}' ignored. "
@@ -6443,7 +6454,7 @@ auto meta::record_data::from_type(const clang::ASTContext &ast,
     .public_bases = cxx_decl //
       ? public_bases_view(cxx_decl) //
         | std::views::filter([](const clang::CXXRecordDecl *base) {
-            return !base->isInStdNamespace();
+            return !meta::in_std_namespace(*base);
           })
         | std::views::transform([&ast](const clang::CXXRecordDecl *rd) {
             const auto *type = clang::cast<clang::TagType>(
@@ -6630,7 +6641,7 @@ auto meta::resolve_reflected_type(const diagnostics &log,
   const auto match_record_type = //
     [&ast, &log](const std::string &id, const clang::RecordType *t)
     -> std::variant<reflectable, non_reflectable, already_reflected> {
-    if (t->getDecl()->isInStdNamespace())
+    if (in_std_namespace(*t->getDecl()))
       return non_reflectable{
         .id = id,
         .concrete_id = canonical_type_id(ast, t),
