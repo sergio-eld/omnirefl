@@ -409,6 +409,27 @@ static constexpr const mapping_from_type_t &mapping_from_type =
 
 } // namespace fn
 } // namespace reflected_scope
+
+namespace detail {
+
+// Only resolve string mappings here. Other fields may be filtered out
+// or handled by a local selector without a global mapping.
+template <typename T>
+struct path_independent_scalar<reflected_scope::mapping_to_type_t,
+  T,
+  compat::enable_if_t<traits::is_string_like<T>::value>>:
+    std::is_same<decltype(reflected_scope::mapping_to_type(omni::type_t<T>{})),
+      map_string_node_t<>> {};
+
+template <typename T>
+struct path_independent_scalar<reflected_scope::mapping_from_type_t,
+  T,
+  compat::enable_if_t<traits::is_string_like<T>::value>>:
+    std::is_same<
+      decltype(reflected_scope::mapping_from_type(omni::type_t<T>{})),
+      map_string_like_t> {};
+
+} // namespace detail
 } // namespace ryml
 } // namespace omni
 

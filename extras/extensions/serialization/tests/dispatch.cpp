@@ -49,6 +49,15 @@ struct my_string {
   }
 };
 
+struct note {
+  my_string text;
+};
+
+struct message {
+  note visible;
+  note hidden;
+};
+
 struct wrapped_number {
   unsigned short value;
 
@@ -168,6 +177,19 @@ template <>
 struct omni::traits::cp::from_string<my_string> {
   my_string operator()(omni::compat::string_view text) const {
     return {omni::adapt::from_string(omni::type_t<std::string>{}, text)};
+  }
+};
+
+template <>
+struct omni::ryml::cp::from_type_t<my_string> {
+  OMNI_CONSTRAINED_TEMPLATE((typename State),
+    (omni::ryml::is_write_state<State>::value))
+  auto operator()(State state,
+    const my_string &value) const -> ::ryml::NodeRef {
+    // A reference tree borrows the mask until emission finishes.
+    static const my_string masked{"***"};
+    return omni::ryml::map_string_like(state,
+      state.path().str().equals("root.hidden.text") ? masked : value);
   }
 };
 
@@ -493,6 +515,14 @@ TEST(mapping_dispatch, nested_errors_retain_the_document_path) {
     EXPECT_EQ(omni::json::issue_code::unexpected_kind, entry.reason);
     EXPECT_EQ("/0/west/value", omni::ryml::detail::render_path(entry.path));
   }
+}
+
+TEST(mapping_dispatch, registered_string_writer_sees_each_record_path) {
+  const message value{{{"shared"}}, {{"shared"}}};
+
+  EXPECT_TRUE(serialization_test::matches_json(
+    R"({"visible":{"text":"shared"},"hidden":{"text":"***"}})",
+    omni::ryml::as_json(value)));
 }
 
 TEST(mapping_dispatch, disabled_string_registration_needs_no_reflected_scope) {

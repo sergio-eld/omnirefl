@@ -169,9 +169,9 @@ struct read_state_config {
     typename Path::template field<Field>, Depth + 1, DepthLimit,
     path_parent<Record>, typename Field::type>;
 
-  template <typename T>
+  template <typename T, typename BoundPath = Path>
   using at_schema = read_state_config<Config, SelectMapping, Root,
-    EnclosingRecord, Path, Depth, DepthLimit, SchemaParent, T>;
+    EnclosingRecord, BoundPath, Depth, DepthLimit, SchemaParent, T>;
 
   using element = read_state_config<Config, SelectMapping, Root,
     EnclosingRecord, typename Path::element, Depth + 1, DepthLimit, Schema,
@@ -217,9 +217,9 @@ struct write_state_config {
     typename Path::template field<Field>, Depth + 1, DepthLimit,
     path_parent<Record>, typename Field::type>;
 
-  template <typename T>
+  template <typename T, typename BoundPath = Path>
   using at_schema = write_state_config<BorrowStrings, SelectMapping, Root,
-    EnclosingRecord, Path, Depth, DepthLimit, SchemaParent, T>;
+    EnclosingRecord, BoundPath, Depth, DepthLimit, SchemaParent, T>;
 
   using element = write_state_config<BorrowStrings, SelectMapping, Root,
     EnclosingRecord, typename Path::element, Depth + 1, DepthLimit, Schema,
@@ -248,23 +248,6 @@ struct state_children<State, StateConfig, false> {
   using field = depth_exceeded;
 
   using element = depth_exceeded;
-};
-
-// Selection knows the current C++ type. Retain it for parameterless element()
-// and for default range mapping delegated to by a custom mapper.
-template <typename T>
-struct state_schema {
-  template <typename Config>
-  static constexpr auto bind(const read_state_t<Config> &state)
-    -> read_state_t<typename Config::template at_schema<T>> {
-    return {state};
-  }
-
-  template <typename Config>
-  static constexpr auto bind(const write_state_t<Config> &state)
-    -> write_state_t<typename Config::template at_schema<T>> {
-    return {state};
-  }
 };
 
 } // namespace detail
