@@ -206,8 +206,8 @@ const auto endpoint_aliases = std::make_tuple(std::make_pair(
   std::make_tuple(OMNI_META_STRING("service_port"),
     OMNI_META_STRING("listen_port"),
     OMNI_META_STRING("legacy/port"))));
-const auto endpoint_policy = omni::mapping::record_policy.tdm_aliases_by_name(
-  omni::fn::constant(endpoint_aliases));
+const auto endpoint_policy =
+  omni::mapping::record_policy.fru_aliases_by_name(endpoint_aliases);
 
 } // namespace alias_models
 } // namespace
@@ -217,8 +217,7 @@ namespace ryml {
 namespace cp {
 
 const auto read_endpoint = compose::with_node_check<core::expect_object_node>(
-  reflected_scope::map_object_node.tdm_policy(
-    omni::fn::constant(alias_models::endpoint_policy)));
+  reflected_scope::map_object_node.fru_policy(alias_models::endpoint_policy));
 
 template <>
 struct to_type_t<alias_models::endpoint> {
@@ -406,12 +405,13 @@ class record_aliases: public testing::TestWithParam<alias_case> {};
 
 TEST_P(record_aliases, maps_with_configured_policies_and_original_paths) {
   const auto &c = GetParam();
-  const auto load = serialization_test::deserialize.tdm_config(
-    [&c](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [&c](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates = c.duplicates;
       options.error_policy.unknown_fields = c.unknown_fields;
       return options;
-    });
+    }));
 
   const auto result = load(omni::type_t<alias_models::endpoint>{}, c.document);
 
@@ -476,14 +476,15 @@ TEST(record_aliases, preserves_nested_input_paths) {
 }
 
 TEST(record_aliases, observes_warning_limit_for_alias_duplicates) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates =
         duplicate_policy::allow | duplicate_policy::warn;
 
       options.error_policy.warning_limit = 0;
       return options;
-    });
+    }));
 
   const auto result = load(omni::type_t<alias_models::endpoint>{},
     R"({"service_port": 7, "listen_port": 8, "legacy/port": 9})");
@@ -527,11 +528,12 @@ TEST(record_aliases, maps_optional_aliases_and_absence) {
 }
 
 TEST(record_aliases, continues_reporting_up_to_the_configured_error_limit) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.error_limit = 1;
       return options;
-    });
+    }));
 
   const auto result = load(omni::type_t<alias_models::endpoint>{},
     R"({"service_port": 7, "listen_port": 8, "other": 9, "legacy/port": 10})");
@@ -559,11 +561,12 @@ TEST_P(interleaved_aliases, selects_each_member_and_preserves_issue_order) {
   const auto policy = GetParam();
   const bool last = (policy & duplicate_policy::last) == duplicate_policy::last;
   const bool warn = (policy & duplicate_policy::warn) == duplicate_policy::warn;
-  const auto load = serialization_test::deserialize.tdm_config(
-    [policy](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [policy](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates = policy;
       return options;
-    });
+    }));
 
   for (const std::string document : {
          R"({"service_port":7,"retries":3,"listen_port":8,)"
@@ -614,14 +617,15 @@ INSTANTIATE_TEST_SUITE_P(policies,
   });
 
 TEST(record_aliases, ignored_aliases_do_not_exhaust_warning_limit) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates =
         duplicate_policy::allow | duplicate_policy::warn;
 
       options.error_policy.warning_limit = 0;
       return options;
-    });
+    }));
 
   const auto result = load(omni::type_t<alias_models::endpoint>{},
     R"({"service_port":"bad","port":8,"listen_port":9})");

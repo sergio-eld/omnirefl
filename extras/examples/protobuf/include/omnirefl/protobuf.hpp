@@ -27,11 +27,11 @@ namespace protobuf {
 template <typename SelectPolicy = select_policy_t>
 struct serialize_t final:
     detail::select_policy_updates<serialize_t, SelectPolicy> {
-  using tdm_provider = detail::select_policy_updates<serialize_t, SelectPolicy>;
+  using fru_provider = detail::select_policy_updates<serialize_t, SelectPolicy>;
 
   // select_policy :: type<Record> -> message_policy
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_policy;
+  using fru_provider::fru_select_policy;
 
   /** serialize :: Record -> expected<vector<uint8_t>, string>
    * Nested records use the same .select_policy selector.
@@ -41,7 +41,7 @@ struct serialize_t final:
   auto operator()(const Record &value) const
     -> compat::expected<std::vector<std::uint8_t>, std::string>;
 
-// Before C++17, aggregate bases need constructors for tdm_ updates.
+// Before C++17, aggregate bases need constructors for fru_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr serialize_t(): select_policy{} {}
 
@@ -56,12 +56,12 @@ struct serialize_t final:
 template <typename SelectPolicy = select_policy_t>
 struct deserialize_t final:
     detail::select_policy_updates<deserialize_t, SelectPolicy> {
-  using tdm_provider =
+  using fru_provider =
     detail::select_policy_updates<deserialize_t, SelectPolicy>;
 
   // select_policy :: type<Record> -> message_policy
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_policy;
+  using fru_provider::fru_select_policy;
 
   /** deserialize :: (type<Record>, byte_array_like | string_view) ->
    * expected<Record, string>
@@ -101,7 +101,7 @@ struct deserialize_t final:
         compat::span<const element>{source.data(), source.size()}));
   }
 
-// Before C++17, aggregate bases need constructors for tdm_ updates.
+// Before C++17, aggregate bases need constructors for fru_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr deserialize_t(): select_policy{} {}
 
@@ -116,13 +116,13 @@ struct deserialize_t final:
 template <typename SelectPolicy = select_policy_t>
 struct render_proto_t final:
     detail::select_policy_updates<render_proto_t, SelectPolicy> {
-  using tdm_provider =
+  using fru_provider =
     detail::select_policy_updates<render_proto_t, SelectPolicy>;
 
   // select_policy :: type<Record> -> message_policy
   // select_policy :: type<Enum> -> enum_policy
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_policy;
+  using fru_provider::fru_select_policy;
 
   /** render_proto :: type<Record> -> expected<string, string>
    * Uses the same selected fields and numbers as serialize/deserialize.
@@ -135,7 +135,7 @@ struct render_proto_t final:
   auto operator()(omni::type_t<Record>) const
     -> compat::expected<std::string, std::string>;
 
-// Before C++17, aggregate bases need constructors for tdm_ updates.
+// Before C++17, aggregate bases need constructors for fru_ updates.
 #if !defined(__cpp_aggregate_bases) || 201603L > __cpp_aggregate_bases
   constexpr render_proto_t(): select_policy{} {}
 

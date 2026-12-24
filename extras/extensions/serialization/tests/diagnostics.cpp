@@ -119,13 +119,13 @@ TEST(mapping_diagnostics, limits_errors_in_a_custom_report) {
 }
 
 TEST(mapping_diagnostics, stops_after_the_warning_that_exceeds_the_limit) {
-  const auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
+  const auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
       options.error_policy.unknown_fields =
         omni::json::unknown_policy::allow | omni::json::unknown_policy::warn;
       options.error_policy.warning_limit = 1;
       return options;
-    });
+    }));
 
   const auto result = load(
     omni::type_t<std::vector<diagnostic_inputs::empty_record>>{},
@@ -161,11 +161,11 @@ TEST(mapping_diagnostics, renders_each_nested_parse_error_once) {
   if (first || second)
     return;
 
-  const auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
+  const auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
       options.error_policy.error_limit = 1;
       return options;
-    });
+    }));
 
   const auto result = load(
     omni::type_t<std::vector<diagnostic_inputs::embedded_document>>{},
@@ -260,28 +260,24 @@ struct move_only_renderer {
 
 TEST(diagnostics_transform, moves_retained_state_through_chained_updates) {
   using config_type = omni::ryml::config_t<move_only_renderer>;
-  const auto load = omni::ryml::deserialize_t<config_type>{
-#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-    /*base=*/{},
-#endif
-    /*config=*/{
-#if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
-      /*base=*/{},
-#endif
-      /*error_policy=*/{},
-      /*transform_diagnostics=*/{
-        /*prefix=*/omni::compat::make_unique<std::string>("custom: "),
-      },
-    },
-  }
-    .tdm_config([](config_type options) {
-      return std::move(options).tdm_transform_diagnostics(
-        [](move_only_renderer renderer) {
-          *renderer.prefix += "updated: ";
-          return renderer;
-        });
-    })
-    .tdm_config([](config_type options) { return options; });
+  const auto load =
+    omni::ryml::deserialize
+      .fru_config(omni::fn::over(
+        [](omni::ryml::config_t<> options,
+          const omni::ryml::deserialize_t<> &) {
+          return options.fru_transform_diagnostics(move_only_renderer{
+            omni::compat::make_unique<std::string>("custom: ")});
+        }))
+      .fru_config(omni::fn::over(
+        [](config_type options,
+          const omni::ryml::deserialize_t<config_type> &) {
+          return std::move(options).fru_transform_diagnostics(omni::fn::over(
+            [](move_only_renderer renderer, const config_type &) {
+              *renderer.prefix += "updated: ";
+              return renderer;
+            }));
+        }))
+      .fru_select_mapping(omni::ryml::deserialize.select_mapping);
 
   const auto result = load(omni::type_t<int>{}, "bad");
 
@@ -292,16 +288,16 @@ TEST(diagnostics_transform, moves_retained_state_through_chained_updates) {
 
 TEST(diagnostics_transform, decorates_the_current_callable) {
   const omni::ryml::config_t<> original{};
-  const auto options = original.tdm_transform_diagnostics(
-    [](omni::ryml::render_diagnostics_t previous) {
+  const auto options = original.fru_transform_diagnostics(omni::fn::over(
+    [](omni::ryml::render_diagnostics_t previous,
+      const omni::ryml::config_t<> &) {
       return [previous](const ::ryml::Tree &tree,
         omni::ryml::diagnostics report) {
         return "updated: " + previous(tree, report);
       };
-    });
+    }));
 
-  const auto load = omni::ryml::deserialize.tdm_config(
-    [options](omni::ryml::config_t<>) { return options; });
+  const auto load = omni::ryml::deserialize.fru_config(options);
 
   const auto result = load(omni::type_t<int>{}, "bad");
 
@@ -313,22 +309,20 @@ TEST(diagnostics_transform, decorates_the_current_callable) {
 }
 
 TEST(diagnostics_transform, receives_the_tree_before_it_is_released) {
-  const auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
-      return options.tdm_transform_diagnostics(
-        [](omni::ryml::render_diagnostics_t) {
-          return [](const ::ryml::Tree &tree, omni::ryml::diagnostics report)
-            -> std::vector<std::string> {
-            std::vector<std::string> values;
-            for (const auto &issue : report.issues) {
-              const auto value = tree.val(issue.node_id);
-              values.emplace_back(value.str, value.len);
-            }
+  const auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
+      return options.fru_transform_diagnostics(
+        [](const ::ryml::Tree &tree,
+          omni::ryml::diagnostics report) -> std::vector<std::string> {
+          std::vector<std::string> values;
+          for (const auto &issue : report.issues) {
+            const auto value = tree.val(issue.node_id);
+            values.emplace_back(value.str, value.len);
+          }
 
-            return values;
-          };
+          return values;
         });
-    });
+    }));
 
   const auto result = load(omni::type_t<int>{}, "bad");
 
@@ -337,15 +331,13 @@ TEST(diagnostics_transform, receives_the_tree_before_it_is_released) {
 }
 
 TEST(diagnostics_transform, reports_parse_errors_without_a_valid_tree) {
-  const auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
-      return options.tdm_transform_diagnostics(
-        [](omni::ryml::render_diagnostics_t) {
-          return [](const ::ryml::Tree &tree, omni::ryml::diagnostics report) {
-            return tree.empty() ? report.parse_error_message : std::string{};
-          };
+  const auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
+      return options.fru_transform_diagnostics(
+        [](const ::ryml::Tree &tree, omni::ryml::diagnostics report) {
+          return tree.empty() ? report.parse_error_message : std::string{};
         });
-    });
+    }));
 
   const auto result = load(omni::type_t<int>{}, "[unterminated");
 
@@ -354,21 +346,19 @@ TEST(diagnostics_transform, reports_parse_errors_without_a_valid_tree) {
 }
 
 TEST(diagnostics_transform, preserves_policies_and_the_original_binding) {
-  const auto limited = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
+  const auto limited = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
       options.error_policy.error_limit = 2;
       return options;
-    });
+    }));
 
-  const auto configured = limited.tdm_config(
-    [](omni::ryml::config_t<> options) {
-      return options.tdm_transform_diagnostics(
-        [](omni::ryml::render_diagnostics_t) {
-          return [](const ::ryml::Tree &, omni::ryml::diagnostics report) {
-            return report.issues.size();
-          };
+  const auto configured = limited.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
+      return options.fru_transform_diagnostics(
+        [](const ::ryml::Tree &, omni::ryml::diagnostics report) {
+          return report.issues.size();
         });
-    });
+    }));
 
   EXPECT_EQ(2, configured.config.error_policy.error_limit);
   EXPECT_EQ(2, limited.config.error_policy.error_limit);
@@ -413,15 +403,13 @@ TEST(diagnostics_transform, renders_a_scalar_kind_mismatch) {
 }
 
 TEST(diagnostics_transform, configures_a_diagnostics_result) {
-  const auto load = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
-      return options.tdm_transform_diagnostics(
-        [](omni::ryml::render_diagnostics_t) {
-          return [](const ::ryml::Tree &, omni::ryml::diagnostics report) {
-            return report.issues.size();
-          };
+  const auto load = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
+      return options.fru_transform_diagnostics(
+        [](const ::ryml::Tree &, omni::ryml::diagnostics report) {
+          return report.issues.size();
         });
-    });
+    }));
 
   EXPECT_EQ(0U, load(omni::type_t<int>{}, "7").diagnostics);
   EXPECT_EQ(1U, load(omni::type_t<int>{}, "bad").diagnostics);

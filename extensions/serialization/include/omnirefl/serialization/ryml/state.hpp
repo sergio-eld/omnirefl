@@ -3,8 +3,8 @@
 /** Shared mapping configuration, diagnostics, and read/write states. */
 
 #include <omnirefl/extensions/compat.hpp>
+#include <omnirefl/serialization/ryml/impl/fru_config.hpp>
 #include <omnirefl/serialization/ryml/impl/state.hpp>
-#include <omnirefl/serialization/ryml/impl/tdm_config.hpp>
 #include <omnirefl/serialization/ryml/schema_path.hpp>
 #include <omnirefl/traits.hpp>
 
@@ -165,18 +165,17 @@ static constexpr const render_diagnostics_t &render_diagnostics =
 
 /** Deserialization configuration.
  * In C++20, aggregate deduction supports config_t{.transform_diagnostics = f}.
- * Earlier standards can use tdm_transform_diagnostics to change the callable
+ * Earlier standards can use fru_transform_diagnostics to change the callable
  * type without spelling the resulting config specialization. */
 template <typename TransformDiagnostics = render_diagnostics_t>
-struct config_t:
-    detail::tdm_for_config<TransformDiagnostics> {
-  using tdm_provider = detail::tdm_for_config<TransformDiagnostics>;
+struct config_t final: detail::fru_for_config<TransformDiagnostics> {
+  using fru_provider = detail::fru_for_config<TransformDiagnostics>;
 
   json::error_policy error_policy OMNI_CPP14_DEFAULT_INIT();
 
   // Called with the live source tree and collected diagnostics on every result.
   TransformDiagnostics transform_diagnostics OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_transform_diagnostics;
+  using fru_provider::fru_transform_diagnostics;
 
 // Ad hoc: classes with bases are not aggregates before C++17. These
 // constructors preserve field initialization in the older standards.

@@ -51,11 +51,11 @@ struct directory {
 };
 
 const auto public_fields =
-  omni::fn::constant(!omni::fn::field_name.equals(OMNI_META_STRING("secret")));
+  !omni::fn::field_name.equals(OMNI_META_STRING("secret"));
 
 const auto profile_aliases =
-  omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("id"),
-    std::make_tuple(OMNI_META_STRING("legacy"), OMNI_META_STRING("old")))));
+  std::make_tuple(std::make_pair(OMNI_META_STRING("id"),
+    std::make_tuple(OMNI_META_STRING("legacy"), OMNI_META_STRING("old"))));
 
 struct public_selector {
   template <typename T>
@@ -64,10 +64,10 @@ struct public_selector {
   }
 
   auto operator()(omni::type_t<profile>) const
-    -> decltype(omni::mapping::record_policy.tdm_filter_fields(public_fields)
-        .tdm_aliases_by_name(profile_aliases)) {
-    return omni::mapping::record_policy.tdm_filter_fields(public_fields)
-      .tdm_aliases_by_name(profile_aliases);
+    -> decltype(omni::mapping::record_policy.fru_filter_fields(public_fields)
+        .fru_aliases_by_name(profile_aliases)) {
+    return omni::mapping::record_policy.fru_filter_fields(public_fields)
+      .fru_aliases_by_name(profile_aliases);
   }
 };
 
@@ -81,9 +81,9 @@ struct windows {
   std::map<std::string, window> values;
 };
 
-const auto field_checks = omni::fn::constant(std::make_tuple(
+const auto field_checks = std::make_tuple(
   std::make_pair(OMNI_META_STRING("begin"), omni::fn::expect::non_negative),
-  std::make_pair(OMNI_META_STRING("end"), omni::fn::expect::non_negative)));
+  std::make_pair(OMNI_META_STRING("end"), omni::fn::expect::non_negative));
 
 auto ordered(window v) -> omni::compat::expected<window, std::string> {
   if (v.end < v.begin)
@@ -92,8 +92,8 @@ auto ordered(window v) -> omni::compat::expected<window, std::string> {
 }
 
 const auto window_policy =
-  omni::mapping::record_policy.tdm_validate_fields(field_checks)
-    .tdm_finalize(omni::fn::constant(&ordered));
+  omni::mapping::record_policy.fru_validate_fields(field_checks)
+    .fru_finalize(&ordered);
 
 struct checked_selector {
   template <typename T>
@@ -117,9 +117,8 @@ auto require_present(omni::compat::optional<window> v)
   return v;
 }
 
-const auto required_policy = omni::mapping::record_policy.tdm_validate_fields(
-  omni::fn::constant(std::make_tuple(
-    std::make_pair(OMNI_META_STRING("value"), &require_present))));
+const auto required_policy = omni::mapping::record_policy.fru_validate_fields(
+  std::make_tuple(std::make_pair(OMNI_META_STRING("value"), &require_present)));
 
 struct required_selector: checked_selector {
   using checked_selector::operator();
@@ -133,11 +132,11 @@ struct required_selector: checked_selector {
 } // namespace cbor_test_models
 
 TEST(cbor_policy, filters_fields_and_writes_the_selected_map_count) {
-  auto write = omni::cbor::serialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::public_selector>{});
+  auto write = omni::cbor::serialize.fru_select_policy(
+    cbor_test_models::public_selector{});
   const auto copied = write;
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::public_selector>{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::public_selector{});
   const std::vector<std::uint8_t> bytes{0xa1, 0x62, 'i', 'd', 7};
 
   EXPECT_EQ(bytes, copied(cbor_test_models::profile{7, nullptr}));
@@ -153,10 +152,10 @@ TEST(cbor_policy, filters_fields_and_writes_the_selected_map_count) {
 }
 
 TEST(cbor_policy, applies_nested_policies_through_containers_and_optionals) {
-  const auto write = omni::cbor::serialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::public_selector>{});
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::public_selector>{});
+  const auto write = omni::cbor::serialize.fru_select_policy(
+    cbor_test_models::public_selector{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::public_selector{});
   const auto schema =
     read.render_cddl(omni::type_t<cbor_test_models::directory>{});
   ASSERT_TRUE(schema);
@@ -226,8 +225,8 @@ struct spelling_case {
 class cbor_alias_conflicts: public testing::TestWithParam<spelling_case> {};
 
 TEST_P(cbor_alias_conflicts, rejects_distinct_spellings_for_one_field) {
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::public_selector>{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::public_selector{});
   const auto result =
     read(omni::type_t<cbor_test_models::profile>{}, GetParam().input);
 
@@ -253,8 +252,8 @@ INSTANTIATE_TEST_SUITE_P(mapping,
 class cbor_identical_keys: public testing::TestWithParam<spelling_case> {};
 
 TEST_P(cbor_identical_keys, retains_the_last_value_of_the_same_spelling) {
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::public_selector>{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::public_selector{});
   const auto result =
     read(omni::type_t<cbor_test_models::profile>{}, GetParam().input);
 
@@ -299,8 +298,8 @@ TEST(cbor_mapping, distinguishes_absent_from_present_nested_defaults) {
 }
 
 TEST(cbor_validation, checks_only_the_surviving_field_value) {
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::checked_selector>{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::checked_selector{});
   const auto result = read(omni::type_t<cbor_test_models::window>{},
     omni::compat::string_view{
       "\xa3\x65" "begin" "\x20\x65" "begin" "\x02" "\x63" "end" "\x04",
@@ -315,8 +314,8 @@ TEST(cbor_validation, checks_only_the_surviving_field_value) {
 }
 
 TEST(cbor_validation, still_rejects_an_overwritten_value_of_the_wrong_type) {
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::checked_selector>{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::checked_selector{});
   const auto result = read(omni::type_t<cbor_test_models::window>{},
     omni::compat::string_view{
       "\xa3\x65" "begin" "\x61x\x65" "begin" "\x02" "\x63" "end" "\x04",
@@ -329,8 +328,8 @@ TEST(cbor_validation, still_rejects_an_overwritten_value_of_the_wrong_type) {
 }
 
 TEST(cbor_validation, checks_only_the_winning_nested_map_entry) {
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::checked_selector>{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::checked_selector{});
   const auto result = read(omni::type_t<cbor_test_models::windows>{},
     omni::compat::string_view{
       "\xa1\x66values\xa2\x61k\xa1\x65" "begin" "\x05" "\x61k\xa2\x65" "begin" "\x02\x63" "end" "\x07",
@@ -347,8 +346,8 @@ TEST(cbor_validation, checks_only_the_winning_nested_map_entry) {
 }
 
 TEST(cbor_validation, returns_field_and_record_errors) {
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::checked_selector>{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::checked_selector{});
   const auto negative = read(omni::type_t<cbor_test_models::window>{},
     omni::compat::string_view{"\xa1\x65" "begin" "\x20", 8});
 
@@ -367,8 +366,8 @@ TEST(cbor_validation, returns_field_and_record_errors) {
 }
 
 TEST(cbor_validation, distinguishes_missing_null_and_present_optional_values) {
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<cbor_test_models::required_selector>{});
+  const auto read = omni::cbor::deserialize.fru_select_policy(
+    cbor_test_models::required_selector{});
   const auto absent = read(omni::type_t<cbor_test_models::required_window>{},
     omni::compat::string_view{"\xa0", 1});
 
@@ -406,16 +405,16 @@ TEST(cbor_policy, uses_external_keys_and_defaults_only_missing_fields) {
   const auto key = OMNI_META_STRING("value");
   const auto policy =
     omni::mapping::record_policy
-      .tdm_name_overrides(omni::fn::constant(
-        std::make_tuple(std::make_pair(key, OMNI_META_STRING("v")))))
-      .tdm_aliases_by_name(omni::fn::constant(std::make_tuple(
-        std::make_pair(key, std::make_tuple(OMNI_META_STRING("old"))))))
-      .tdm_keep_nulls(omni::fn::constant(false))
-      .tdm_defaults_by_name(omni::fn::constant(
-        std::make_tuple(std::make_pair(key, omni::fn::constant(9)))));
-  const auto select = omni::fn::constant(omni::fn::constant(policy));
-  const auto write = omni::cbor::serialize.tdm_select_policy(select);
-  const auto read = omni::cbor::deserialize.tdm_select_policy(select);
+      .fru_name_overrides(
+        std::make_tuple(std::make_pair(key, OMNI_META_STRING("v"))))
+      .fru_aliases_by_name(std::make_tuple(
+        std::make_pair(key, std::make_tuple(OMNI_META_STRING("old")))))
+      .fru_keep_nulls(false)
+      .fru_defaults_by_name(
+        std::make_tuple(std::make_pair(key, omni::fn::constant(9))));
+  const auto select = omni::fn::constant(policy);
+  const auto write = omni::cbor::serialize.fru_select_policy(select);
+  const auto read = omni::cbor::deserialize.fru_select_policy(select);
   const omni::type_t<reading> type{};
   const std::vector<std::uint8_t> bytes{0xa1, 0x61, 'v', 3};
 
@@ -476,23 +475,23 @@ TEST(cbor_mapping, retains_fixed_defaults_and_checks_bit_field_ranges) {
 }
 
 const auto invalid_aliases =
-  omni::fn::constant(std::make_tuple(std::make_pair(OMNI_META_STRING("missing"),
-    std::make_tuple(OMNI_META_STRING("legacy")))));
+  std::make_tuple(std::make_pair(OMNI_META_STRING("missing"),
+    std::make_tuple(OMNI_META_STRING("legacy"))));
 
 struct invalid_selector {
   template <typename T>
   auto operator()(omni::type_t<T>) const
-    -> decltype(omni::mapping::record_policy.tdm_aliases_by_name(
+    -> decltype(omni::mapping::record_policy.fru_aliases_by_name(
       invalid_aliases)) {
-    return omni::mapping::record_policy.tdm_aliases_by_name(invalid_aliases);
+    return omni::mapping::record_policy.fru_aliases_by_name(invalid_aliases);
   }
 };
 
 TEST(cbor_policy, reports_invalid_policy_names_in_both_operations) {
-  const auto write = omni::cbor::serialize.tdm_select_policy(
-    omni::fn::default_value<invalid_selector>{});
-  const auto read = omni::cbor::deserialize.tdm_select_policy(
-    omni::fn::default_value<invalid_selector>{});
+  const auto write =
+    omni::cbor::serialize.fru_select_policy(invalid_selector{});
+  const auto read =
+    omni::cbor::deserialize.fru_select_policy(invalid_selector{});
   const auto bytes = write(pair_record{});
 
   EXPECT_FALSE(read.render_cddl(omni::type_t<pair_record>{}));

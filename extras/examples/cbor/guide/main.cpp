@@ -130,7 +130,7 @@ TEST(basics, optional_fields) {
  * for both reading and writing. The sensor names in readings stay unchanged.
  *
  * A record policy tells CBOR how to map the fields of one C++ record.
- * Start with the default rules and change only the key names. Each `.tdm_`
+ * Start with the default rules and change only the key names. Each `.fru_`
  * call returns a copy with the specified setting updated. */
 namespace device {
 
@@ -139,13 +139,11 @@ namespace device {
 constexpr auto value = omni::nttp_string<"value">{};
 constexpr auto reading = omni::nttp_string<"reading">{};
 
-// std::tuple{std::pair{a, b}} deduces a tuple of two elements.
-// std::make_tuple keeps the pair intact as the table's single entry.
+// std::tuple{std::pair{a, b}} uses the converting constructor from a pair
+// to build a two-element tuple. Use std::make_tuple to get a tuple of one pair.
 constexpr auto measurement_policy =
-  omni::mapping::record_policy
-    .tdm_name_overrides([](auto /*previous*/) {
-      return std::make_tuple(std::pair{value, reading});
-    });
+  omni::mapping::record_policy.fru_name_overrides(
+    std::make_tuple(std::pair{value, reading}));
 
 // CBOR asks for a policy for each record it encounters, including nested
 // records. Change only measurement and keep the defaults for other types.
@@ -160,7 +158,7 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
 
 /** Give the reader and writer the same rules. The default operations in
  * `basics.deserialize_record` still use "value". For the C++11 spelling
- * with `.tdm_select_policy`, see tests/policy.cpp. */
+ * with `.fru_select_policy`, see tests/policy.cpp. */
 TEST(advanced, rename_key) {
   const omni::cbor::deserialize_t read{.select_policy = device::select_policy};
   const omni::cbor::serialize_t write{.select_policy = device::select_policy};
@@ -190,9 +188,8 @@ namespace device {
 
 constexpr auto accept_legacy_keys = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, models::measurement>) {
-    return measurement_policy.tdm_aliases_by_name([](auto /*previous*/) {
-      return std::make_tuple(std::pair{value, std::tuple{value}});
-    });
+    return measurement_policy.fru_aliases_by_name(
+      std::make_tuple(std::pair{value, std::tuple{value}}));
   } else {
     return omni::mapping::record_policy;
   }
@@ -265,12 +262,10 @@ struct account {
  * like any other unknown key. By default this rejects the document.
  * Pass unknown_policy::allow to skip unknown keys throughout the document. */
 TEST(advanced, exclude_field) {
+  // Filter by the C++ field name, regardless of the stored value.
   constexpr auto public_account =
-    omni::mapping::record_policy.tdm_filter_fields([](auto /*previous*/) {
-      // Match the C++ field name at compile time. Negation keeps every
-      // field except token, regardless of the value stored in the account.
-      return !omni::fn::field_name.equals(omni::nttp_string<"token">{});
-    });
+    omni::mapping::record_policy.fru_filter_fields(
+      !omni::fn::field_name.equals(omni::nttp_string<"token">{}));
 
   // This document contains just one record type, so the selector always
   // returns the same policy.
@@ -329,11 +324,11 @@ auto ordered(range v) -> omni::compat::expected<range, std::string_view> {
 constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, range>) {
     return omni::mapping::record_policy
-      .tdm_validate_fields([](auto) {
-        return std::tuple{std::pair{"begin"sv, omni::fn::expect::non_negative},
-          std::pair{"end"sv, omni::fn::expect::non_negative}};
+      .fru_validate_fields(std::tuple{
+        std::pair{"begin"sv, omni::fn::expect::non_negative},
+        std::pair{"end"sv, omni::fn::expect::non_negative},
       })
-      .tdm_finalize([](auto) { return ordered; });
+      .fru_finalize(ordered);
   } else {
     return omni::mapping::record_policy;
   }

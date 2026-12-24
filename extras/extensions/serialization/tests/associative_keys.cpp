@@ -116,17 +116,16 @@ TEST(associative_keys, enum_names_with_record_values) {
 }
 
 TEST(associative_keys, enum_keys_use_the_selected_readers_aliases) {
-  const auto mapping = omni::ryml::reflected_scope::map_node_to_enum
-    .tdm_policy([](omni::mapping::enum_policy_t<> policy) {
-      return policy.tdm_aliases_by_name([](const std::tuple<> &) {
-        return std::make_tuple(
-          std::make_pair(OMNI_META_STRING("west"),
-            std::make_tuple(OMNI_META_STRING("western"))));
-      });
-    });
-  const auto deserialize = omni::ryml::deserialize.tdm_select_mapping(
-    omni::fn::constant(serialization_test::select_mapping<region,
-      decltype(mapping)>{mapping}));
+  const auto mapping =
+    omni::ryml::reflected_scope::map_node_to_enum.fru_policy(omni::fn::over(
+      [](omni::mapping::enum_policy_t<> policy,
+        const omni::ryml::reflected_scope::map_node_to_enum_t<> &) {
+        return policy.fru_aliases_by_name(
+          std::make_tuple(std::make_pair(OMNI_META_STRING("west"),
+            std::make_tuple(OMNI_META_STRING("western")))));
+      }));
+  const auto deserialize = omni::ryml::deserialize.fru_select_mapping(
+    serialization_test::select_mapping<region, decltype(mapping)>{mapping});
   const auto value = deserialize(omni::type_t<region>{}, R"("western")");
   const auto keys = deserialize(omni::type_t<std::map<region, int>>{},
     R"({"western":7})");
@@ -203,11 +202,11 @@ TEST(associative_keys, decoded_key_collisions_follow_duplicate_policy) {
     EXPECT_EQ(omni::json::issue_code::duplicate_field,
       rejected.diagnostics.issues.front().reason);
 
-  const auto deserialize = omni::ryml::deserialize.tdm_config(
-    [](omni::ryml::config_t<> options) {
+  const auto deserialize = omni::ryml::deserialize.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> options, const omni::ryml::deserialize_t<> &) {
       options.error_policy.duplicates = omni::json::duplicate_policy::last;
       return options;
-    });
+    }));
   const auto replaced = deserialize(omni::type_t<std::map<int, int>>{},
     R"({"1":3,"01":7})");
 

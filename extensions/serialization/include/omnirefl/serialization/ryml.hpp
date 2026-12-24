@@ -10,7 +10,7 @@
  * read/write states, and default type mappings. core::parse and map_by_schema
  * support composing parsing and schema-driven mapping explicitly. Entry points
  * are callable objects; their config members can be set at construction or
- * transformed through tdm_config. `.select_mapping` selects local mappings
+ * transformed through fru_config. `.select_mapping` selects local mappings
  * throughout serialization and deserialization, including recursive traversal.
  *
  * Compatible with C++11 and later; examples use C++20 syntax for brevity.
@@ -30,7 +30,7 @@
 #include <omnirefl/serialization/ryml/compose.hpp>
 #include <omnirefl/serialization/ryml/core.hpp>
 #include <omnirefl/serialization/ryml/customization.hpp>
-#include <omnirefl/serialization/ryml/impl/tdm_binding.hpp>
+#include <omnirefl/serialization/ryml/impl/fru_binding.hpp>
 #include <omnirefl/serialization/ryml/map_node.hpp>
 #include <omnirefl/serialization/ryml/map_type.hpp>
 #include <omnirefl/serialization/ryml/state.hpp>
@@ -94,17 +94,17 @@ using map_by_schema_dispatch_t = compat::conditional_t<
 template <typename Config = omni::ryml::config_t<>,
   typename SelectMapping = reflected_scope::mapping_to_type_t>
 struct map_by_schema_t final:
-    detail::tdm_for_map_by_schema<Config, SelectMapping> {
-  using tdm_provider = detail::tdm_for_map_by_schema<Config, SelectMapping>;
+    detail::fru_for_map_by_schema<Config, SelectMapping> {
+  using fru_provider = detail::fru_for_map_by_schema<Config, SelectMapping>;
 
   Config config OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_config;
+  using fru_provider::fru_config;
 
   /** Local mapping selection, propagated through recursive reads.
    * `select_mapping :: (schema_path, type<T>) -> Mapping`
    * Mapping follows the cp::to_type callable contract. */
   SelectMapping select_mapping OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_mapping;
+  using fru_provider::fru_select_mapping;
 
   /** Map a node into T by traversing its C++ schema over the node.
    *
@@ -253,21 +253,21 @@ auto deserialize(Config &&options, const SelectMapping &select_mapping,
  * its result accompanies the value. The default transformation renders text.
  * The parsed tree is released before return; mapped values and transformed
  * diagnostics must not retain views into it.
- * tdm_config returns a new callable with transformed configuration. */
+ * fru_config returns a new callable with transformed configuration. */
 template <typename Config = omni::ryml::config_t<>,
   typename SelectMapping = reflected_scope::mapping_to_type_t>
 struct deserialize_t final:
-    detail::tdm_for_deserialize<Config, SelectMapping> {
-  using tdm_provider = detail::tdm_for_deserialize<Config, SelectMapping>;
+    detail::fru_for_deserialize<Config, SelectMapping> {
+  using fru_provider = detail::fru_for_deserialize<Config, SelectMapping>;
 
   Config config OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_config;
+  using fru_provider::fru_config;
 
   /** Local mapping selection, propagated through recursive reads.
    * `select_mapping :: (schema_path, type<T>) -> Mapping`
    * Mapping follows the cp::to_type callable contract. */
   SelectMapping select_mapping OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_mapping;
+  using fru_provider::fru_select_mapping;
 
   /** Deserialize source text into Record, returning transformed diagnostics.
    *
@@ -494,16 +494,16 @@ static constexpr const deserialize_t<> &deserialize =
  * Strings are copied into the tree's arena, so it can outlive the source. */
 template <typename SelectMapping = reflected_scope::mapping_from_type_t>
 struct as_owning_tree_t final:
-    detail::tdm_for_as_owning_tree<SelectMapping> {
-  using tdm_provider = detail::tdm_for_as_owning_tree<SelectMapping>;
+    detail::fru_for_as_owning_tree<SelectMapping> {
+  using fru_provider = detail::fru_for_as_owning_tree<SelectMapping>;
 
   // (schema_path, type<T>) -> mapping callable for each schema position.
   SelectMapping select_mapping OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_mapping;
+  using fru_provider::fru_select_mapping;
 
   /** Shared empty-optional policy; see \ref serialize_config_t. */
   serialize_config_t config{};
-  using tdm_provider::tdm_config;
+  using fru_provider::fru_config;
 
   /** Serialize value into an owning tree.
    *
@@ -545,16 +545,16 @@ static constexpr const as_owning_tree_t<> &as_owning_tree =
  * and unchanged while the tree is used. */
 template <typename SelectMapping = reflected_scope::mapping_from_type_t>
 struct as_ref_tree_t final:
-    detail::tdm_for_as_ref_tree<SelectMapping> {
-  using tdm_provider = detail::tdm_for_as_ref_tree<SelectMapping>;
+    detail::fru_for_as_ref_tree<SelectMapping> {
+  using fru_provider = detail::fru_for_as_ref_tree<SelectMapping>;
 
   // (schema_path, type<T>) -> mapping callable for each schema position.
   SelectMapping select_mapping OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_mapping;
+  using fru_provider::fru_select_mapping;
 
   /** Shared empty-optional policy; see \ref serialize_config_t. */
   serialize_config_t config{};
-  using tdm_provider::tdm_config;
+  using fru_provider::fru_config;
 
   /** Serialize an lvalue into a tree borrowing its existing string storage.
    *
@@ -598,20 +598,20 @@ static constexpr const as_ref_tree_t<> &as_ref_tree =
 /** JSON/YAML text serialization with the selected .format. */
 template <typename SelectMapping = reflected_scope::mapping_from_type_t>
 struct serialize_t final:
-    detail::tdm_for_serialize<SelectMapping> {
-  using tdm_provider = detail::tdm_for_serialize<SelectMapping>;
+    detail::fru_for_serialize<SelectMapping> {
+  using fru_provider = detail::fru_for_serialize<SelectMapping>;
 
   // Output format; use as_yaml or as_json for the predefined configurations.
   ::ryml::EmitType_e format{};
-  using tdm_provider::tdm_format;
+  using fru_provider::fru_format;
 
   // (schema_path, type<T>) -> mapping callable for each schema position.
   SelectMapping select_mapping OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_mapping;
+  using fru_provider::fru_select_mapping;
 
   /** Shared empty-optional policy; see \ref serialize_config_t. */
   serialize_config_t config{};
-  using tdm_provider::tdm_config;
+  using fru_provider::fru_config;
 
   /** Serialize a reflected record, supported scalar, or vector to YAML or JSON.
    *
@@ -703,7 +703,7 @@ static constexpr const serialize_t<> &as_json =
 #endif
 
 /** JSON serialization with configurable format and local mapping selection.
- * tdm_format returns a binding with a transformed format; as_json and as_yaml
+ * fru_format returns a binding with a transformed format; as_json and as_yaml
  * provide the predefined formats. Input storage stays alive through the call.
  *
 ```cpp

@@ -223,12 +223,13 @@ TEST(inplace_deserialization, reports_duplicates_from_the_document) {
 }
 
 TEST(inplace_deserialization, returns_success_alongside_duplicate_warnings) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates = omni::json::duplicate_policy::allow
         | omni::json::duplicate_policy::warn;
       return options;
-    });
+    }));
   std::map<std::string, int> into{{"api", 99}, {"stale", 1}};
   const auto result = load(&into, R"({"api": 7, "api": 9})");
 

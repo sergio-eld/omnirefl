@@ -300,11 +300,12 @@ class unique_map_duplicates:
 
 TEST_P(unique_map_duplicates, selects_occurrences_before_converting_values) {
   const auto &c = GetParam();
-  const auto load = serialization_test::deserialize.tdm_config(
-    [&c](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [&c](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates = c.policy;
       return options;
-    });
+    }));
 
   const auto result = load(
     omni::type_t<std::map<std::string, int>>{}, c.document);
@@ -386,11 +387,12 @@ class unique_elements: public testing::TestWithParam<unique_element_case> {};
 
 TEST_P(unique_elements, applies_policy_without_consuming_a_rejected_value) {
   const auto &c = GetParam();
-  const auto load = serialization_test::deserialize.tdm_config(
-    [&c](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [&c](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates = c.policy;
       return options;
-    });
+    }));
 
   const auto result = load(omni::type_t<std::set<range_models::keyed_value>>{},
     R"([{"id":7,"label":"first"},{"id":7,"label":"last"}])");
@@ -531,14 +533,15 @@ TEST(range_mapping, custom_map_enforces_its_unique_key_contract) {
 }
 
 TEST(range_mapping, map_duplicate_warnings_observe_the_warning_limit) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates =
         duplicate_policy::allow | duplicate_policy::warn;
 
       options.error_policy.warning_limit = 0;
       return options;
-    });
+    }));
 
   const auto result = load(omni::type_t<std::map<std::string, int>>{},
     R"({"port":7,"port":8,"other":9})");
@@ -591,11 +594,12 @@ TEST(range_mapping, serializes_const_mapped_values) {
 }
 
 TEST(range_mapping, custom_unique_range_needs_no_emplace_or_erase_adapter) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates = duplicate_policy::last;
       return options;
-    });
+    }));
 
   const auto result = load(omni::type_t<range_models::wrapped_values<
     range_models::keyed_value, std::set<range_models::keyed_value>>>{},
@@ -611,11 +615,12 @@ TEST(range_mapping, custom_unique_range_needs_no_emplace_or_erase_adapter) {
 }
 
 TEST(range_mapping, adapts_associated_types_and_unique_key_semantics) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.duplicates = duplicate_policy::last;
       return options;
-    });
+    }));
 
   const auto result = load(
     omni::type_t<range_models::adapted_map<std::string, int>>{},

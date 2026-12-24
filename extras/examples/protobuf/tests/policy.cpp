@@ -36,15 +36,15 @@ INSTANTIATE_TEST_SUITE_P(records,
     schema_case{"enum_names",
       expected_schemas::enum_names,
       [] {
-        return omni::protobuf::render_proto.tdm_select_policy(
-          omni::fn::default_value<wire_models::custom_select_policy>{})(
+        return omni::protobuf::render_proto.fru_select_policy(
+          wire_models::custom_select_policy{})(
           omni::type_t<wire_models::alert>{});
       }},
     schema_case{"explicit_presence",
       expected_schemas::defaulted_record,
       [] {
-        return omni::protobuf::render_proto.tdm_select_policy(
-          omni::fn::default_value<wire_models::custom_select_policy>{})(
+        return omni::protobuf::render_proto.fru_select_policy(
+          wire_models::custom_select_policy{})(
           omni::type_t<wire_models::defaulted_record>{});
       }}),
   [](const ::testing::TestParamInfo<schema_case> &info) {
@@ -78,12 +78,12 @@ TEST(protobuf_policy, registered_numbers_are_shared_by_default_operations) {
 }
 
 TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
-  const auto write = omni::protobuf::serialize.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
-  const auto render = omni::protobuf::render_proto.tdm_select_policy(
-    omni::fn::default_value<wire_models::custom_select_policy>{});
+  const auto write = omni::protobuf::serialize.fru_select_policy(
+    wire_models::custom_select_policy{});
+  const auto read = omni::protobuf::deserialize.fru_select_policy(
+    wire_models::custom_select_policy{});
+  const auto render = omni::protobuf::render_proto.fru_select_policy(
+    wire_models::custom_select_policy{});
   // One line per field in custom_packet.proto.
   // clang-format off
   const std::vector<std::uint8_t> expected_bytes{
@@ -128,18 +128,6 @@ TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
     omni::protobuf::serialize(numbered_record{4, 5}));
 }
 
-struct replace_numbers {
-  std::tuple<std::pair<std::string, std::int64_t>,
-    std::pair<std::string, std::int64_t>>
-    numbers;
-
-  auto operator()(const std::tuple<> &) const
-    -> std::tuple<std::pair<std::string, std::int64_t>,
-      std::pair<std::string, std::int64_t>> {
-    return this->numbers;
-  }
-};
-
 struct number_selector {
   std::tuple<std::pair<std::string, std::int64_t>,
     std::pair<std::string, std::int64_t>>
@@ -147,20 +135,9 @@ struct number_selector {
 
   template <typename T>
   auto operator()(omni::type_t<T>) const
-    -> decltype(omni::protobuf::message_policy.tdm_field_numbers(
-      replace_numbers{this->numbers})) {
-    return omni::protobuf::message_policy.tdm_field_numbers(
-      replace_numbers{this->numbers});
-  }
-};
-
-struct use_numbers {
-  std::tuple<std::pair<std::string, std::int64_t>,
-    std::pair<std::string, std::int64_t>>
-    numbers;
-
-  number_selector operator()(const omni::protobuf::select_policy_t &) const {
-    return {this->numbers};
+    -> decltype(omni::protobuf::message_policy.fru_field_numbers(
+      this->numbers)) {
+    return omni::protobuf::message_policy.fru_field_numbers(this->numbers);
   }
 };
 
@@ -178,11 +155,11 @@ class protobuf_invalid_numbers:
 TEST_P(protobuf_invalid_numbers, rejects_the_layout_in_every_operation) {
   const auto &row = GetParam();
   const auto write =
-    omni::protobuf::serialize.tdm_select_policy(use_numbers{row.input});
+    omni::protobuf::serialize.fru_select_policy(number_selector{row.input});
   const auto read =
-    omni::protobuf::deserialize.tdm_select_policy(use_numbers{row.input});
+    omni::protobuf::deserialize.fru_select_policy(number_selector{row.input});
   const auto render =
-    omni::protobuf::render_proto.tdm_select_policy(use_numbers{row.input});
+    omni::protobuf::render_proto.fru_select_policy(number_selector{row.input});
   const auto bytes = write(numbered_record{1, 2});
   const auto value = read(omni::type_t<numbered_record>{}, std::string{});
   const auto schema = render(omni::type_t<numbered_record>{});
@@ -227,30 +204,25 @@ INSTANTIATE_TEST_SUITE_P(configuration,
     return row.param.name;
   });
 
-struct implicit_collision {
-  auto operator()(const std::tuple<> &) const
-    -> std::tuple<std::pair<std::string, unsigned>> {
-    return {std::make_pair(std::string{"first"}, 2u)};
-  }
-};
+const auto implicit_collision =
+  std::make_tuple(std::make_pair(std::string{"first"}, 2u));
 
 struct collision_selector {
   template <typename T>
   auto operator()(omni::type_t<T>) const
-    -> decltype(omni::protobuf::message_policy.tdm_field_numbers(
-      implicit_collision{})) {
-    return omni::protobuf::message_policy.tdm_field_numbers(
-      implicit_collision{});
+    -> decltype(omni::protobuf::message_policy.fru_field_numbers(
+      implicit_collision)) {
+    return omni::protobuf::message_policy.fru_field_numbers(implicit_collision);
   }
 };
 
 TEST(protobuf_policy, rejects_collisions_with_implicit_numbers) {
-  const auto write = omni::protobuf::serialize.tdm_select_policy(
-    omni::fn::default_value<collision_selector>{});
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<collision_selector>{});
-  const auto render = omni::protobuf::render_proto.tdm_select_policy(
-    omni::fn::default_value<collision_selector>{});
+  const auto write =
+    omni::protobuf::serialize.fru_select_policy(collision_selector{});
+  const auto read =
+    omni::protobuf::deserialize.fru_select_policy(collision_selector{});
+  const auto render =
+    omni::protobuf::render_proto.fru_select_policy(collision_selector{});
   EXPECT_FALSE(write(numbered_record{}));
   EXPECT_FALSE(read(omni::type_t<numbered_record>{}, std::string{}));
   EXPECT_FALSE(render(omni::type_t<numbered_record>{}));
@@ -284,27 +256,15 @@ const auto begin_key = OMNI_META_STRING("begin");
 const auto end_key = OMNI_META_STRING("end");
 const auto fallback_key = OMNI_META_STRING("fallback");
 
-auto interval_checks(const std::tuple<> &)
-  -> decltype(omni::mapping::validators_dict(
-    std::make_pair(begin_key, &nonnegative),
-    std::make_pair(end_key, &nonnegative))) {
-  return omni::mapping::validators_dict(
-    std::make_pair(begin_key, &nonnegative),
-    std::make_pair(end_key, &nonnegative));
-}
+const auto interval_checks = omni::mapping::validators_dict(
+  std::make_pair(begin_key, &nonnegative),
+  std::make_pair(end_key, &nonnegative));
 
-auto interval_finish(const omni::fn::identity &) -> decltype(&ordered) {
-  return &ordered;
-}
-
-struct checked_record {
-  template <typename Policy>
-  auto operator()(const Policy &s) const
-    -> decltype(s.tdm_validate_fields(interval_checks)
-        .tdm_finalize(interval_finish)) {
-    return s.tdm_validate_fields(interval_checks).tdm_finalize(interval_finish);
-  }
-};
+const auto checked_record = omni::fn::over(
+  [](omni::mapping::record_policy_t<> policy,
+    const omni::protobuf::message_policy_t<> &) {
+    return policy.fru_validate_fields(interval_checks).fru_finalize(&ordered);
+  });
 
 struct checked_selector {
   template <typename T>
@@ -314,14 +274,14 @@ struct checked_selector {
   }
 
   auto operator()(omni::type_t<interval>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(checked_record{})) {
-    return omni::protobuf::message_policy.tdm_record(checked_record{});
+    -> decltype(omni::protobuf::message_policy.fru_record(checked_record)) {
+    return omni::protobuf::message_policy.fru_record(checked_record);
   }
 };
 
 TEST(protobuf_validation, checks_merged_singular_messages_after_all_fragments) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<checked_selector>{});
+  const auto read =
+    omni::protobuf::deserialize.fru_select_policy(checked_selector{});
   // The first fragment alone is reversed: begin = 5, end = 0. The second
   // supplies end = 7, so validation must see the assembled {5, 7}.
   const auto result = read(omni::type_t<schedule>{},
@@ -335,8 +295,8 @@ TEST(protobuf_validation, checks_merged_singular_messages_after_all_fragments) {
 }
 
 TEST(protobuf_validation, validates_the_last_scalar_value) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<checked_selector>{});
+  const auto read =
+    omni::protobuf::deserialize.fru_select_policy(checked_selector{});
   const auto result = read(omni::type_t<interval>{},
     std::string{"\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01"
                 "\x08\x03\x10\x05",
@@ -355,8 +315,8 @@ TEST(protobuf_validation, validates_the_last_scalar_value) {
 }
 
 TEST(protobuf_validation, validates_only_the_winning_map_entry) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<checked_selector>{});
+  const auto read =
+    omni::protobuf::deserialize.fru_select_policy(checked_selector{});
   const auto result = read(omni::type_t<schedule>{},
     std::string{"\x1a\x07\x0a\x01k\x12\x02\x08\x05"
                 "\x1a\x09\x0a\x01k\x12\x04\x08\x02\x10\x07",
@@ -373,8 +333,8 @@ TEST(protobuf_validation, validates_only_the_winning_map_entry) {
 }
 
 TEST(protobuf_validation, checks_each_repeated_message_independently) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<checked_selector>{});
+  const auto read =
+    omni::protobuf::deserialize.fru_select_policy(checked_selector{});
   // Repeated messages are separate values; these fragments cannot repair
   // one another as occurrences of a singular embedded message could.
   const auto result = read(omni::type_t<schedule>{},
@@ -394,37 +354,28 @@ struct optional_check {
   }
 };
 
-struct require_optional {
-  auto operator()(const std::tuple<> &) const
-    -> decltype(omni::mapping::validators_dict(
-      std::make_pair(fallback_key, optional_check{}))) {
-    return omni::mapping::validators_dict(
-      std::make_pair(fallback_key, optional_check{}));
-  }
-};
+const auto require_optional = omni::mapping::validators_dict(
+  std::make_pair(fallback_key, optional_check{}));
 
-struct schedule_record {
-  template <typename Policy>
-  auto operator()(const Policy &s) const
-    -> decltype(s.tdm_validate_fields(require_optional{})) {
-    return s.tdm_validate_fields(require_optional{});
-  }
-};
+const auto schedule_record = omni::fn::over(
+  [](omni::mapping::record_policy_t<> policy,
+    const omni::protobuf::message_policy_t<> &) {
+    return policy.fru_validate_fields(require_optional);
+  });
 
 struct required_selector: checked_selector {
   using checked_selector::operator();
 
   auto operator()(omni::type_t<schedule>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(
-      schedule_record{})) {
-    return omni::protobuf::message_policy.tdm_record(schedule_record{});
+    -> decltype(omni::protobuf::message_policy.fru_record(schedule_record)) {
+    return omni::protobuf::message_policy.fru_record(schedule_record);
   }
 };
 
 TEST(protobuf_validation,
   checks_absent_optionals_without_constructing_children) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<required_selector>{});
+  const auto read =
+    omni::protobuf::deserialize.fru_select_policy(required_selector{});
   const auto absent = read(omni::type_t<schedule>{}, std::string{});
   EXPECT_FALSE(absent);
   if (!absent) {
@@ -544,40 +495,24 @@ struct nine_from_field {
 const auto second_key = OMNI_META_STRING("second");
 const auto count_key = OMNI_META_STRING("count");
 
-struct number_defaults {
-  auto operator()(const std::tuple<> &) const
-    -> decltype(omni::mapping::defaults_dict(
-      std::make_pair("first", &seven),
-      std::make_pair(second_key, nine_from_field{}))) {
-    return omni::mapping::defaults_dict(std::make_pair("first", &seven),
-      std::make_pair(second_key, nine_from_field{}));
-  }
-};
+const auto number_defaults = omni::mapping::defaults_dict(
+  std::make_pair("first", &seven),
+  std::make_pair(second_key, nine_from_field{}));
 
-struct count_default {
-  auto operator()(const std::tuple<> &) const
-    -> decltype(omni::mapping::defaults_dict(
-      std::make_pair(count_key, nine_from_field{}))) {
-    return omni::mapping::defaults_dict(
-      std::make_pair(count_key, nine_from_field{}));
-  }
-};
+const auto count_default =
+  omni::mapping::defaults_dict(std::make_pair(count_key, nine_from_field{}));
 
-struct record_defaults {
-  template <typename Policy>
-  auto operator()(const Policy &policy) const
-    -> decltype(policy.tdm_defaults_by_name(number_defaults{})) {
-    return policy.tdm_defaults_by_name(number_defaults{});
-  }
-};
+const auto record_defaults = omni::fn::over(
+  [](omni::mapping::record_policy_t<> policy,
+    const omni::protobuf::message_policy_t<> &) {
+    return policy.fru_defaults_by_name(number_defaults);
+  });
 
-struct location_defaults {
-  template <typename Policy>
-  auto operator()(const Policy &policy) const
-    -> decltype(policy.tdm_defaults_by_name(count_default{})) {
-    return policy.tdm_defaults_by_name(count_default{});
-  }
-};
+const auto location_defaults = omni::fn::over(
+  [](omni::mapping::record_policy_t<> policy,
+    const omni::protobuf::message_policy_t<> &) {
+    return policy.fru_defaults_by_name(count_default);
+  });
 
 struct default_selector {
   template <typename T>
@@ -587,14 +522,13 @@ struct default_selector {
   }
 
   auto operator()(omni::type_t<numbered_record>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(record_defaults{})) {
-    return omni::protobuf::message_policy.tdm_record(record_defaults{});
+    -> decltype(omni::protobuf::message_policy.fru_record(record_defaults)) {
+    return omni::protobuf::message_policy.fru_record(record_defaults);
   }
 
   auto operator()(omni::type_t<wire_models::custom_location>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(
-      location_defaults{})) {
-    return omni::protobuf::message_policy.tdm_record(location_defaults{});
+    -> decltype(omni::protobuf::message_policy.fru_record(location_defaults)) {
+    return omni::protobuf::message_policy.fru_record(location_defaults);
   }
 };
 
@@ -607,8 +541,8 @@ struct missing_fields {
 
 using protobuf_defaults = testing::TestWithParam<missing_fields>;
 TEST_P(protobuf_defaults, preserves_supplied_values) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<default_selector>{});
+  const auto read =
+    omni::protobuf::deserialize.fru_select_policy(default_selector{});
   const auto result = read(omni::type_t<numbered_record>{}, GetParam().input);
 
   EXPECT_TRUE(result);
@@ -627,8 +561,8 @@ INSTANTIATE_TEST_SUITE_P(fields, protobuf_defaults,
   });
 
 TEST(protobuf_defaults, uses_presence_after_merging_nested_messages) {
-  const auto read = omni::protobuf::deserialize.tdm_select_policy(
-    omni::fn::default_value<default_selector>{});
+  const auto read =
+    omni::protobuf::deserialize.fru_select_policy(default_selector{});
   const auto result = read(omni::type_t<wire_models::custom_packet>{},
     std::string{
       "\x1a\x03\x0a\x01x\x1a\x02\x10\x00" // nested: city, then count=0.

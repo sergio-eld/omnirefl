@@ -77,13 +77,13 @@ TEST(deserialization_config, default_configuration) {
 TEST(deserialization_config,
   transform_accepts_captures_and_preserves_the_source) {
   const std::uint16_t limit = 3;
-  const auto source =
-    serialization_test::deserialize.tdm_config(
-      [limit](serialization_test::config s) {
-        s.error_policy.error_limit = limit;
-        s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
-        return s;
-      });
+  const auto source = serialization_test::deserialize.fru_config(omni::fn::over(
+    [limit](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.error_limit = limit;
+      s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
+      return s;
+    }));
   const auto deserialize = source;
   EXPECT_EQ(3, deserialize.config.error_policy.error_limit);
   EXPECT_EQ(omni::json::unknown_policy::allow,
@@ -333,11 +333,13 @@ TEST(serialization_formats, emits_borrowed_string_fields) {
 }
 
 TEST(deserialization, accepts_extra_fields) {
-  const auto deserialize = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config options) {
-      options.error_policy.unknown_fields = omni::json::unknown_policy::allow;
-      return options;
-    });
+  const auto deserialize =
+    serialization_test::deserialize.fru_config(omni::fn::over(
+      [](serialization_test::config s,
+        const serialization_test::deserialize_type &) {
+        s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
+        return s;
+      }));
   const auto result = deserialize(omni::type_t<serialization_data::payload>{},
     R"({"name": "Ada", "code": 815, "extra": {"anything": [1, null, {}]}})");
 
@@ -379,13 +381,13 @@ TEST(deserialization, renders_default_diagnostics) {
 
 TEST(deserialization_diagnostics,
   renders_errors_without_a_value) {
-  auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.error_limit = 2;
-        return s;
-      })(omni::type_t<serialization_data::payload>{},
-      R"({"name": "ok", "code": "bad"})");
+  auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.error_limit = 2;
+      return s;
+    }))(omni::type_t<serialization_data::payload>{},
+    R"({"name": "ok", "code": "bad"})");
 
   EXPECT_EQ(1U, result.diagnostics.issues.size());
 
@@ -415,11 +417,11 @@ TEST(deserialization, partially_applies_config_and_type) {
 }
 
 TEST(tree_mapping, composes_public_parse_with_a_constant_configuration) {
-  const auto map =
-    omni::ryml::map_by_schema.tdm_config([](omni::ryml::config_t<> s) {
+  const auto map = omni::ryml::map_by_schema.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
       s.error_policy.error_limit = 2;
       return s;
-    });
+    }));
   EXPECT_EQ(2, map.config.error_policy.error_limit);
   const auto result =
     omni::ryml::core::parse(R"({"name": "ok", "code": "bad"})") //
@@ -755,13 +757,15 @@ class extra_fields_policy:
 TEST_P(extra_fields_policy, applies_the_unknown_field_policy) {
   omni::compat::apply(
     [](const extra_fields_case &c, bool extra) {
-      const auto result = serialization_test::deserialize.tdm_config(
-        [extra](serialization_test::config s) {
-          s.error_policy.unknown_fields = extra
-            ? omni::json::unknown_policy::allow
-            : omni::json::unknown_policy::reject;
-          return s;
-        })(omni::type_t<serialization_data::nested_record>{}, c.source);
+      const auto result =
+        serialization_test::deserialize.fru_config(omni::fn::over(
+          [extra](serialization_test::config s,
+            const serialization_test::deserialize_type &) {
+            s.error_policy.unknown_fields = extra
+              ? omni::json::unknown_policy::allow
+              : omni::json::unknown_policy::reject;
+            return s;
+          }))(omni::type_t<serialization_data::nested_record>{}, c.source);
 
       EXPECT_EQ(extra, bool(result.value));
       EXPECT_EQ(extra,
@@ -837,12 +841,12 @@ data:
 class allowed_extra_fields: public testing::TestWithParam<mapping_case> {};
 
 TEST_P(allowed_extra_fields, validates_model_fields) {
-  const auto result =
-    serialization_test::deserialize
-      .tdm_config([](serialization_test::config s) {
-        s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
-        return s;
-      })(omni::type_t<serialization_data::payload>{}, GetParam().source);
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
+      return s;
+    }))(omni::type_t<serialization_data::payload>{}, GetParam().source);
 
   EXPECT_EQ(bool(GetParam().expected_code), bool(result.value));
   if (GetParam().expected_code && result.value) {
@@ -885,13 +889,13 @@ struct nested_extra_config {
 };
 
 TEST(nested_extra_fields, ignores_extra_fields_in_records_and_containers) {
-  const auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
-        return s;
-      })(omni::type_t<nested_extra_config>{},
-      R"(
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
+      return s;
+    }))(omni::type_t<nested_extra_config>{},
+    R"(
 {
   "extra": null,
   "object": {"name": "Ada", "code": 815, "extra": {}},
@@ -929,11 +933,11 @@ TEST(nested_extra_fields, ignores_extra_fields_in_records_and_containers) {
 TEST(tree_mapping, borrowed_mapping_accepts_extra_fields) {
   const auto tree =
     ::ryml::parse_in_arena(R"({"extra": [1, {}], "name": "Ada", "code": 815})");
-  const auto result =
-    omni::ryml::map_by_schema.tdm_config([](omni::ryml::config_t<> s) {
+  const auto result = omni::ryml::map_by_schema.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
       s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
       return s;
-    })(omni::type_t<serialization_data::payload>{}, tree.crootref());
+    }))(omni::type_t<serialization_data::payload>{}, tree.crootref());
 
   EXPECT_TRUE(result.value);
   EXPECT_TRUE((result.diagnostics.config.error_policy.unknown_fields
@@ -946,13 +950,13 @@ TEST(tree_mapping, borrowed_mapping_accepts_extra_fields) {
 }
 
 TEST(deserialization, extra_fields_do_not_hide_syntax_errors) {
-  const auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
-        return s;
-      })(omni::type_t<serialization_data::payload>{},
-      R"({"name":"Ada","code":815,"extra":[)");
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
+      return s;
+    }))(omni::type_t<serialization_data::payload>{},
+    R"({"name":"Ada","code":815,"extra":[)");
 
   EXPECT_FALSE(result.value);
   EXPECT_TRUE((result.diagnostics.config.error_policy.unknown_fields
@@ -969,16 +973,19 @@ TEST(deserialization, extra_fields_do_not_hide_syntax_errors) {
 
 TEST(deserialization_config, transforms_preserve_unchanged_config) {
   const auto original =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
+    serialization_test::deserialize.fru_config(omni::fn::over(
+      [](serialization_test::config s,
+        const serialization_test::deserialize_type &) {
         s.error_policy.error_limit = 2;
         s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
         return s;
-      });
-  const auto updated = original.tdm_config([](serialization_test::config s) {
-    s.error_policy.error_limit = 3;
-    return s;
-  });
+      }));
+  const auto updated = original.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.error_limit = 3;
+      return s;
+    }));
   EXPECT_EQ(2, original.config.error_policy.error_limit);
   EXPECT_EQ(3, updated.config.error_policy.error_limit);
   EXPECT_EQ(omni::json::unknown_policy::allow,
@@ -1010,15 +1017,16 @@ TEST(deserialization_config, designated_configuration_accepts_extra_fields) {
 #endif
 
 TEST(deserialization_config, changes_fields_without_changing_the_source) {
-  const auto original =
-    omni::ryml::map_by_schema.tdm_config([](omni::ryml::config_t<> s) {
+  const auto original = omni::ryml::map_by_schema.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
       s.error_policy.error_limit = 2;
       return s;
-    });
-  const auto updated = original.tdm_config([](omni::ryml::config_t<> s) {
-    s.error_policy.error_limit = 5;
-    return s;
-  });
+    }));
+  const auto updated = original.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
+      s.error_policy.error_limit = 5;
+      return s;
+    }));
   EXPECT_EQ(2, original.config.error_policy.error_limit);
   EXPECT_EQ(5, updated.config.error_policy.error_limit);
 }
@@ -1056,11 +1064,12 @@ class deserialization_diagnostics:
 TEST_P(deserialization_diagnostics,
   retains_diagnostics_and_applies_independent_policies) {
   const auto deserialize =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
+    serialization_test::deserialize.fru_config(omni::fn::over(
+      [](serialization_test::config s,
+        const serialization_test::deserialize_type &) {
         s.error_policy.error_limit = GetParam().error_limit;
         return s;
-      });
+      }));
   const auto result =
     deserialize(omni::type_t<serialization_data::payload>{}, GetParam().source);
 
@@ -1187,13 +1196,13 @@ data:
 }
 
 TEST(deserialization_diagnostics, nested_container_errors_share_the_budget) {
-  const auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.error_limit = 1;
-        return s;
-      })(omni::type_t<serialization_data::scalar_values>{},
-      R"(
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.error_limit = 1;
+      return s;
+    }))(omni::type_t<serialization_data::scalar_values>{},
+    R"(
 {
   "enabled": true,
   "retries": 2,
@@ -1257,13 +1266,13 @@ TEST(deserialization_diagnostics,
   omni::ryml::with_diagnostics_t<serialization_data::payload,
     serialization_test::collected_diagnostics> retained;
   {
-    auto result =
-      serialization_test::deserialize.tdm_config(
-        [](serialization_test::config s) {
-          s.error_policy.error_limit = 2;
-          return s;
-        })(omni::type_t<serialization_data::payload>{},
-        R"({"name": "ok", "code": "bad"})");
+    auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+      [](serialization_test::config s,
+        const serialization_test::deserialize_type &) {
+        s.error_policy.error_limit = 2;
+        return s;
+      }))(omni::type_t<serialization_data::payload>{},
+      R"({"name": "ok", "code": "bad"})");
 
     retained = std::move(result);
   }
@@ -1275,12 +1284,12 @@ TEST(deserialization_diagnostics,
 }
 
 TEST(deserialization_diagnostics, parser_failure_precedes_mapping_policies) {
-  const auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.error_limit = 12;
-        return s;
-      })(omni::type_t<serialization_data::payload>{}, "name: [unterminated");
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.error_limit = 12;
+      return s;
+    }))(omni::type_t<serialization_data::payload>{}, "name: [unterminated");
 
   EXPECT_FALSE(result.value);
   EXPECT_EQ(12U, result.diagnostics.config.error_policy.error_limit);
@@ -1311,12 +1320,12 @@ struct rendering_case {
 class diagnostic_rendering: public testing::TestWithParam<rendering_case> {};
 
 TEST_P(diagnostic_rendering, renders_paths_and_messages_on_error) {
-  auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.error_limit = 4;
-        return s;
-      })(omni::type_t<serialization_data::payload>{}, GetParam().source);
+  auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.error_limit = 4;
+      return s;
+    }))(omni::type_t<serialization_data::payload>{}, GetParam().source);
 
   EXPECT_FALSE(result.value);
   EXPECT_EQ(GetParam().parse_failed ? 1 : 0,
@@ -1412,11 +1421,12 @@ class parser_recovery: public testing::TestWithParam<parser_failure_case> {};
 
 TEST_P(parser_recovery, retains_failure_and_allows_the_next_invocation) {
   const auto deserialize =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
+    serialization_test::deserialize.fru_config(omni::fn::over(
+      [](serialization_test::config s,
+        const serialization_test::deserialize_type &) {
         s.error_policy.error_limit = 12;
         return s;
-      });
+      }));
   omni::ryml::with_diagnostics_t<serialization_data::payload,
     serialization_test::collected_diagnostics> retained{};
   {
@@ -1485,11 +1495,12 @@ class parse_failure_policies:
 
 TEST_P(parse_failure_policies, preserves_policies_without_returning_a_value) {
   const auto error_limit = GetParam();
-  const auto result = serialization_test::deserialize.tdm_config(
-    [error_limit](serialization_test::config options) {
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [error_limit](serialization_test::config options,
+      const serialization_test::deserialize_type &) {
       options.error_policy.error_limit = error_limit;
       return options;
-    })(omni::type_t<serialization_data::payload>{}, "name: [unterminated");
+    }))(omni::type_t<serialization_data::payload>{}, "name: [unterminated");
 
   EXPECT_FALSE(result.value);
   EXPECT_EQ(error_limit, result.diagnostics.config.error_policy.error_limit);
@@ -1521,12 +1532,12 @@ struct initialized_payload {
 
 TEST(deserialization_diagnostics,
   parser_failure_never_produces_a_mapping_result) {
-  const auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.error_limit = 12;
-        return s;
-      })(omni::type_t<serialization_data::payload>{}, "name: [unterminated");
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.error_limit = 12;
+      return s;
+    }))(omni::type_t<serialization_data::payload>{}, "name: [unterminated");
 
   EXPECT_FALSE(result.value);
   EXPECT_EQ(1U, result.diagnostics.issues.size());
@@ -1634,11 +1645,11 @@ TEST_P(configured_deserialization, public_mapper_accepts_an_independent_tree) {
 }
 
 TEST_P(deserialization_diagnostics, public_mapper_applies_the_same_policies) {
-  const auto map =
-    omni::ryml::map_by_schema.tdm_config([](omni::ryml::config_t<> s) {
+  const auto map = omni::ryml::map_by_schema.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
       s.error_policy.error_limit = GetParam().error_limit;
       return s;
-    });
+    }));
   const auto tree = ::ryml::parse_in_arena(
     c4::csubstr{GetParam().source.data(), GetParam().source.size()});
   const auto result = map(omni::type_t<serialization_data::payload>{}, tree);
@@ -1657,10 +1668,11 @@ TEST_P(deserialization_diagnostics, public_mapper_applies_the_same_policies) {
 
 TEST_P(deserialization_diagnostics, borrowed_mapper_applies_the_same_policies) {
   const auto map = omni::fn::partial( //
-    omni::ryml::map_by_schema.tdm_config([](omni::ryml::config_t<> s) {
-      s.error_policy.error_limit = GetParam().error_limit;
-      return s;
-    }),
+    omni::ryml::map_by_schema.fru_config(omni::fn::over(
+      [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
+        s.error_policy.error_limit = GetParam().error_limit;
+        return s;
+      })),
     omni::type_t<serialization_data::payload>{});
   const auto tree = ::ryml::parse_in_arena(
     c4::csubstr{GetParam().source.data(), GetParam().source.size()});
@@ -1751,11 +1763,11 @@ TEST(tree_mapping, rendered_borrowed_results_outlive_the_tree) {
 name: "a\nb"
 code: bad
 )");
-    auto result =
-      omni::ryml::map_by_schema.tdm_config([](omni::ryml::config_t<> s) {
+    auto result = omni::ryml::map_by_schema.fru_config(omni::fn::over(
+      [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
         s.error_policy.error_limit = 2;
         return s;
-      })(omni::type_t<serialization_data::payload>{}, tree.crootref());
+      }))(omni::type_t<serialization_data::payload>{}, tree.crootref());
 
     retained = {
       /*value=*/std::move(result.value),
@@ -1782,11 +1794,11 @@ TEST(tree_mapping, borrowed_container_errors_share_the_budget) {
   ]
 }
 )");
-  const auto result =
-    omni::ryml::map_by_schema.tdm_config([](omni::ryml::config_t<> s) {
+  const auto result = omni::ryml::map_by_schema.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
       s.error_policy.error_limit = 1;
       return s;
-    })(omni::type_t<serialization_data::scalar_values>{}, tree.crootref());
+    }))(omni::type_t<serialization_data::scalar_values>{}, tree.crootref());
 
   EXPECT_FALSE(result.value);
   EXPECT_EQ(2U, result.diagnostics.issues.size());
@@ -1819,11 +1831,11 @@ TEST(tree_mapping, deserializes_a_record_with_no_fields) {
 TEST(tree_mapping, empty_model_accepts_extra_fields) {
   const auto tree = ::ryml::parse_in_arena(
     R"({"extra": 1, "extra": 2, "nested": {"more": []}})");
-  const auto result =
-    omni::ryml::map_by_schema.tdm_config([](omni::ryml::config_t<> s) {
+  const auto result = omni::ryml::map_by_schema.fru_config(omni::fn::over(
+    [](omni::ryml::config_t<> s, const omni::ryml::map_by_schema_t<> &) {
       s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
       return s;
-    })(omni::type_t<empty_record>{}, tree);
+    }))(omni::type_t<empty_record>{}, tree);
 
   EXPECT_TRUE(result.value);
   EXPECT_TRUE((result.diagnostics.config.error_policy.unknown_fields
@@ -2037,14 +2049,14 @@ TEST(deserialization, default_rejects_invalid_optional_records_as_errors) {
 }
 
 TEST(deserialization_warnings, duplicate_containers_warn_and_keep_first_value) {
-  const auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.duplicates = omni::json::duplicate_policy::allow
-          | omni::json::duplicate_policy::warn;
-        return s;
-      })(omni::type_t<container_config>{},
-      R"({"values": [1], "values": [2], "following": 7})");
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.duplicates = omni::json::duplicate_policy::allow
+        | omni::json::duplicate_policy::warn;
+      return s;
+    }))(omni::type_t<container_config>{},
+    R"({"values": [1], "values": [2], "following": 7})");
 
   EXPECT_TRUE(result.value);
   EXPECT_EQ("/values: warning: duplicate field",
@@ -2112,13 +2124,13 @@ struct required_record_config {
 };
 
 TEST(deserialization_warnings, required_records_share_the_hard_error_budget) {
-  const auto result =
-    serialization_test::deserialize.tdm_config(
-      [](serialization_test::config s) {
-        s.error_policy.error_limit = 1;
-        return s;
-      })(omni::type_t<required_record_config>{},
-      R"(
+  const auto result = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
+      s.error_policy.error_limit = 1;
+      return s;
+    }))(omni::type_t<required_record_config>{},
+    R"(
 {
   "first": "bad",
   "nested": {"name": "ok", "code": "bad"},
@@ -2217,11 +2229,12 @@ TEST(deserialization, does_not_require_or_write_static_data_members) {
 
 TEST(deserialization, allowed_extra_fields_do_not_write_static_storage) {
   const int saved = record_with_shared_state::shared;
-  const auto deserialize =
-    strict_deserialize.tdm_config([](serialization_test::config s) {
+  const auto deserialize = strict_deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
       s.error_policy.unknown_fields = omni::json::unknown_policy::allow;
       return s;
-    });
+    }));
   const auto result = deserialize(omni::type_t<record_with_shared_state>{},
     R"({"value": 7, "shared": 99})");
 

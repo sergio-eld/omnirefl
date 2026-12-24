@@ -60,7 +60,7 @@ ctest --test-dir build
 ```
 
 Each operation binds a `.select_policy` selector, configured through
-`.tdm_select_policy` or C++20 designated initialization. The selector accepts
+`.fru_select_policy` or C++20 designated initialization. The selector accepts
 `type<Record>` and returns that record's `message_policy_t`. Reuse it across
 all three operations so their layouts agree:
 
@@ -87,7 +87,7 @@ explicit IDs for published schemas. Static members and functions are excluded.
 `.record.name_overrides` changes field names in the rendered `.proto`. `render_proto`
 checks each emitted name against `[A-Za-z_][A-Za-z0-9_]*` at compile time. If a
 shared policy uses `packet-id`, replace it with `packet_id` in the Protobuf
-selector via `.tdm_name_overrides`. Field numbers and defaults use C++ names, so
+selector via `.fru_name_overrides`. Field numbers and defaults use C++ names, so
 renaming a field leaves its wire encoding unchanged. Record aliases do not
 affect schema rendering.
 

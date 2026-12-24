@@ -43,8 +43,7 @@ struct collect_diagnostics {
 
 using config = omni::ryml::config_t<collect_diagnostics>;
 using deserialize_type = omni::ryml::deserialize_t<config>;
-const auto deserialize = omni::ryml::deserialize.tdm_config(
-  [](const omni::ryml::config_t<> &) { return config{}; });
+const auto deserialize = omni::ryml::deserialize.fru_config(config{});
 
 // Borrow one mapping for T while retaining normal nested-type lookup.
 template <typename T, typename Mapping>
@@ -93,8 +92,7 @@ auto map_using(const omni::ryml::config_t<> &options, const Mapping &mapping,
 // Both format rows use the public configurable serialization binding.
 template <typename T>
 std::string serialize(::ryml::EmitType_e format, const T &value) {
-  return omni::ryml::serialize
-    .tdm_format([format](::ryml::EmitType_e) { return format; })(value);
+  return omni::ryml::serialize.fru_format(format)(value);
 }
 
 // Existing conformance cases compare rendered text as well as structured data.

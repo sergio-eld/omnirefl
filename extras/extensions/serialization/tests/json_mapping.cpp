@@ -37,8 +37,7 @@ namespace dsl {
 
 template <typename TransformConfig>
 struct input {
-  /// Callable `Config(Config)`: changes one or more config for this case
-  /// in a copy of the engine's config.
+  /// Update the engine's current config for this case.
   TransformConfig transform_config;
 
   std::string json;
@@ -75,11 +74,10 @@ struct mapping_case {
   omni::ryml::with_diagnostics_t<Model, std::vector<expected_issue>> expected;
 
   template <typename Engine>
-  auto operator()(Engine engine) const
-    -> decltype(engine.tdm_config(
-      from.transform_config)(omni::type_t<Model>{}, from.json)) {
-    return engine.tdm_config(
-      from.transform_config)(omni::type_t<Model>{}, from.json);
+  auto operator()(Engine engine) const -> decltype(engine.fru_config(
+    omni::fn::over(from.transform_config))(omni::type_t<Model>{}, from.json)) {
+    return engine.fru_config(
+      omni::fn::over(from.transform_config))(omni::type_t<Model>{}, from.json);
   }
 };
 
@@ -157,8 +155,8 @@ struct override_config {
   // Preserve the engine's limit unless the case explicitly overrides it.
   omni::compat::optional<std::uint16_t> error_limit;
 
-  template <typename Config>
-  OMNI_CPP14_CONSTEXPR Config operator()(Config config) const {
+  template <typename Config, typename Engine>
+  OMNI_CPP14_CONSTEXPR Config operator()(Config config, const Engine &) const {
     config.error_policy.duplicates = duplicate_policy;
     if (error_limit)
       config.error_policy.error_limit = *error_limit;
@@ -335,8 +333,8 @@ using omni::json::unknown_policy;
 struct override_config {
   unknown_policy unknown_fields;
 
-  template <typename Config>
-  Config operator()(Config config) const {
+  template <typename Config, typename Engine>
+  Config operator()(Config config, const Engine &) const {
     config.error_policy.unknown_fields = unknown_fields;
     return config;
   }
@@ -415,8 +413,8 @@ using omni::json::unknown_policy;
 struct override_config {
   omni::compat::optional<std::uint16_t> warning_limit;
 
-  template <typename Config>
-  Config operator()(Config config) const {
+  template <typename Config, typename Engine>
+  Config operator()(Config config, const Engine &) const {
     config.error_policy.unknown_fields =
       unknown_policy::allow | unknown_policy::warn;
     config.error_policy.warning_limit = warning_limit;
@@ -492,8 +490,8 @@ struct override_config {
   std::uint16_t error_limit;
   unknown_policy unknown_fields;
 
-  template <typename Config>
-  Config operator()(Config config) const {
+  template <typename Config, typename Engine>
+  Config operator()(Config config, const Engine &) const {
     config.error_policy.error_limit = error_limit;
     config.error_policy.unknown_fields = unknown_fields;
     return config;
@@ -605,8 +603,8 @@ using omni::json::value_kind;
 struct override_config {
   omni::compat::optional<std::uint16_t> warning_limit;
 
-  template <typename Config>
-  Config operator()(Config config) const {
+  template <typename Config, typename Engine>
+  Config operator()(Config config, const Engine &) const {
     config.error_policy.duplicates =
       duplicate_policy::allow | duplicate_policy::warn;
     config.error_policy.unknown_fields =

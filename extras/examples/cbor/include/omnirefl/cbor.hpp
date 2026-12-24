@@ -10,7 +10,7 @@
 // FIXME: [high] Diagnostics-bearing validators need a shared reporting
 // contract; expected<Record, string> cannot retain successful warnings.
 
-#include <omnirefl/cbor/impl/tdm.hpp>
+#include <omnirefl/cbor/impl/fru.hpp>
 #include <omnirefl/extensions/byte_array.hpp>
 #include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
@@ -29,11 +29,11 @@ namespace cbor {
 template <typename SelectPolicy = fn::default_value<mapping::record_policy_t<>>>
 struct serialize_t final:
     detail::select_policy_updates<serialize_t, SelectPolicy> {
-  using tdm_provider = detail::select_policy_updates<serialize_t, SelectPolicy>;
+  using fru_provider = detail::select_policy_updates<serialize_t, SelectPolicy>;
 
   // select_policy :: type<Record> -> mapping::record_policy
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_policy;
+  using fru_provider::fru_select_policy;
 
   /** serialize :: Record -> expected<vector<uint8_t>, string>
    * The policy selects fields and overrides their names. Empty optional
@@ -72,12 +72,12 @@ enum class unknown_policy { reject, allow };
 template <typename SelectPolicy = fn::default_value<mapping::record_policy_t<>>>
 struct deserialize_t final:
     detail::select_policy_updates<deserialize_t, SelectPolicy> {
-  using tdm_provider =
+  using fru_provider =
     detail::select_policy_updates<deserialize_t, SelectPolicy>;
 
   // select_policy :: type<Record> -> mapping::record_policy
   SelectPolicy select_policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_select_policy;
+  using fru_provider::fru_select_policy;
 
   /** deserialize :: (type<Record>, byte_array_like | string_view,
    *   unknown_policy = reject) ->

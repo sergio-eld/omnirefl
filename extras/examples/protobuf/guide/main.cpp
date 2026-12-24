@@ -351,17 +351,11 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
  * `select_policy` without inheriting from the default selector. */
 TEST(advanced, shared_policy) {
   const omni::protobuf::serialize_t serialize =
-    omni::protobuf::serialize.tdm_select_policy([](auto) {
-      return public_view::select_policy;
-    });
+    omni::protobuf::serialize.fru_select_policy(public_view::select_policy);
   const omni::protobuf::deserialize_t deserialize =
-    omni::protobuf::deserialize.tdm_select_policy([](auto) {
-      return public_view::select_policy;
-    });
+    omni::protobuf::deserialize.fru_select_policy(public_view::select_policy);
   const omni::protobuf::render_proto_t render_proto =
-    omni::protobuf::render_proto.tdm_select_policy([](auto) {
-      return public_view::select_policy;
-    });
+    omni::protobuf::render_proto.fru_select_policy(public_view::select_policy);
   const public_view::profile source{.id = 7,
     .name = "Ada",
     .token = "not-public"};
@@ -390,7 +384,7 @@ message public_view__profile {
 }
 
 /** C++20 designated initialization binds the same selector directly.
- * `.tdm_select_policy` is the functional-update form across C++11 and later. */
+ * `.fru_select_policy` is the functional-update form across C++11 and later. */
 TEST(advanced, designated_configuration) {
   constexpr omni::protobuf::serialize_t serialize{
     .select_policy = public_view::select_policy};
@@ -442,10 +436,7 @@ TEST(advanced, missing_field_defaults) {
     .select_policy = [policy]<typename T>(omni::type_t<T> type) {
       if constexpr (type == omni::type<models::counter>) {
         // This update also works with incomplete aggregate deduction support.
-        return omni::protobuf::message_policy.tdm_record(
-          [policy](omni::mapping::record_policy_like auto /*previous*/) {
-            return policy;
-          });
+        return omni::protobuf::message_policy.fru_record(policy);
       } else
         return omni::protobuf::select_policy(type);
     }};
@@ -491,16 +482,15 @@ auto ordered(date_range v)
 
 constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, date_range>) {
-    return omni::protobuf::message_policy.tdm_record(
-      [](omni::mapping::record_policy_like auto s) {
-        return s
-          .tdm_validate_fields([](auto /*previous*/) {
-            return omni::mapping::validators_dict(
-              std::pair{"begin"sv, omni::fn::expect::non_negative},
-              std::pair{"end"sv, omni::fn::expect::non_negative});
-          })
-          .tdm_finalize([](auto) { return ordered; });
-      });
+    return omni::protobuf::message_policy.fru_record(omni::fn::over(
+      [](omni::mapping::record_policy_like auto policy,
+        const auto & /*unused*/) {
+        return policy
+          .fru_validate_fields(omni::mapping::validators_dict(
+            std::pair{"begin"sv, omni::fn::expect::non_negative},
+            std::pair{"end"sv, omni::fn::expect::non_negative}))
+          .fru_finalize(ordered);
+      }));
   } else {
     return omni::protobuf::select_policy(omni::type<T>);
   }
@@ -516,9 +506,7 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
  * when present. Serialization does not run deserialization validators. */
 TEST(advanced, field_validation) {
   const omni::protobuf::deserialize_t deserialize =
-    omni::protobuf::deserialize.tdm_select_policy([](auto) {
-      return validation::select_policy;
-    });
+    omni::protobuf::deserialize.fru_select_policy(validation::select_policy);
   const omni::compat::expected bytes =
     omni::protobuf::serialize(validation::date_range{.begin = -1, .end = 4});
 
@@ -539,9 +527,7 @@ TEST(advanced, field_validation) {
  * These runtime checks are not inferred as `.proto` options. */
 TEST(advanced, record_validation) {
   const omni::protobuf::deserialize_t deserialize =
-    omni::protobuf::deserialize.tdm_select_policy([](auto) {
-      return validation::select_policy;
-    });
+    omni::protobuf::deserialize.fru_select_policy(validation::select_policy);
   const validation::schedule source{
     .primary = {.begin = 2, .end = 7},
     .alternatives = {{.begin = 1, .end = 4}},

@@ -33,8 +33,7 @@ const auto state_names = std::make_tuple(
   std::make_pair(OMNI_META_STRING("null"),
     std::make_tuple(OMNI_META_STRING("nil"))));
 
-const auto policy = omni::mapping::enum_policy.tdm_aliases_by_name(
-  omni::fn::constant(state_names));
+const auto policy = omni::mapping::enum_policy.fru_aliases_by_name(state_names);
 
 } // namespace enum_alias_models
 } // namespace
@@ -50,9 +49,8 @@ struct to_type_t<enum_alias_models::state> {
     ::ryml::ConstNodeRef node,
     enum_alias_models::state *into) const
     -> with_diagnostics_t<compat::monostate> {
-    return reflected_scope::map_node_to_enum.tdm_policy(
-      fn::constant(enum_alias_models::policy))(
-      std::move(state), node, into);
+    return reflected_scope::map_node_to_enum.fru_policy(
+      enum_alias_models::policy)(std::move(state), node, into);
   }
 };
 

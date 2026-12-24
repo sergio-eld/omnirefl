@@ -96,13 +96,12 @@ template <typename Suite>
 void expect_round_trip(const typename Suite::record_t &source) {
   using Record = typename Suite::record_t;
   const auto &setup = Suite::setup();
-  const auto configure_policy = omni::fn::constant(setup.select_policy);
   const auto render =
-    omni::protobuf::render_proto.tdm_select_policy(configure_policy);
+    omni::protobuf::render_proto.fru_select_policy(setup.select_policy);
   const auto write =
-    omni::protobuf::serialize.tdm_select_policy(configure_policy);
+    omni::protobuf::serialize.fru_select_policy(setup.select_policy);
   const auto read =
-    omni::protobuf::deserialize.tdm_select_policy(configure_policy);
+    omni::protobuf::deserialize.fru_select_policy(setup.select_policy);
 
   const auto schema = render(omni::type_t<Record>{});
 
@@ -347,22 +346,16 @@ struct public_fields {
   }
 };
 
-const auto public_record = omni::fn::constant(omni::mapping::record_policy
-    .tdm_filter_fields(omni::fn::default_value<public_fields>{})
-    .tdm_name_overrides(omni::fn::constant(std::make_tuple(
-      std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet_id"))))));
+const auto public_record =
+  omni::mapping::record_policy.fru_filter_fields(public_fields{})
+    .fru_name_overrides(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("id"), OMNI_META_STRING("packet_id"))));
 
-using number_table = std::tuple<std::pair<omni::compat::string_view, unsigned>>;
+const auto packet_numbers = omni::protobuf::field_numbers_dict(
+  std::make_pair(omni::compat::string_view{"id"}, 17u));
 
-auto packet_numbers(const std::tuple<> &) -> number_table {
-  return omni::protobuf::field_numbers_dict(
-    std::make_pair(omni::compat::string_view{"id"}, 17u));
-}
-
-auto location_numbers(const std::tuple<> &) -> number_table {
-  return omni::protobuf::field_numbers_dict(
-    std::make_pair(omni::compat::string_view{"count"}, 9u));
-}
+const auto location_numbers = omni::protobuf::field_numbers_dict(
+  std::make_pair(omni::compat::string_view{"count"}, 9u));
 
 struct custom_select_policy {
   template <typename T>
@@ -372,16 +365,16 @@ struct custom_select_policy {
   }
 
   auto operator()(omni::type_t<wire_models::custom_packet>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(public_record)
-        .tdm_field_numbers(packet_numbers)) {
-    return omni::protobuf::message_policy.tdm_record(public_record)
-      .tdm_field_numbers(packet_numbers);
+    -> decltype(omni::protobuf::message_policy.fru_record(public_record)
+        .fru_field_numbers(packet_numbers)) {
+    return omni::protobuf::message_policy.fru_record(public_record)
+      .fru_field_numbers(packet_numbers);
   }
 
   auto operator()(omni::type_t<wire_models::custom_location>) const
-    -> decltype(omni::protobuf::message_policy.tdm_field_numbers(
+    -> decltype(omni::protobuf::message_policy.fru_field_numbers(
       location_numbers)) {
-    return omni::protobuf::message_policy.tdm_field_numbers(location_numbers);
+    return omni::protobuf::message_policy.fru_field_numbers(location_numbers);
   }
 };
 
@@ -433,16 +426,14 @@ struct compare_defaulted_record {
   }
 };
 
-const auto count_defaults = omni::fn::constant(omni::mapping::defaults_dict(
-  std::make_pair(omni::compat::string_view{"count"}, omni::fn::constant(5))));
+const auto count_defaults = omni::mapping::defaults_dict(
+  std::make_pair(omni::compat::string_view{"count"}, omni::fn::constant(5)));
 
-struct default_record_policy {
-  template <typename Policy>
-  auto operator()(const Policy &policy) const
-    -> decltype(policy.tdm_defaults_by_name(count_defaults)) {
-    return policy.tdm_defaults_by_name(count_defaults);
-  }
-};
+const auto default_record_policy = omni::fn::over(
+  [](omni::mapping::record_policy_t<> policy,
+    const omni::protobuf::message_policy_t<> &) {
+    return policy.fru_defaults_by_name(count_defaults);
+  });
 
 struct defaulted_select_policy {
   template <typename T>
@@ -452,9 +443,9 @@ struct defaulted_select_policy {
   }
 
   auto operator()(omni::type_t<wire_models::defaulted_record>) const
-    -> decltype(omni::protobuf::message_policy.tdm_record(
-      default_record_policy{})) {
-    return omni::protobuf::message_policy.tdm_record(default_record_policy{});
+    -> decltype(omni::protobuf::message_policy.fru_record(
+      default_record_policy)) {
+    return omni::protobuf::message_policy.fru_record(default_record_policy);
   }
 };
 

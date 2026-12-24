@@ -195,11 +195,12 @@ INSTANTIATE_TEST_SUITE_P(documents,
   });
 
 TEST(deserialization_scalar_roots, reports_sequence_element_paths) {
-  const auto load = serialization_test::deserialize.tdm_config(
-    [](serialization_test::config s) {
+  const auto load = serialization_test::deserialize.fru_config(omni::fn::over(
+    [](serialization_test::config s,
+      const serialization_test::deserialize_type &) {
       s.error_policy.error_limit = 1;
       return s;
-    });
+    }));
 
   const auto result = load(
     omni::type_t<std::vector<int>>{}, R"(["bad", "also bad", 42])");
@@ -216,8 +217,7 @@ class optional_serialization:
     public testing::TestWithParam<::ryml::EmitType_e> {};
 
 TEST_P(optional_serialization, writes_present_and_empty_scalar_roots) {
-  const auto serialize = omni::ryml::serialize
-    .tdm_format([this](::ryml::EmitType_e) { return GetParam(); });
+  const auto serialize = omni::ryml::serialize.fru_format(GetParam());
   EXPECT_TRUE(serialization_test::matches_json(
     "null", serialize(omni::compat::optional<int>{})));
   EXPECT_TRUE(serialization_test::matches_json(
@@ -229,8 +229,7 @@ TEST_P(optional_serialization, writes_present_and_empty_scalar_roots) {
 }
 
 TEST_P(optional_serialization, preserves_present_false_values) {
-  const auto serialize = omni::ryml::serialize
-    .tdm_format([this](::ryml::EmitType_e) { return GetParam(); });
+  const auto serialize = omni::ryml::serialize.fru_format(GetParam());
   const std::vector<omni::compat::optional<int>> integers{
     omni::compat::nullopt, 0, 7, omni::compat::nullopt};
 
@@ -256,8 +255,7 @@ TEST_P(optional_serialization, writes_empty_sequence_for_empty_elements) {
 }
 
 TEST_P(optional_serialization, handles_nested_optionals_and_sequences) {
-  const auto serialize = omni::ryml::serialize
-    .tdm_format([this](::ryml::EmitType_e) { return GetParam(); });
+  const auto serialize = omni::ryml::serialize.fru_format(GetParam());
   const auto empty = omni::compat::make_optional<omni::compat::optional<int>>(
     omni::compat::nullopt);
 
