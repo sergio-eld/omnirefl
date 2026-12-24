@@ -66,6 +66,8 @@ TEST(variant_mapping, nonfinite_numbers_round_trip) {
     -infinity,
     ".inf"};
 
+  EXPECT_EQ(R"(".nan")", omni::ryml::as_json(-values.missing));
+
   for (const auto &document :
     {omni::ryml::as_json(values), omni::ryml::as_yaml(values)}) {
     SCOPED_TRACE(document);
