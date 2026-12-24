@@ -22,6 +22,7 @@ if(NOT TARGET json_model)
         json_model)
 endif()
 
+get_target_property(_patched_ryml ryml::ryml OMNIREFL_PATCHED_RYML)
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_test_target "cpp_${_standard}.json_ryml.test")
     add_executable(${_test_target} smoke/main.cpp smoke/scalar_roots.cpp
@@ -62,6 +63,9 @@ foreach(_standard IN LISTS _supported_cpp_standards)
     target_link_libraries(${_test_target} PRIVATE
         gtest_main omni::serialization json_model)
     target_link_libraries(${_core_target} PRIVATE gtest_main omni::serialization)
+    if(_patched_ryml)
+        target_compile_definitions(${_core_target} PRIVATE OMNIREFL_PATCHED_RYML)
+    endif()
     target_include_directories(${_test_target} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}")
     omni_reflected_target(${_test_target})

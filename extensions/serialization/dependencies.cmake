@@ -75,6 +75,10 @@ if(_serialization_dependencies)
     if("rapidyaml" IN_LIST _serialization_dependencies)
         # ryml overrides CMAKE_FOLDER with an empty folder of its own.
         set_property(TARGET ryml PROPERTY FOLDER "Dependencies")
+        # A source override bypasses FetchContent's patch step.
+        if(NOT FETCHCONTENT_SOURCE_DIR_RAPIDYAML)
+            set_property(TARGET ryml PROPERTY OMNIREFL_PATCHED_RYML TRUE)
+        endif()
     endif()
     if(_serialization_parent_standard)
         set(CMAKE_CXX_STANDARD "${_serialization_parent_standard}")
