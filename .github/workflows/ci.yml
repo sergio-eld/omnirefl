@@ -826,22 +826,22 @@ jobs:
     name: Package test / ${{ matrix.runner }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     env: *test_suite_env
-    needs:
+    needs: &macos_needs
       - reusable-packages
       - build-package-cosmo
       - validate-ci-matrix
       - build-package-extras
     if: >-
-      ${{ needs.reusable-packages.outputs.reuse_checks != 'true' }}
-    permissions:
+      ${{ github.event_name != 'pull_request' && needs.reusable-packages.outputs.reuse_checks != 'true' }}
+    permissions: &macos_permissions
       actions: read
       contents: read
-    strategy:
+    strategy: &macos_strategy
       fail-fast: false
       matrix: >-
         ${{ fromJSON(needs['validate-ci-matrix'].outputs.matrix).cosmo.test.macos }}
 
-    steps:
+    steps: &macos_steps
       - name: Checkout Repository
         uses: actions/checkout@v7
 
@@ -896,6 +896,37 @@ jobs:
             test-${{ matrix.runner }}-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
           path: ./artifacts/test-results/${{ matrix.runner }}-${{ matrix.arch }}
           if-no-files-found: error
+
+  # A direct needs edge waits indefinitely for queued runners. Only PRs use
+  # the bounded queue check. Release and master keep that edge.
+  pr-macos:
+    name: PR package test / ${{ matrix.runner }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    env: *test_suite_env
+    needs: *macos_needs
+    if: &run_pr_macos ${{ github.event_name == 'pull_request' && needs.reusable-packages.outputs.reuse_checks != 'true' }}
+    permissions: *macos_permissions
+    strategy: *macos_strategy
+    steps: *macos_steps
+
+  # Start the clock with the matrix, before other platforms finish. Full
+  # builds can outlast GitHub's own queue timeout.
+  macos-pickup:
+    name: Check macOS runner pickup
+    runs-on: ubuntu-latest
+    needs: *macos_needs
+    if: *run_pr_macos
+    permissions: *macos_permissions
+    outputs:
+      missing: ${{ steps.check.outputs.missing }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Wait for macOS tests
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS: ${{ toJSON(fromJSON(needs.validate-ci-matrix.outputs.matrix).cosmo.test.macos.include) }}
+        run: python3 ci/macos_pickup.py
 
   test-package-windows-cosmo:
     name: Package test / windows-${{ matrix.runtime }}-${{ matrix.toolchain }}
@@ -1278,12 +1309,15 @@ jobs:
       - test-package-linux-cosmo
       - test-package-linux-musl
       - test-package-macos
+      - macos-pickup
       - test-package-windows-cosmo
       - test-package-windows-ucrt
       - build-package-extras
     permissions:
       contents: read
       actions: write
+    outputs:
+      missing_macos: ${{ needs.macos-pickup.outputs.missing }}
     if: always()
 
     steps:
@@ -1348,12 +1382,14 @@ jobs:
           if-no-files-found: error
 
       - name: Clean up intermediate artifacts
-        # Results are already aggregated; cleanup outages must not fail validation.
+        # A late macOS runner may upload after aggregation. Keep its results.
+        # Cleanup outages must not fail validation.
         continue-on-error: true
         if: >-
           ${{ always()
             && 'true' == needs.changes.outputs.build_sources
             && needs.reusable-packages.outputs.reuse_checks != 'true'
+            && needs.macos-pickup.outputs.missing != 'true'
             && 'success' == steps.upload_agg.outcome
             && ('pull_request' != github.event_name
               || github.event.pull_request.head.repo.full_name
@@ -1418,6 +1454,8 @@ jobs:
           jobs = json.loads(os.environ['JOB_RESULTS'])
           build_sources = 'true' == jobs['changes']['outputs'].get('build_sources')
           reused = jobs['reusable-packages']['outputs'].get('reuse_checks') == 'true'
+          if os.environ['GITHUB_EVENT_NAME'] == 'pull_request':
+              jobs['test-package-macos'] = jobs.pop('macos-pickup')
           failed = [
               name for name, job in jobs.items()
               if 'success' != job['result'] and not (
@@ -1439,7 +1477,7 @@ jobs:
           PY
 
       - name: Record the tested commit
-        if: ${{ 'true' == needs.changes.outputs.build_sources }}
+        if: ${{ needs.changes.outputs.build_sources == 'true' && needs.macos-pickup.outputs.missing != 'true' }}
         env:
           REUSED_CHECKS: ${{ needs.reusable-packages.outputs.reuse_checks }}
           SOURCE_RUN: ${{ needs.reusable-packages.outputs.run_id }}
@@ -1466,7 +1504,7 @@ jobs:
           PYTHON
 
       - name: Upload tested-commit proof
-        if: ${{ 'true' == needs.changes.outputs.build_sources }}
+        if: ${{ needs.changes.outputs.build_sources == 'true' && needs.macos-pickup.outputs.missing != 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: validated-commit-${{ github.sha }}
@@ -1482,7 +1520,8 @@ jobs:
       - required-ci
       - reusable-packages
     if: >-
-      ${{ always() && ((needs.changes.outputs.full_suite == 'true'
+      ${{ always() && needs.required-ci.outputs.missing_macos != 'true'
+        && ((needs.changes.outputs.full_suite == 'true'
         && 'true' == needs.changes.outputs.build_sources)
         || needs.changes.outputs.reused_full_run_id != '') }}
     permissions: {}
