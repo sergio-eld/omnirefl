@@ -1943,8 +1943,8 @@ const auto omni::ryml::cp::to_type<policy_aliases::status> =
 /** Record and enum policies accept aliases through `.aliases_by_name`.
  * Entries pair a compile-time C++ name with an alias tuple;
  * overlapping names are rejected when the policy is instantiated.
- * `OMNI_META_STRING("busy")` works across standards; where class NTTPs are
- * supported, C++20 can spell it directly as `omni::nttp_string<"busy">{}`.
+ * `OMNI_META_STRING("busy")` works across standards. With C++20 class NTTPs,
+ * `using namespace omni::literals;` also allows `"busy"_meta`.
  * Here `name` supplies `title`, and `working` selects `status::busy`.
  * Aliases do not change output names. */
 TEST(advanced, policy_aliases) {
