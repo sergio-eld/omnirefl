@@ -367,24 +367,25 @@ auto map_record_field_value(const depth_exceeded &stopped,
 }
 
 OMNI_CONSTRAINED_TEMPLATE_REDECL(
-  (typename Record, std::size_t Index, typename Field, typename Frame),
-  (omni::traits::is<omni::data_member_meta_t, Field>()))
+  (typename Record, std::size_t Index, typename FieldMeta, typename Frame),
+  (omni::traits::is<omni::data_member_meta_t, FieldMeta>()))
 bool process_record_member(Frame *frame) {
   // REFACTORME: [high] Encapsulate these inheritance-layout casts, including
   // presence processing, behind metadata-keyed slot access. The direct casts
   // currently avoid recursive tuple indexing and its wide-record compile cost.
   auto &slot = static_cast<
-    reflected_scope::detail::record_value_slot<Field> &>(frame->values);
+    reflected_scope::detail::record_value_slot<FieldMeta> &>(frame->values);
   const bool present = frame->pending[Index] != ::ryml::NONE;
-  constexpr Field field{};
+  const FieldMeta &field_meta = slot;
   if (!present)
-    mapping::reflected_scope::detail::apply_field_default(field,
+    mapping::reflected_scope::detail::apply_field_default(field_meta,
       frame->policy.defaults_by_name,
       &slot.stored);
   if (present || (slot.stored && std::tuple_size<decltype(
       frame->policy.validate_fields)>::value != 0)) {
-    constexpr auto type = omni::type_t<typename Field::type>{};
-    const auto state = state_schema<Record>::field(frame->result->state, field);
+    constexpr auto type = omni::type_t<typename FieldMeta::type>{};
+    const auto state = state_schema<Record>::field(
+      frame->result->state, field_meta);
     const auto node = present
       ? ::ryml::ConstNodeRef{frame->object.tree(),
           frame->pending[Index]}
@@ -409,7 +410,7 @@ bool process_record_member(Frame *frame) {
           return map_record_field_value(state, node, type);
         }),
       omni::lookup_dict(frame->policy.validate_fields,
-        field,
+        field_meta,
         mapping::detail::no_callback{}));
     if (!present)
       for (auto &entry : mapped.diagnostics.issues) {
@@ -417,7 +418,7 @@ bool process_record_member(Frame *frame) {
           continue;
         prepend_missing_field_path(&entry,
           frame->object,
-          compat::string_view{field.name()},
+          compat::string_view{field_meta.name()},
           frame->policy.name_overrides);
       }
     if (mapped.value)
