@@ -124,13 +124,25 @@ struct enum_policy_t final:
 #endif
 };
 
+/** Check static names on field entries. Leave malformed table shapes to
+ * valid_record_policy so callers can still query them without a hard error. */
+template <typename Table>
+struct static_field_keys;
+
+template <typename... Entries>
+struct static_field_keys<std::tuple<Entries...>>:
+    compat::conjunction<
+      compat::disjunction<compat::negation<traits::is_pair_like<Entries>>,
+        traits::is_static_string<
+          omni::detail::dictionary::key_type<Entries>>>...> {};
+
 /** Record field selection, aliases, validation, defaults, and null output.
  * Predicates are stateless, default-constructible, and return Boolean traits.
  * Validators preserve successfully checked values; Error is interpreted by
  * the consuming extension. Type-carried keys such as OMNI_META_STRING("age")
  * let an extension select a field before instantiating a generic validator.
  *
- * All table keys refer to the original C++ declaration. Effective primary
+ * All tables pair unique static-string C++ names with values. Effective primary
  * names and aliases must be disjoint. Deserialization excludes static members.
  */
 template <typename FilterFields =
@@ -191,7 +203,11 @@ struct record_policy_t final:
   AliasesByName aliases_by_name OMNI_CPP14_DEFAULT_INIT();
   using fru_provider::fru_aliases_by_name;
 
-  /** Validator for each named field, run after decoding; empty by default. */
+  static_assert(static_field_keys<ValidateFields>::value,
+    "Field validators require static-string keys");
+
+  /** Each static C++ name selects one validator, run after decoding.
+   * Compose multiple checks with fn::expect::all or operator&&. */
   // validate_fields :: {field_name: validator}
   // validator :: T -> expected<T, Error> | with_diagnostics<T>
   ValidateFields validate_fields OMNI_CPP14_DEFAULT_INIT();
@@ -216,9 +232,14 @@ struct record_policy_t final:
   KeepNulls keep_nulls OMNI_CPP14_DEFAULT_INIT();
   using fru_provider::fru_keep_nulls;
 
-  /** Values produced for missing input fields, before field validation.
+  static_assert(static_field_keys<DefaultsByName>::value,
+    "Field defaults require static-string keys");
+
+  /** Each static C++ name selects a producer for missing input fields.
+   * Defaults run before field validation.
    * Supplied nulls and invalid values do not use these defaults.
-   * Metadata-aware invocation takes precedence when both forms are supported. */
+   * Metadata-aware invocation takes precedence when both forms are supported.
+   */
   // defaults_by_name :: {field_name: (() -> T) | (field_meta -> T)}
   DefaultsByName defaults_by_name OMNI_CPP14_DEFAULT_INIT();
   using fru_provider::fru_defaults_by_name;
@@ -348,24 +369,6 @@ OMNI_CONSTRAINED_TEMPLATE((typename Names),
 OMNI_CPP14_CONSTEXPR compat::string_view resolve_name(const Names &overrides,
   compat::string_view name) {
   return detail::resolve_name(overrides, name);
-}
-
-/** (QoL) Field-name/validator pairs.
- * validators_dict :: (pair, ...) -> {field_name: validator}
- * Borrowed names must outlive uses of the policy. */
-template <typename... Groups>
-constexpr auto validators_dict(Groups &&...groups)
-  -> std::tuple<compat::decay_t<Groups>...> {
-  return {std::forward<Groups>(groups)...};
-}
-
-/** (QoL) Field-name/default-producer pairs.
- * defaults_dict :: (pair, ...) -> {field_name: producer}
- * Borrowed names must outlive uses of the policy. */
-template <typename... Pairs>
-constexpr auto defaults_dict(Pairs &&...pairs)
-  -> std::tuple<compat::decay_t<Pairs>...> {
-  return {std::forward<Pairs>(pairs)...};
 }
 
 /** Alias-to-canonical-name lookup.

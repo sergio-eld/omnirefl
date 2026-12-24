@@ -42,7 +42,7 @@ struct serialize_t final:
    * maps with integral, enum or string keys, and nested records are supported.
    * Floating-point output preserves the C++ width. Encoding is noncanonical.
    * Validators do not run on output.
-   * Results own their storage; borrowed policy names must outlive the call.
+   * Results own their storage.
    */
   OMNI_CONSTRAINED_TEMPLATE((typename Value), (std::is_class<Value>::value))
   auto operator()(const Value &value) const

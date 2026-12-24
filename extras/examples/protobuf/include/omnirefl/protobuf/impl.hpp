@@ -315,59 +315,62 @@ template <typename Record, std::size_t Size>
 struct message_layout {
   std::array<unsigned, Size> numbers;
 
+  // Configured numbers may vary per call. Both reflected fields and static
+  // policy keys identify fixed positions in the original declaration order.
+  template <typename Name>
+  static constexpr std::size_t index_of() {
+    using fields_t = typename selected_member_types<
+      decltype(omni::fn::is_non_static && omni::fn::is_non_functional),
+      typename omni::meta_for<Record>::accessible_data_members_t>::type;
+    return position<Name>(omni::type_t<fields_t>{});
+  }
+
   OMNI_CONSTRAINED_TEMPLATE((typename Field),
     (omni::traits::is<omni::data_member_meta_t, Field>()
       || omni::traits::is<omni::data_member_binding_t, Field>()))
   unsigned number() const {
-    // Only the field's position is constant; configured numbers stay per call.
-    // C++11 libc++ cannot constexpr-construct the filtered std::tuple.
-    using fields_t = typename selected_member_types<
-      decltype(omni::fn::is_non_static && omni::fn::is_non_functional),
-      typename omni::meta_for<Record>::accessible_data_members_t>::type;
-    constexpr auto index = position<Field>(omni::type_t<fields_t>{});
+    constexpr auto index =
+      index_of<cpp11_static_string<field_name_text<Field>>>();
     static_assert(index < Size, "field must belong to the message layout");
     return this->numbers[index];
   }
 
   private:
-  // C++11 needs recursion, a typed string provider, and raw array access:
-  // std::array element access is constexpr only from C++14.
-  OMNI_CONSTRAINED_TEMPLATE((typename Field, typename... Meta),
-    (omni::traits::is<omni::data_member_meta_t, Field>()
-      || omni::traits::is<omni::data_member_binding_t, Field>()))
+  // C++11 libc++ cannot constexpr-construct the filtered std::tuple or
+  // index std::array. Search the names in raw storage instead.
+  template <typename Name, typename... Meta>
   static constexpr std::size_t position(
     omni::type_t<std::tuple<omni::data_member_meta_t<Meta>...>>) {
-    return position<Field>(
+    return position<Name>(
       {compat::string_view{omni::data_member_meta_t<Meta>::name()}..., {}},
       0);
   }
 
-  OMNI_CONSTRAINED_TEMPLATE((typename Field),
-    (omni::traits::is<omni::data_member_meta_t, Field>()
-      || omni::traits::is<omni::data_member_binding_t, Field>()))
+  template <typename Name>
   static constexpr std::size_t
     position(const compat::string_view (&names)[Size + 1], std::size_t index) {
-    return index == Size
-        || cpp11_static_string<field_name_text<Field>>::equals(names[index])
-      ? index : position<Field>(names, index + 1);
+    return index == Size || Name::equals(names[index])
+      ? index
+      : position<Name>(names, index + 1);
   }
 };
 
 struct number_entry {
-  compat::string_view name;
+  std::size_t index;
   std::uint64_t number;
 };
 
+template <typename Layout>
 struct number_entries {
   template <typename... Entries>
   auto operator()(const Entries &...entries) const
     -> std::array<number_entry, sizeof...(Entries)> {
     static_assert(
       compat::conjunction<std::is_integral<
-        compat::remove_cvref_t<decltype(std::get<1>(entries))>>...>::value,
+        compat::remove_cvref_t<decltype(entries.second)>>...>::value,
       "Protobuf field numbers must be integral");
-    return {{{compat::string_view{std::get<0>(entries)},
-      static_cast<std::uint64_t>(std::get<1>(entries))}...}};
+    return {{{Layout::template index_of<typename Entries::first_type>(),
+      static_cast<std::uint64_t>(entries.second)}...}};
   }
 };
 
@@ -392,20 +395,17 @@ auto prepare_layout(const Policy &policy) -> compat::expected<
   if (!mapping::valid_record_policy(names, policy.record))
     return compat::unexpected<std::string>{"invalid record policy names"};
 
-  const auto entries = compat::apply(number_entries{}, policy.field_numbers);
-  for (std::size_t index = 0; index < entries.size(); ++index) {
-    const auto &entry = entries[index];
-    const auto found = std::find(names.begin(), names.end(), entry.name);
-    if (found == names.end())
+  if (!unique_keys<decltype(policy.field_numbers)>::value)
+    return compat::unexpected<std::string>{"duplicate protobuf field name"};
+  const auto entries =
+    compat::apply(number_entries<decltype(layout)>{}, policy.field_numbers);
+  for (const auto &entry : entries) {
+    if (entry.index == names.size())
       return compat::unexpected<std::string>{"unknown protobuf field name"};
     if (!entry.number || 0x1fffffff < entry.number
       || (19000 <= entry.number && 19999 >= entry.number))
       return compat::unexpected<std::string>{"invalid protobuf field number"};
-    for (std::size_t previous = 0; previous < index; ++previous)
-      if (entries[previous].name == entry.name)
-        return compat::unexpected<std::string>{"duplicate protobuf field name"};
-    layout.numbers[static_cast<std::size_t>(found - names.begin())] =
-      static_cast<unsigned>(entry.number);
+    layout.numbers[entry.index] = static_cast<unsigned>(entry.number);
   }
   for (std::size_t index = 0; index < names.size(); ++index) {
     const auto number = layout.numbers[index];
@@ -1582,8 +1582,8 @@ struct apply_field_defaults {
   auto operator()(compat::monostate, Field field) const
     -> compat::expected<compat::monostate, std::string> {
     if (!mapping::reflected_scope::detail::valid_field_defaults<
-          typename Field::meta>(this->groups,
-          compat::make_index_sequence<std::tuple_size<Groups>::value>{}))
+          typename Field::meta,
+          Groups>::value)
       return compat::unexpected<std::string>{
         std::string{field.name()} + ": invalid default producer"};
     const auto number = this->layout.template number<Field>();
@@ -1597,10 +1597,10 @@ struct apply_field_defaults {
       // Share the producer contract with other mappings: nullary or metadata
       // arguments, with typed-name selection before unrelated callback probes.
       compat::optional<typename Field::type> replacement;
-      mapping::reflected_scope::detail::record_field_default<
-        typename Field::meta> configured{&replacement, false};
-      this->groups | omni::fn::each(std::ref(configured));
-      if (configured.found)
+      mapping::reflected_scope::detail::apply_field_default(field.as_meta(),
+        this->groups,
+        &replacement);
+      if (replacement)
         return store_field(field, std::move(*replacement));
     }
     if (!needs_defaults<typename Field::type, Selector>())
@@ -1755,6 +1755,12 @@ std::string validation_error(const Error &value) {
 
 template <>
 struct validate_with_case<false> {
+  template <typename Value>
+  auto operator()(std::nullptr_t, Value *) const
+    -> compat::expected<compat::monostate, std::string> {
+    return compat::monostate{};
+  }
+
   template <typename Check, typename Value>
   auto operator()(const Check &, Value *) const
     -> compat::expected<compat::monostate, std::string> {
@@ -1779,55 +1785,6 @@ struct validate_with_case<true> {
   }
 };
 
-OMNI_CONSTRAINED_TEMPLATE((typename Field, typename Value),
-  (omni::traits::is<omni::data_member_meta_t, Field>()))
-struct validate_group {
-  Field field;
-  Value *value;
-
-  // Type-carried names exclude unrelated callbacks before probing their bodies.
-  OMNI_CONSTRAINED_TEMPLATE((typename Group),
-    (!std::tuple_element<0, Group>::type::equals(Field::name())))
-  auto select(const Group &) const
-    -> compat::expected<compat::monostate, std::string> {
-    return compat::monostate{};
-  }
-
-  OMNI_CONSTRAINED_TEMPLATE((typename Group),
-    (std::tuple_element<0, Group>::type::equals(Field::name())))
-  auto select(const Group &group) const
-    -> compat::expected<compat::monostate, std::string> {
-    return checked(group);
-  }
-
-  template <typename Group>
-  auto checked(const Group &group) const
-    -> compat::expected<compat::monostate, std::string> {
-    return validate_with_case<is_validator_for<
-      decltype(std::get<1>(group)), Value>::value>{}(
-      std::get<1>(group), this->value);
-  }
-
-  OMNI_CONSTRAINED_TEMPLATE((typename Group),
-    (traits::is_static_string<
-      typename std::tuple_element<0, Group>::type>::value))
-  auto operator()(compat::monostate, const Group &group) const
-    -> compat::expected<compat::monostate, std::string> {
-    return select(group);
-  }
-
-  OMNI_CONSTRAINED_TEMPLATE((typename Group),
-    (!traits::is_static_string<
-      typename std::tuple_element<0, Group>::type>::value))
-  auto operator()(compat::monostate, const Group &group) const
-    -> compat::expected<compat::monostate, std::string> {
-    return compat::string_view{std::get<0>(group)}
-        == compat::string_view{this->field.name()}
-      ? checked(group)
-      : compat::expected<compat::monostate, std::string>{compat::monostate{}};
-  }
-};
-
 template <typename Selector, typename Groups>
 struct validate_field {
   const Selector &selector;
@@ -1839,12 +1796,11 @@ struct validate_field {
     -> compat::expected<compat::monostate, std::string> {
     typename Field::type value = std::move(field).value();
     return validate_value<typename Field::type>::apply(this->selector, &value)
-      .and_then([this, &value](compat::monostate) {
-        return omni::fn::try_fold(
-          validate_group<typename Field::meta, typename Field::type>{{},
-            &value},
-          compat::expected<compat::monostate, std::string>{compat::monostate{}},
-          this->groups);
+      .and_then([this, &value, field](compat::monostate) {
+        constexpr auto absent = nullptr;
+        const auto &check = omni::lookup_dict(this->groups, field, absent);
+        return validate_with_case<is_validator_for<decltype(check),
+          typename Field::type>::value>{}(check, &value);
       })
       .and_then([field, &value](compat::monostate) {
         return store_field(field, std::move(value));
@@ -2228,11 +2184,9 @@ struct schema_field {
       return defined;
     // Query availability without invoking a default producer. Explicit scalar
     // presence preserves a supplied zero through Google's serialization.
-    mapping::reflected_scope::detail::record_field_default<Field> configured{
-      nullptr,
-      false};
-    this->record.defaults_by_name | omni::fn::each(std::ref(configured));
-    const bool explicit_presence = configured.found
+    const bool explicit_presence =
+      mapping::reflected_scope::detail::has_field_default<Field,
+        decltype(this->record.defaults_by_name)>::value
       && (std::is_arithmetic<value_type>::value
         || std::is_enum<value_type>::value
         || std::is_same<std::string, value_type>::value

@@ -74,8 +74,8 @@ const omni::protobuf::render_proto_t render_proto{
 The default selector uses `cp::field_numbers<Record>`. Register a tuple of
 canonical C++ field-name/number pairs once to share it across all three
 operations. C++11 uses a `cp::field_numbers_t<Record>` nullary callable instead.
-`field_numbers_dict` builds either table. Without a registration, numbering
-follows accessible non-static data-member order, starting at one.
+Use `std::make_tuple(std::make_pair(OMNI_META_STRING("id"), 17u))` for one
+entry. Keys must be unique compile-time strings.
 
 `message_policy_t` contains `.record`, the shared
 `mapping::record_policy_t`, and `.field_numbers`, a tuple of canonical C++

@@ -10,6 +10,18 @@
 #include <utility>
 #include <vector>
 
+// C++11 cannot use the token macro's lambda inside decltype.
+const auto registered_numbers = std::make_tuple(
+  std::make_pair(OMNI_META_STRING("first"), 17u),
+  std::make_pair(OMNI_META_STRING("second"), 4u));
+
+template <>
+struct omni::protobuf::cp::field_numbers_t<wire_models::registered_record> {
+  auto operator()() const -> decltype(registered_numbers) {
+    return registered_numbers;
+  }
+};
+
 namespace {
 
 struct schema_case {
@@ -128,84 +140,100 @@ TEST(protobuf_policy, uses_one_layout_for_bytes_and_schema) {
     omni::protobuf::serialize(numbered_record{4, 5}));
 }
 
-struct number_selector {
-  std::tuple<std::pair<std::string, std::int64_t>,
-    std::pair<std::string, std::int64_t>>
-    numbers;
-
-  template <typename T>
-  auto operator()(omni::type_t<T>) const
-    -> decltype(omni::protobuf::message_policy.fru_field_numbers(
-      this->numbers)) {
-    return omni::protobuf::message_policy.fru_field_numbers(this->numbers);
-  }
+struct layout_results {
+  omni::compat::expected<std::vector<std::uint8_t>, std::string> bytes;
+  omni::compat::expected<numbered_record, std::string> value;
+  omni::compat::expected<std::string, std::string> schema;
 };
 
 struct invalid_numbers {
-  std::string name; // Searchable test name for this invalid table.
-  std::tuple<std::pair<std::string, std::int64_t>,
-    std::pair<std::string, std::int64_t>>
-    input; // Two canonical-name/number entries.
-  std::string error; // Public diagnostic for the invalid configuration.
+  std::string name;
+  std::function<layout_results()> run;
+  std::string error;
 };
+
+// Each pair of static names gives the policy a distinct type.
+template <typename First, typename Second>
+invalid_numbers invalid_layout(std::string name,
+  First first,
+  Second second,
+  std::string error) {
+  const auto select =
+    omni::fn::constant(omni::protobuf::message_policy.fru_field_numbers(
+      std::make_tuple(first, second)));
+  return {name,
+    [select]() -> layout_results {
+      const omni::type_t<numbered_record> type{};
+      return {
+        omni::protobuf::serialize.fru_select_policy(select)(
+          numbered_record{1, 2}),
+        omni::protobuf::deserialize.fru_select_policy(
+          select)(type, std::string{}),
+        omni::protobuf::render_proto.fru_select_policy(select)(type),
+      };
+    },
+    error};
+}
 
 class protobuf_invalid_numbers:
     public testing::TestWithParam<invalid_numbers> {};
 
 TEST_P(protobuf_invalid_numbers, rejects_the_layout_in_every_operation) {
   const auto &row = GetParam();
-  const auto write =
-    omni::protobuf::serialize.fru_select_policy(number_selector{row.input});
-  const auto read =
-    omni::protobuf::deserialize.fru_select_policy(number_selector{row.input});
-  const auto render =
-    omni::protobuf::render_proto.fru_select_policy(number_selector{row.input});
-  const auto bytes = write(numbered_record{1, 2});
-  const auto value = read(omni::type_t<numbered_record>{}, std::string{});
-  const auto schema = render(omni::type_t<numbered_record>{});
-  EXPECT_FALSE(bytes);
-  if (!bytes) {
-    EXPECT_EQ(row.error, bytes.error());
+  const auto result = row.run();
+  EXPECT_FALSE(result.bytes);
+  if (!result.bytes) {
+    EXPECT_EQ(row.error, result.bytes.error());
   }
-  EXPECT_FALSE(value);
-  if (!value) {
-    EXPECT_EQ(row.error, value.error());
+  EXPECT_FALSE(result.value);
+  if (!result.value) {
+    EXPECT_EQ(row.error, result.value.error());
   }
-  EXPECT_FALSE(schema);
-  if (!schema) {
-    EXPECT_EQ(row.error, schema.error());
+  EXPECT_FALSE(result.schema);
+  if (!result.schema) {
+    EXPECT_EQ(row.error, result.schema.error());
   }
 }
 
+const auto first_key = OMNI_META_STRING("first");
+const auto second_key = OMNI_META_STRING("second");
+
 INSTANTIATE_TEST_SUITE_P(configuration,
   protobuf_invalid_numbers,
-  testing::Values(invalid_numbers{"Zero",
-                    {{"first", 0}, {"second", 2}},
-                    "invalid protobuf field number"},
-    invalid_numbers{"Negative",
-      {{"first", -1}, {"second", 2}},
-      "invalid protobuf field number"},
-    invalid_numbers{"TooLarge",
-      {{"first", 536870912}, {"second", 2}},
-      "invalid protobuf field number"},
-    invalid_numbers{"Reserved",
-      {{"first", 19000}, {"second", 2}},
-      "invalid protobuf field number"},
-    invalid_numbers{"DuplicateNumber",
-      {{"first", 2}, {"second", 2}},
-      "duplicate protobuf field number"},
-    invalid_numbers{"DuplicateName",
-      {{"first", 1}, {"first", 2}},
-      "duplicate protobuf field name"},
-    invalid_numbers{"UnknownName",
-      {{"missing", 1}, {"second", 2}},
-      "unknown protobuf field name"}),
+  testing::Values(
+    invalid_layout("Zero",
+      std::make_pair(first_key, 0),
+      std::make_pair(second_key, 2),
+      "invalid protobuf field number"),
+    invalid_layout("Negative",
+      std::make_pair(first_key, -1),
+      std::make_pair(second_key, 2),
+      "invalid protobuf field number"),
+    invalid_layout("TooLarge",
+      std::make_pair(first_key, 536870912),
+      std::make_pair(second_key, 2),
+      "invalid protobuf field number"),
+    invalid_layout("Reserved",
+      std::make_pair(first_key, 19000),
+      std::make_pair(second_key, 2),
+      "invalid protobuf field number"),
+    invalid_layout("DuplicateNumber",
+      std::make_pair(first_key, 2),
+      std::make_pair(second_key, 2),
+      "duplicate protobuf field number"),
+    invalid_layout("DuplicateName",
+      std::make_pair(first_key, 1),
+      std::make_pair(first_key, 2),
+      "duplicate protobuf field name"),
+    invalid_layout("UnknownName",
+      std::make_pair(OMNI_META_STRING("missing"), 1),
+      std::make_pair(second_key, 2),
+      "unknown protobuf field name")),
   [](const testing::TestParamInfo<invalid_numbers> &row) {
     return row.param.name;
   });
 
-const auto implicit_collision =
-  std::make_tuple(std::make_pair(std::string{"first"}, 2u));
+const auto implicit_collision = std::make_tuple(std::make_pair(first_key, 2u));
 
 struct collision_selector {
   template <typename T>
@@ -256,7 +284,7 @@ const auto begin_key = OMNI_META_STRING("begin");
 const auto end_key = OMNI_META_STRING("end");
 const auto fallback_key = OMNI_META_STRING("fallback");
 
-const auto interval_checks = omni::mapping::validators_dict(
+const auto interval_checks = std::make_tuple(
   std::make_pair(begin_key, &nonnegative),
   std::make_pair(end_key, &nonnegative));
 
@@ -354,8 +382,8 @@ struct optional_check {
   }
 };
 
-const auto require_optional = omni::mapping::validators_dict(
-  std::make_pair(fallback_key, optional_check{}));
+const auto require_optional =
+  std::make_tuple(std::make_pair(fallback_key, optional_check{}));
 
 const auto schedule_record = omni::fn::over(
   [](omni::mapping::record_policy_t<> policy,
@@ -492,15 +520,13 @@ struct nine_from_field {
   }
 };
 
-const auto second_key = OMNI_META_STRING("second");
 const auto count_key = OMNI_META_STRING("count");
 
-const auto number_defaults = omni::mapping::defaults_dict(
-  std::make_pair("first", &seven),
+const auto number_defaults = std::make_tuple(std::make_pair(first_key, &seven),
   std::make_pair(second_key, nine_from_field{}));
 
 const auto count_default =
-  omni::mapping::defaults_dict(std::make_pair(count_key, nine_from_field{}));
+  std::make_tuple(std::make_pair(count_key, nine_from_field{}));
 
 const auto record_defaults = omni::fn::over(
   [](omni::mapping::record_policy_t<> policy,

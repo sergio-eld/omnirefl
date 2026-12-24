@@ -325,8 +325,8 @@ constexpr auto select_policy = []<typename T>(omni::type_t<T>) {
   if constexpr (std::is_same_v<T, range>) {
     return omni::mapping::record_policy
       .fru_validate_fields(std::tuple{
-        std::pair{"begin"sv, omni::fn::expect::non_negative},
-        std::pair{"end"sv, omni::fn::expect::non_negative},
+        std::pair{omni::nttp_string<"begin">{}, omni::fn::expect::non_negative},
+        std::pair{omni::nttp_string<"end">{}, omni::fn::expect::non_negative},
       })
       .fru_finalize(ordered);
   } else {
