@@ -61,6 +61,7 @@ struct optional_limit {
  * with the argument count. Before C++14, use omni::type_t<T>{}. */
 TEST(basics, deserialize_record) {
   const char *argv[]{"tool", "data.json", "--jobs=4", "--verbose"};
+
   const omni::compat::expected result =
     omni::cli::deserialize(omni::type<models::command>, std::size(argv), argv);
 
@@ -99,6 +100,7 @@ TEST(basics, flags_and_termination) {
 TEST(basics, optional_values) {
   const char *absent_argv[]{"tool"};
   const char *present_argv[]{"tool", "--limit=7"};
+
   const omni::compat::expected absent = omni::cli::deserialize(
     omni::type<models::optional_limit>,
     std::size(absent_argv),
@@ -123,6 +125,7 @@ TEST(basics, optional_values) {
  * The result owns either the complete record or the error string. */
 TEST(basics, diagnostics) {
   const char *argv[]{"tool", "data.json", "--jobs=bad"};
+
   const omni::compat::expected result =
     omni::cli::deserialize(omni::type<models::command>, std::size(argv), argv);
 
@@ -160,24 +163,27 @@ TEST(advanced, rename_option) {
   // leading --. Before C++20, use OMNI_META_STRING("input") for the token.
   constexpr auto input = omni::nttp_string<"input">{};
 
-  // std::make_tuple keeps a single pair intact. std::tuple{pair} would
-  // deduce two separate elements, the key and the value.
+  // std::tuple{pair} deduces a two-element tuple from the pair.
+  // std::make_tuple keeps the pair as one element.
   constexpr auto policy = omni::mapping::record_policy_t{
     // Replace the primary name. This also changes the short option to -d.
     .name_overrides =
       std::make_tuple(std::pair{input, omni::nttp_string<"document">{}}),
     // An alias accepts an additional spelling on input only.
-    .aliases_by_name = std::make_tuple(std::pair{input, std::tuple{input}})};
+    .aliases_by_name = std::make_tuple(std::pair{input, std::tuple{input}}),
+  };
 
   const omni::cli::deserialize_t read{.policy = policy};
   const omni::cli::render_help_t render{.policy = policy};
 
-  // Before C++20, use .tdm_policy(omni::fn::constant(policy)) on the
-  // default operations. See tests/policy.cpp for C++11 policy updates.
+  // From C++11, use deserialize.fru_policy(policy) and
+  // render_help.fru_policy(policy) instead of designated initialization.
   const char *legacy[]{"tool", "--input=data.json"};
   const char *current[]{"tool", "--document=data.json"};
+
   const omni::compat::expected old_result =
     read(omni::type<models::command>, std::size(legacy), legacy);
+
   const omni::compat::expected result =
     read(omni::type<models::command>, std::size(current), current);
 
@@ -212,15 +218,19 @@ struct build_options {
 TEST(advanced, repeated_options) {
   constexpr auto policy = omni::mapping::record_policy_t{
     .aliases_by_name = std::make_tuple(std::pair{omni::nttp_string<"jobs">{},
-      std::tuple{omni::nttp_string<"workers">{}}})};
+      std::tuple{omni::nttp_string<"workers">{}}}),
+  };
   const omni::cli::deserialize_t read{.policy = policy};
-  const char *argv[]{"tool",
+  const char *argv[]{
+    "tool",
     "--paths=one",
     "--paths=two",
     "--define=x=2",
     "--define=x=3",
     "--workers=4",
-    "--jobs=5"};
+    "--jobs=5",
+  };
+
   const omni::compat::expected result =
     read(omni::type<build_options>, std::size(argv), argv);
 
@@ -246,10 +256,12 @@ TEST(advanced, defaults_and_filtering) {
     .filter_fields =
       !omni::fn::field_name.equals(omni::nttp_string<"secret">{}),
     // The producer runs only for an omitted option, before validation.
-    .defaults_by_name = std::make_tuple(
-      std::pair{omni::nttp_string<"jobs">{}, [] { return 4; }})};
+    .defaults_by_name =
+      std::make_tuple(std::pair{omni::nttp_string<"jobs">{}, [] { return 4; }}),
+  };
   const omni::cli::deserialize_t read{.policy = policy};
   const char *argv[]{"tool"};
+
   const omni::compat::expected result =
     read(omni::type<worker_options>, std::size(argv), argv);
 
@@ -260,6 +272,7 @@ TEST(advanced, defaults_and_filtering) {
   }
 
   const char *hidden[]{"tool", "--secret=external"};
+
   const omni::compat::expected rejected =
     read(omni::type<worker_options>, std::size(hidden), hidden);
 
@@ -293,14 +306,18 @@ TEST(advanced, validation) {
         std::pair{omni::nttp_string<"upper_bound">{},
           omni::fn::expect::non_negative},
       },
-    .finalize = &ordered};
+    .finalize = &ordered,
+  };
   const omni::cli::deserialize_t read{.policy = policy};
 
   // The second --lower-bound replaces -1 before non_negative runs.
-  const char *argv[]{"tool",
+  const char *argv[]{
+    "tool",
     "--lower-bound=-1",
     "--lower-bound=3",
-    "--upper-bound=7"};
+    "--upper-bound=7",
+  };
+
   const omni::compat::expected result =
     read(omni::type<bounds>, std::size(argv), argv);
 
@@ -311,6 +328,7 @@ TEST(advanced, validation) {
   }
 
   const char *negative[]{"tool", "--lower-bound=-1"};
+
   const omni::compat::expected failed =
     read(omni::type<bounds>, std::size(negative), negative);
 
@@ -320,6 +338,7 @@ TEST(advanced, validation) {
   }
 
   const char *reversed[]{"tool", "--lower-bound=9", "--upper-bound=2"};
+
   const omni::compat::expected invalid =
     read(omni::type<bounds>, std::size(reversed), reversed);
 

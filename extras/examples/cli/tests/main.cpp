@@ -219,11 +219,10 @@ TEST(cli_mapping, rejects_bitfield_truncation) {
     EXPECT_EQ("level: cannot represent 4 in 2 bits", invalid.error());
   }
 
-  const auto policy = omni::mapping::record_policy.tdm_defaults_by_name(
-    omni::fn::constant(std::make_tuple(
-      std::make_pair(OMNI_META_STRING("level"), [] { return 4U; }))));
-  const auto read =
-    omni::cli::deserialize.tdm_policy(omni::fn::constant(policy));
+  const auto policy =
+    omni::mapping::record_policy.fru_defaults_by_name(std::make_tuple(
+      std::make_pair(OMNI_META_STRING("level"), [] { return 4U; })));
+  const auto read = omni::cli::deserialize.fru_policy(policy);
   const auto omitted = read(omni::type_t<cli_models::bits>{}, 0, nullptr);
 
   EXPECT_FALSE(omitted);

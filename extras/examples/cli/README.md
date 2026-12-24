@@ -64,9 +64,11 @@ to `document`, then add `input` as an alias in `aliases_by_name`. Both
 `tool --input=data.json` and `tool --document=data.json` now set the same
 member. See `advanced.rename_option` in the guide for the complete policy.
 
-Use the same policy for parsing and help. Both tables use original C++ field
-names as keys. The C++20 guide uses `omni::nttp_string<"input">` for a compile-time
-name. Before C++20, use `OMNI_META_STRING("input")` for its value.
+Use `omni::cli::deserialize.fru_policy(policy)` and
+`omni::cli::render_help.fru_policy(policy)` to apply the same policy to parsing
+and help. Both tables use original C++ field names as keys. The C++20 guide
+uses `omni::nttp_string<"input">` for a compile-time name. Before C++20, use
+`OMNI_META_STRING("input")` for its value.
 Explicit spellings are literal and omit the leading `--`. By default, long
 names replace C++ underscores with hyphens. Only primary names appear in help
 and generate short options from unique initial ASCII letters. The mapper

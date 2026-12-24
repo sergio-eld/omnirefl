@@ -51,9 +51,10 @@ if(BUILD_EXAMPLES)
 
     if(DEFINED BUILD_EXTENSIONS AND NOT BUILD_EXTENSIONS)
         message(STATUS
-            "omnirefl: skipping cbor and protobuf examples: extensions disabled")
+            "omnirefl: skipping cbor, cli and protobuf examples: extensions disabled")
     else()
         add_subdirectory(examples/cbor "${CMAKE_BINARY_DIR}/examples/cbor")
+        add_subdirectory(examples/cli "${CMAKE_BINARY_DIR}/examples/cli")
         add_subdirectory(examples/protobuf
             "${CMAKE_BINARY_DIR}/examples/protobuf")
     endif()

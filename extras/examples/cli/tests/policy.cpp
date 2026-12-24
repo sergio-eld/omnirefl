@@ -43,18 +43,17 @@ struct validated {
 
 } // namespace models
 
-const auto public_fields = omni::fn::constant(
+const auto public_fields =
   !omni::fn::field_name.equals(OMNI_META_STRING("secret"))
-  && !omni::fn::field_name.equals(OMNI_META_STRING("increment")));
+  && !omni::fn::field_name.equals(OMNI_META_STRING("increment"));
 
 const auto input_spellings =
   std::make_tuple(std::make_pair(OMNI_META_STRING("input"),
     std::make_tuple(OMNI_META_STRING("source"), OMNI_META_STRING("in_file"))));
 
 const auto public_policy =
-  omni::mapping::record_policy.tdm_filter_fields(public_fields)
-    .tdm_aliases_by_name(omni::fn::constant(input_spellings));
-const auto public_options = omni::fn::constant(public_policy);
+  omni::mapping::record_policy.fru_filter_fields(public_fields)
+    .fru_aliases_by_name(input_spellings);
 
 const auto repeated_spellings = std::make_tuple(
   std::make_pair(OMNI_META_STRING("jobs"),
@@ -67,9 +66,8 @@ const auto repeated_spellings = std::make_tuple(
   std::make_pair(OMNI_META_STRING("define"),
     std::make_tuple(OMNI_META_STRING("set"))));
 
-const auto repeated_options =
-  omni::fn::constant(omni::mapping::record_policy.tdm_aliases_by_name(
-    omni::fn::constant(repeated_spellings)));
+const auto repeated_policy =
+  omni::mapping::record_policy.fru_aliases_by_name(repeated_spellings);
 
 // Adapt owned test arguments at the public C argc/argv boundary.
 template <typename Record, typename Parser>
@@ -86,7 +84,7 @@ auto map_args(const Parser &parse, const std::vector<std::string> &args)
 }
 
 TEST(cli_policy, aliases_share_required_state_and_filtered_short_names) {
-  auto read = omni::cli::deserialize.tdm_policy(public_options);
+  auto read = omni::cli::deserialize.fru_policy(public_policy);
   const auto copied = read;
   const auto result = map_args<models::filtered_command>(copied,
     {"tool", "--source", "report.txt"});
@@ -116,7 +114,7 @@ TEST(cli_policy, aliases_share_required_state_and_filtered_short_names) {
 }
 
 TEST(cli_policy, keeps_explicit_long_aliases_literal) {
-  const auto read = omni::cli::deserialize.tdm_policy(public_options);
+  const auto read = omni::cli::deserialize.fru_policy(public_policy);
   const auto literal =
     map_args<models::filtered_command>(read, {"tool", "--in_file=report.txt"});
 
@@ -135,7 +133,7 @@ TEST(cli_policy, keeps_explicit_long_aliases_literal) {
 }
 
 TEST(cli_policy, renders_only_the_selected_canonical_layout) {
-  const auto render = omni::cli::render_help.tdm_policy(public_options);
+  const auto render = omni::cli::render_help.fru_policy(public_policy);
   const auto help = render(omni::type_t<models::filtered_command>{});
   const std::string expected =
     "Options:\n  -h, --help\n      Show this help.\n"
@@ -146,7 +144,7 @@ TEST(cli_policy, renders_only_the_selected_canonical_layout) {
 }
 
 TEST(cli_policy, shares_repeated_assignment_between_all_spellings) {
-  const auto read = omni::cli::deserialize.tdm_policy(repeated_options);
+  const auto read = omni::cli::deserialize.fru_policy(repeated_policy);
   const auto result = map_args<models::repeated>(read,
     {"tool",
       "--workers=2",
@@ -166,7 +164,7 @@ TEST(cli_policy, shares_repeated_assignment_between_all_spellings) {
 }
 
 TEST(cli_policy, prefers_literal_names_before_boolean_negation) {
-  const auto read = omni::cli::deserialize.tdm_policy(repeated_options);
+  const auto read = omni::cli::deserialize.fru_policy(repeated_policy);
   const auto result = map_args<models::repeated>(read,
     {"tool", "--no-cache", "--no-noise", "--no-chatty", "--no-worker=6"});
 
@@ -180,13 +178,12 @@ TEST(cli_policy, prefers_literal_names_before_boolean_negation) {
 }
 
 TEST(cli_policy, rejects_alias_colliding_with_normalized_field) {
-  const auto aliases = omni::fn::constant(
+  const auto aliases =
     std::make_tuple(std::make_pair(OMNI_META_STRING("first_value"),
-      std::make_tuple(OMNI_META_STRING("second-value")))));
-  const auto configure = omni::fn::constant(
-    omni::mapping::record_policy.tdm_aliases_by_name(aliases));
-  const auto read = omni::cli::deserialize.tdm_policy(configure);
-  const auto render = omni::cli::render_help.tdm_policy(configure);
+      std::make_tuple(OMNI_META_STRING("second-value"))));
+  const auto policy = omni::mapping::record_policy.fru_aliases_by_name(aliases);
+  const auto read = omni::cli::deserialize.fru_policy(policy);
+  const auto render = omni::cli::render_help.fru_policy(policy);
   const auto result = map_args<models::spelling_targets>(read, {"tool"});
   const auto help = render(omni::type_t<models::spelling_targets>{});
 
@@ -222,14 +219,14 @@ const auto bound_spellings = std::make_tuple(
   std::make_pair(OMNI_META_STRING("upper_bound"),
     std::make_tuple(OMNI_META_STRING("end"))));
 
-const auto checked_options = omni::fn::constant(
-  omni::mapping::record_policy.tdm_filter_fields(public_fields)
-    .tdm_aliases_by_name(omni::fn::constant(bound_spellings))
-    .tdm_validate_fields(omni::fn::constant(bound_checks))
-    .tdm_finalize(omni::fn::constant(&ordered)));
+const auto checked_policy =
+  omni::mapping::record_policy.fru_filter_fields(public_fields)
+    .fru_aliases_by_name(bound_spellings)
+    .fru_validate_fields(bound_checks)
+    .fru_finalize(&ordered);
 
 TEST(cli_validation, checks_the_final_value_after_repeated_assignments) {
-  const auto read = omni::cli::deserialize.tdm_policy(checked_options);
+  const auto read = omni::cli::deserialize.fru_policy(checked_policy);
   const auto result = map_args<models::validated>(read,
     {"tool", "--start=-1", "--lower-bound=2", "--end=7"});
 
@@ -242,7 +239,7 @@ TEST(cli_validation, checks_the_final_value_after_repeated_assignments) {
 }
 
 TEST(cli_validation, keeps_conversion_errors_immediate) {
-  const auto read = omni::cli::deserialize.tdm_policy(checked_options);
+  const auto read = omni::cli::deserialize.fru_policy(checked_policy);
   const auto result = map_args<models::validated>(read,
     {"tool", "--start=bad", "--lower-bound=2", "--end=7"});
 
@@ -253,8 +250,8 @@ TEST(cli_validation, keeps_conversion_errors_immediate) {
 }
 
 TEST(cli_validation, checks_omitted_defaults_without_running_checks_for_help) {
-  const auto read = omni::cli::deserialize.tdm_policy(checked_options);
-  const auto render = omni::cli::render_help.tdm_policy(checked_options);
+  const auto read = omni::cli::deserialize.fru_policy(checked_policy);
+  const auto render = omni::cli::render_help.fru_policy(checked_policy);
   const auto result = map_args<models::validated>(read, {"tool"});
 
   EXPECT_FALSE(result);
@@ -266,7 +263,7 @@ TEST(cli_validation, checks_omitted_defaults_without_running_checks_for_help) {
 }
 
 TEST(cli_validation, finalizes_the_completed_record) {
-  const auto read = omni::cli::deserialize.tdm_policy(checked_options);
+  const auto read = omni::cli::deserialize.fru_policy(checked_policy);
   const auto result =
     map_args<models::validated>(read, {"tool", "--start=9", "--end=2"});
 
@@ -279,16 +276,15 @@ TEST(cli_validation, finalizes_the_completed_record) {
 TEST(cli_policy, overrides_primary_name_and_defaults_only_when_omitted) {
   const auto policy =
     public_policy
-      .tdm_name_overrides(omni::fn::constant(std::make_tuple(
-        std::make_pair(OMNI_META_STRING("input"), OMNI_META_STRING("1_file")))))
-      .tdm_defaults_by_name(omni::fn::constant(
+      .fru_name_overrides(std::make_tuple(
+        std::make_pair(OMNI_META_STRING("input"), OMNI_META_STRING("1_file"))))
+      .fru_defaults_by_name(
         std::make_tuple(std::make_pair(OMNI_META_STRING("input"), [] {
           return std::string{"stdin"};
-        }))));
-  const auto read =
-    omni::cli::deserialize.tdm_policy(omni::fn::constant(policy));
-  const auto help = omni::cli::render_help.tdm_policy(
-    omni::fn::constant(policy))(omni::type_t<models::filtered_command>{});
+        })));
+  const auto read = omni::cli::deserialize.fru_policy(policy);
+  const auto help = omni::cli::render_help.fru_policy(policy)(
+    omni::type_t<models::filtered_command>{});
 
   EXPECT_TRUE(help);
   if (help) {

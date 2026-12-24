@@ -9,7 +9,7 @@
 // FIXME: [high] Diagnostics-bearing validators need a shared reporting
 // contract; expected<Record, string> cannot retain successful warnings.
 
-#include <omnirefl/cli/impl/tdm.hpp>
+#include <omnirefl/cli/impl/fru.hpp>
 #include <omnirefl/extensions/mapping_policy.hpp>
 #include <omnirefl/reflected_scope.hpp>
 
@@ -23,10 +23,10 @@ namespace cli {
 /** Read command-line arguments into a flat record. */
 template <typename Policy = mapping::record_policy_t<>>
 struct deserialize_t final: detail::policy_updates<deserialize_t, Policy> {
-  using tdm_provider = detail::policy_updates<deserialize_t, Policy>;
+  using fru_provider = detail::policy_updates<deserialize_t, Policy>;
 
   Policy policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_policy;
+  using fru_provider::fru_policy;
 
   /** deserialize :: (type<Record>, argc, argv) -> expected<Record, string>
    * argc/argv follow C main: argv[0] is the program name. Input is borrowed
@@ -71,10 +71,10 @@ struct deserialize_t final: detail::policy_updates<deserialize_t, Policy> {
 /** Render canonical option names and declaration comments as help text. */
 template <typename Policy = mapping::record_policy_t<>>
 struct render_help_t final: detail::policy_updates<render_help_t, Policy> {
-  using tdm_provider = detail::policy_updates<render_help_t, Policy>;
+  using fru_provider = detail::policy_updates<render_help_t, Policy>;
 
   Policy policy OMNI_CPP14_DEFAULT_INIT();
-  using tdm_provider::tdm_policy;
+  using fru_provider::fru_policy;
 
   /** render_help :: type<Record> -> expected<string, string>
    * Uses the same selected option layout and alias checks as deserialize.
