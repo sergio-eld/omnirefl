@@ -162,8 +162,8 @@ struct cpp11_write_member {
     if (std::tuple_size<Names>::value
       && name != compat::string_view{field.name()})
       child.set_key_style(::ryml::KEY_DQUO);
-    const auto state = this->context.at(child)
-      .template field<compat::remove_cvref_t<Record>>(field.as_meta());
+    const auto state = state_schema<compat::remove_cvref_t<Record>>::field(
+      this->context.at(child), field.as_meta());
     const auto mapping = select_write_mapping(state,
       omni::type_t<typename omni::data_member_meta_t<_F>::type>{});
     mapping(state, value);
@@ -216,18 +216,7 @@ auto map_record_t<Policy>::operator()(State context,
   // on an empty tuple, avoiding the costly tuple of every field binding.
   static_cast<void>(std::tuple<>{}
     | omni::fn::filter(this->policy.filter_fields));
-
-  // Excluded fields need no mapping. Check only the filtered bindings.
-  // REFACTORME: [high] Slop ad hoc: reconstruct and filter binding types
-  // because metadata traversal exposes a tuple whose construction/indexing
-  // causes wide-record compile growth. Replace this nested type plumbing
-  // with direct field-pack traversal that preserves policy filtering.
-  const auto fields = omni::type_t<typename detail::filter_fields<
-    decltype(this->policy.filter_fields),
-    typename detail::record_member_bindings<const T,
-      typename omni::meta_for<T>::accessible_data_members_t>::type>::type>{};
-  const auto state =
-    omni::ryml::detail::state_schema<T>::record(context, fields);
+  const auto state = omni::ryml::detail::state_schema<T>::bind(context);
   detail::write_record_members(
     omni::ryml::detail::cpp11_write_member<decltype(state),
       decltype(this->policy.name_overrides)>{
@@ -238,7 +227,14 @@ auto map_record_t<Policy>::operator()(State context,
         context.config.keep_null_fields),
     },
     value,
-    fields);
+    // REFACTORME: [high] Slop ad hoc: reconstruct and filter binding types
+    // because metadata traversal exposes a tuple whose construction/indexing
+    // causes wide-record compile growth. Replace this nested type plumbing
+    // with direct field-pack traversal that preserves policy filtering.
+    omni::type_t<typename detail::filter_fields<
+      decltype(std::declval<Policy>().filter_fields),
+      typename detail::record_member_bindings<const T,
+        typename omni::meta_for<T>::accessible_data_members_t>::type>::type>{});
   return node;
 }
 

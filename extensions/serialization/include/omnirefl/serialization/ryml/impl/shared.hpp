@@ -18,50 +18,46 @@ namespace omni {
 namespace ryml {
 namespace detail {
 
-// Only default selection can share the traversal of repeated scalar records.
-// Global arithmetic mappings are forbidden. String registrations are checked
-// in customization.hpp once their lookup is available.
-template <typename Selector, typename T, typename = void>
-struct path_independent_scalar:
-    compat::bool_constant<std::is_arithmetic<T>::value
-      && (std::is_same<Selector, reflected_scope::mapping_to_type_t>::value
-        || std::is_same<Selector,
-          reflected_scope::mapping_from_type_t>::value)> {};
+// Only the default selectors can ignore paths. Check their concrete mappings
+// in customization.hpp once lookup is available.
+template <typename Selector, typename T, std::size_t Remaining>
+struct path_independent: std::false_type {};
 
 template <typename T>
 struct state_schema {
-  // Keep the schema for parameterless element() and delegated range mapping.
+  // Terminal children must not instantiate a mapping.
+  template <typename Config, typename F>
+  using shared_field = compat::conjunction<
+    compat::bool_constant<(Config::depth < Config::depth_limit)>,
+    path_independent<typename Config::select_mapping_type,
+      typename omni::data_member_meta_t<F>::type,
+      Config::depth_limit - Config::depth - 1>>;
+
+  // Only internal traversal can omit the path. Public field() always keeps it.
+  OMNI_CONSTRAINED_TEMPLATE(
+    (template <typename> class State, typename Config, typename F),
+    (shared_field<Config, F>::value))
+  static constexpr auto field(const State<Config> &state,
+    omni::data_member_meta_t<F> meta)
+    -> State<typename Config::template field<T, decltype(meta),
+      schema_path<root_path_name>>> {
+    return {state};
+  }
+
+  OMNI_CONSTRAINED_TEMPLATE(
+    (template <typename> class State, typename Config, typename F),
+    (!shared_field<Config, F>::value))
+  static constexpr auto field(const State<Config> &state,
+    omni::data_member_meta_t<F> meta)
+    -> decltype(state.template field<T>(meta)) {
+    return state.template field<T>(meta);
+  }
+
+  // Preserve the current schema for parameterless element() and ranges
+  // delegated to by a custom mapper.
   template <template <typename> class State, typename Config>
   static constexpr auto bind(const State<Config> &state)
     -> State<typename Config::template at_schema<T>> {
-    return {state};
-  }
-
-  // Reset the internal path only when no field mapper can observe it.
-  // Diagnostic paths come from the document tree.
-  template <typename Config, typename... F>
-  using record_path = compat::conditional_t<
-    compat::conjunction<
-      // Terminal children skip mapper lookup, including string registrations.
-      compat::bool_constant<(Config::depth < Config::depth_limit)>,
-      path_independent_scalar<typename Config::select_mapping_type,
-        typename omni::data_member_meta_t<F>::type>...>::value,
-    schema_path<root_path_name>,
-    typename Config::path_type>;
-
-  template <typename Config, typename... F>
-  static constexpr auto record(const read_state_t<Config> &state,
-    omni::type_t<std::tuple<omni::data_member_meta_t<F>...>>)
-    -> read_state_t<
-      typename Config::template at_schema<T, record_path<Config, F...>>> {
-    return {state};
-  }
-
-  template <typename Config, typename... F>
-  static constexpr auto record(const write_state_t<Config> &state,
-    omni::type_t<std::tuple<omni::data_member_binding_t<const T, F>...>>)
-    -> write_state_t<
-      typename Config::template at_schema<T, record_path<Config, F...>>> {
     return {state};
   }
 };

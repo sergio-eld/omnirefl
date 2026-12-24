@@ -50,13 +50,19 @@ struct name_as_string {
   static constexpr const char *str() { return Field::name(); }
 };
 
+// Delay concatenation until the selector or mapper asks for the path text.
 template <typename Name>
-struct field_path_name: cpp11_static_string<path_dot, Name> {};
+struct field_path_name {
+  static constexpr const char *str() noexcept {
+    return cpp11_static_string<path_dot, Name>::str();
+  }
+};
 
 template <typename... Segments>
 struct schema_path;
 
-// FIXME: [high] Reduce recursive path/depth specializations. For example:
+// FIXME: [high] Reduce recursive path specializations for custom selectors
+// and mappings that can observe the prefix. For example:
 //   struct node {
 //     std::vector<node> children, alternatives, fallbacks;
 //   };
@@ -163,15 +169,16 @@ struct read_state_config {
     typename Path::template child<Name>, Depth + 1, DepthLimit,
     path_parent<Record>, void>;
 
-  template <typename Record, typename Field>
+  template <typename Record, typename Field,
+    typename FieldPath = typename Path::template field<Field>>
   using field = read_state_config<Config, SelectMapping, Root,
     record_parent<Record>,
-    typename Path::template field<Field>, Depth + 1, DepthLimit,
+    FieldPath, Depth + 1, DepthLimit,
     path_parent<Record>, typename Field::type>;
 
-  template <typename T, typename BoundPath = Path>
+  template <typename T>
   using at_schema = read_state_config<Config, SelectMapping, Root,
-    EnclosingRecord, BoundPath, Depth, DepthLimit, SchemaParent, T>;
+    EnclosingRecord, Path, Depth, DepthLimit, SchemaParent, T>;
 
   using element = read_state_config<Config, SelectMapping, Root,
     EnclosingRecord, typename Path::element, Depth + 1, DepthLimit, Schema,
@@ -211,15 +218,16 @@ struct write_state_config {
     typename Path::template child<Name>, Depth + 1, DepthLimit,
     path_parent<Record>, void>;
 
-  template <typename Record, typename Field>
+  template <typename Record, typename Field,
+    typename FieldPath = typename Path::template field<Field>>
   using field = write_state_config<BorrowStrings, SelectMapping, Root,
     record_parent<Record>,
-    typename Path::template field<Field>, Depth + 1, DepthLimit,
+    FieldPath, Depth + 1, DepthLimit,
     path_parent<Record>, typename Field::type>;
 
-  template <typename T, typename BoundPath = Path>
+  template <typename T>
   using at_schema = write_state_config<BorrowStrings, SelectMapping, Root,
-    EnclosingRecord, BoundPath, Depth, DepthLimit, SchemaParent, T>;
+    EnclosingRecord, Path, Depth, DepthLimit, SchemaParent, T>;
 
   using element = write_state_config<BorrowStrings, SelectMapping, Root,
     EnclosingRecord, typename Path::element, Depth + 1, DepthLimit, Schema,

@@ -382,10 +382,10 @@ template <typename T, typename State, typename Policy, typename Finalizer,
   typename... Field>
 auto map_record_fields(State context, ::ryml::ConstNodeRef node,
   const Policy &policy, Finalizer finalizer,
-  omni::type_t<std::tuple<Field...>> fields)
+  omni::type_t<std::tuple<Field...>>)
   -> typename Finalizer::result_type {
   auto result = omni::ryml::detail::make_node_accumulator(
-    omni::ryml::detail::state_schema<T>::record(context, fields));
+    omni::ryml::detail::state_schema<T>::bind(context));
   assert(node.is_map());
   static_assert(
     valid_bound_record_names<

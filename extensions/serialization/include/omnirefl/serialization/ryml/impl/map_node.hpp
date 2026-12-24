@@ -353,9 +353,8 @@ namespace detail {
 // The record frame applies diagnostic limits; retain its direct mapping path.
 OMNI_CONSTRAINED_TEMPLATE((typename T, typename State),
   (is_read_state<State>::value))
-auto map_record_field_value(State source, ::ryml::ConstNodeRef node,
+auto map_record_field_value(State state, ::ryml::ConstNodeRef node,
   omni::type_t<T> type) -> with_diagnostics_t<T> {
-  const auto state = state_schema<T>::bind(source);
   const auto mapping = compat::invoke(state.select_mapping, state.path(), type);
   return map_node_to_value_using(std::move(state), mapping, node, type,
     /*priority=*/0);
@@ -383,7 +382,7 @@ bool process_record_member(Frame *frame) {
   if (present || (slot.stored && std::tuple_size<decltype(
       frame->policy.validate_fields)>::value != 0)) {
     constexpr auto type = omni::type_t<typename Field::type>{};
-    const auto &state = frame->result->state.template field<Record>(field);
+    const auto state = state_schema<Record>::field(frame->result->state, field);
     const auto node = present
       ? ::ryml::ConstNodeRef{frame->object.tree(),
           frame->pending[Index]}
