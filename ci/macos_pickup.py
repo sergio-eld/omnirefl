@@ -57,4 +57,5 @@ if __name__ == '__main__':
         with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
             print(message, file=summary)
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-            print('missing=true', file=output)
+            rows = sorted(name.removeprefix('PR package test / ') for name in missing)
+            print('missing=' + json.dumps(rows), file=output)

@@ -450,6 +450,8 @@ jobs:
       build_commit: ${{ steps.source.outputs.build_commit }}
       artifact_manifest: ${{ steps.source.outputs.artifact_manifest }}
       reuse_checks: ${{ steps.decision.outputs.reuse_checks }}
+      retry_macos: >-
+        ${{ steps.decision.outputs.reuse_checks == 'true' && steps.source.outputs.retry_macos || '' }}
     steps:
       - name: Checkout Repository
         if: ${{ env.LOOKUP_PACKAGES == 'true' || needs.changes.outputs.reused_full_build_commit != '' }}
@@ -487,6 +489,7 @@ jobs:
         id: decision
         env:
           SOURCE_RUN: ${{ steps.source.outputs.run_id }}
+          RETRY_MACOS: ${{ steps.source.outputs.retry_macos }}
           REBUILD_PACKAGES: ${{ inputs.rebuild_packages }}
           FULL_SUITE: ${{ needs.changes.outputs.full_suite }}
           FORCE_BUILD: ${{ inputs.build_sources }}
@@ -513,6 +516,9 @@ jobs:
              [ -n "$SOURCE_RUN" ]; then
             reuse_checks=true
             decision="$decision; checks reused"
+            if [ -n "${RETRY_MACOS:-}" ]; then
+              decision="$decision; running missing macOS tests"
+            fi
           fi
           echo "reuse_checks=$reuse_checks" >> "$GITHUB_OUTPUT"
           echo "::notice::$decision"
@@ -832,14 +838,16 @@ jobs:
       - validate-ci-matrix
       - build-package-extras
     if: >-
-      ${{ github.event_name != 'pull_request' && needs.reusable-packages.outputs.reuse_checks != 'true' }}
+      ${{ github.event_name != 'pull_request' && (needs.reusable-packages.outputs.reuse_checks != 'true'
+        || needs.reusable-packages.outputs.retry_macos != '') }}
     permissions: &macos_permissions
       actions: read
       contents: read
     strategy: &macos_strategy
       fail-fast: false
       matrix: >-
-        ${{ fromJSON(needs['validate-ci-matrix'].outputs.matrix).cosmo.test.macos }}
+        ${{ fromJSON(needs.reusable-packages.outputs.retry_macos || 'null')
+          || fromJSON(needs['validate-ci-matrix'].outputs.matrix).cosmo.test.macos }}
 
     steps: &macos_steps
       - name: Checkout Repository
@@ -1389,7 +1397,7 @@ jobs:
           ${{ always()
             && 'true' == needs.changes.outputs.build_sources
             && needs.reusable-packages.outputs.reuse_checks != 'true'
-            && needs.macos-pickup.outputs.missing != 'true'
+            && needs.macos-pickup.outputs.missing == ''
             && 'success' == steps.upload_agg.outcome
             && ('pull_request' != github.event_name
               || github.event.pull_request.head.repo.full_name
@@ -1454,13 +1462,15 @@ jobs:
           jobs = json.loads(os.environ['JOB_RESULTS'])
           build_sources = 'true' == jobs['changes']['outputs'].get('build_sources')
           reused = jobs['reusable-packages']['outputs'].get('reuse_checks') == 'true'
+          retry_macos = jobs['reusable-packages']['outputs'].get('retry_macos')
           if os.environ['GITHUB_EVENT_NAME'] == 'pull_request':
               jobs['test-package-macos'] = jobs.pop('macos-pickup')
           failed = [
               name for name, job in jobs.items()
               if 'success' != job['result'] and not (
                   reused and job['result'] == 'skipped'
-                  and name.startswith('test-package-')) and (
+                  and name.startswith('test-package-')
+                  and not (retry_macos and name == 'test-package-macos')) and (
                   name in ('changes', 'validate-ci-matrix')
                   or (name == 'check-ci-policy'
                       and jobs['changes']['outputs'].get('check_ci_policy') == 'true')
@@ -1477,9 +1487,10 @@ jobs:
           PY
 
       - name: Record the tested commit
-        if: ${{ needs.changes.outputs.build_sources == 'true' && needs.macos-pickup.outputs.missing != 'true' }}
+        if: ${{ needs.changes.outputs.build_sources == 'true' }}
         env:
           REUSED_CHECKS: ${{ needs.reusable-packages.outputs.reuse_checks }}
+          MISSING_MACOS: ${{ needs.macos-pickup.outputs.missing }}
           SOURCE_RUN: ${{ needs.reusable-packages.outputs.run_id }}
           SOURCE_COMMIT: ${{ needs.reusable-packages.outputs.artifact_commit }}
           SOURCE_BUILD_COMMIT: ${{ needs.reusable-packages.outputs.build_commit }}
@@ -1497,6 +1508,8 @@ jobs:
               'build_commit': (os.environ.get('SOURCE_BUILD_COMMIT', '')
                                if os.environ['SOURCE_RUN'] else os.environ['GITHUB_SHA']),
           }
+          if os.environ.get('MISSING_MACOS'):
+              proof['missing_macos'] = json.loads(os.environ['MISSING_MACOS'])
           if os.environ['REUSED_CHECKS'] == 'true':
               proof['source_run_id'] = os.environ['SOURCE_RUN']
               proof['source_commit'] = os.environ['SOURCE_COMMIT']
@@ -1504,7 +1517,7 @@ jobs:
           PYTHON
 
       - name: Upload tested-commit proof
-        if: ${{ needs.changes.outputs.build_sources == 'true' && needs.macos-pickup.outputs.missing != 'true' }}
+        if: ${{ needs.changes.outputs.build_sources == 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: validated-commit-${{ github.sha }}
@@ -1520,7 +1533,7 @@ jobs:
       - required-ci
       - reusable-packages
     if: >-
-      ${{ always() && needs.required-ci.outputs.missing_macos != 'true'
+      ${{ always() && needs.required-ci.outputs.missing_macos == ''
         && ((needs.changes.outputs.full_suite == 'true'
         && 'true' == needs.changes.outputs.build_sources)
         || needs.changes.outputs.reused_full_run_id != '') }}

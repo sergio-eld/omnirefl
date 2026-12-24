@@ -97,6 +97,21 @@ class ReusedValidation(unittest.TestCase):
                 self.assertEqual(0 if allowed else 1, result.returncode,
                                  result.stdout + result.stderr)
 
+    def test_master_requires_missing_macos_tests(self):
+        for status in ('success', 'skipped', 'failure'):
+            with self.subTest(status=status):
+                jobs = {
+                    'changes': {'result': 'success', 'outputs': {'build_sources': 'true'}},
+                    'reusable-packages': {'result': 'success', 'outputs': {
+                        'reuse_checks': 'true', 'retry_macos': '{"include":[{"runner":"macos-26"}]}'}},
+                    'test-package-linux-cosmo': {'result': 'skipped'},
+                    'test-package-macos': {'result': status},
+                }
+                result = run_step('Require successful package and test jobs', {
+                    'JOB_RESULTS': json.dumps(jobs), 'GITHUB_EVENT_NAME': 'push'})
+                self.assertEqual(0 if status == 'success' else 1, result.returncode,
+                                 result.stdout + result.stderr)
+
     def test_full_gate_needs_green_full_coverage(self):
         for name, reused, full, failure, allowed in [
             ('reused full', True, False, None, True),
