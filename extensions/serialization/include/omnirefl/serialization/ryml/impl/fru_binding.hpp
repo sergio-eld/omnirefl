@@ -5,6 +5,7 @@
 
 #include <omnirefl/compat.hpp>
 #include <omnirefl/functional.hpp>
+#include <omnirefl/serialization/ryml/state.hpp>
 
 // RapidYAML: third-party JSON/YAML backend.
 #include <ryml.hpp>
@@ -14,8 +15,6 @@
 
 namespace omni {
 namespace ryml {
-
-struct serialize_config_t;
 
 template <typename Config, typename SelectMapping>
 struct map_by_schema_t;
@@ -42,7 +41,9 @@ struct fru_for_map_by_schema {
   public:
   /** (QoL) Replace or transform .config, preserving the source. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && std::is_copy_constructible<SelectMapping>::value))
   constexpr auto fru_config(Value &&value)
     const & -> map_by_schema_t<compat::decay_t<Value &&>, SelectMapping> {
     return {
@@ -56,18 +57,20 @@ struct fru_for_map_by_schema {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const Config &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const Config &, const owner_t &>>
   constexpr auto fru_config(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_config(std::declval<Result>())) {
-    return this->fru_config(Result(compat::invoke(std::move(update.function),
+    return this->fru_config(compat::invoke(std::move(update.function),
       this->derived().config,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Update data member `.config`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && std::is_move_constructible<SelectMapping>::value))
   // C++11 constexpr member functions are implicitly const, preventing moves.
   OMNI_CPP14_CONSTEXPR auto fru_config(Value &&value)
     && -> map_by_schema_t<compat::decay_t<Value>, SelectMapping> {
@@ -82,19 +85,20 @@ struct fru_for_map_by_schema {
   }
 
   template <typename F,
-    typename Result =
-      compat::decay_t<compat::invoke_result_t<F, Config &&, const owner_t &>>>
+    typename Result = compat::invoke_result_t<F, Config &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_config(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_config(std::declval<Result>())) {
-    return std::move(*this).fru_config(Result(compat::invoke(
+    return std::move(*this).fru_config(compat::invoke(
       std::move(update.function),
       std::move(this->derived().config),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Replace or transform .select_mapping, preserving the source. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && std::is_copy_constructible<Config>::value))
   constexpr auto fru_select_mapping(Value &&value)
     const & -> map_by_schema_t<Config, compat::decay_t<Value &&>> {
     return {
@@ -108,41 +112,43 @@ struct fru_for_map_by_schema {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>
   constexpr auto fru_select_mapping(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_select_mapping(std::declval<Result>())) {
-    return this->fru_select_mapping(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_select_mapping(compat::invoke(std::move(update.function),
       this->derived().select_mapping,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Update `.select_mapping`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
+      && std::is_move_constructible<Config>::value))
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
-    Value &&value) && -> map_by_schema_t<Config, compat::decay_t<Value &&>> {
+    Value value) && -> map_by_schema_t<Config, Value> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       /*config=*/std::move(this->derived().config),
       /*select_mapping=*/
-      std::forward<Value>(value),
+      std::move_if_noexcept(value),
     };
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_select_mapping(std::declval<Result>())) {
-    return std::move(*this).fru_select_mapping(Result(compat::invoke(
+    return std::move(*this).fru_select_mapping(compat::invoke(
       std::move(update.function),
       std::move(this->derived().select_mapping),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -164,7 +170,9 @@ struct fru_for_deserialize {
   public:
   /** (QoL) Replace or transform .config, preserving the source. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && std::is_copy_constructible<SelectMapping>::value))
   constexpr auto fru_config(Value &&value)
     const & -> deserialize_t<compat::decay_t<Value &&>, SelectMapping> {
     return {
@@ -178,18 +186,20 @@ struct fru_for_deserialize {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const Config &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const Config &, const owner_t &>>
   constexpr auto fru_config(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_config(std::declval<Result>())) {
-    return this->fru_config(Result(compat::invoke(std::move(update.function),
+    return this->fru_config(compat::invoke(std::move(update.function),
       this->derived().config,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Update data member `.config`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && std::is_move_constructible<SelectMapping>::value))
   // C++11 constexpr member functions are implicitly const, preventing moves.
   OMNI_CPP14_CONSTEXPR auto fru_config(
     Value &&value) && -> deserialize_t<compat::decay_t<Value>, SelectMapping> {
@@ -204,19 +214,20 @@ struct fru_for_deserialize {
   }
 
   template <typename F,
-    typename Result =
-      compat::decay_t<compat::invoke_result_t<F, Config &&, const owner_t &>>>
+    typename Result = compat::invoke_result_t<F, Config &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_config(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_config(std::declval<Result>())) {
-    return std::move(*this).fru_config(Result(compat::invoke(
+    return std::move(*this).fru_config(compat::invoke(
       std::move(update.function),
       std::move(this->derived().config),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Replace or transform .select_mapping, preserving the source. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && std::is_copy_constructible<Config>::value))
   constexpr auto fru_select_mapping(
     Value &&value) const & -> deserialize_t<Config, compat::decay_t<Value &&>> {
     return {
@@ -230,41 +241,43 @@ struct fru_for_deserialize {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>
   constexpr auto fru_select_mapping(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_select_mapping(std::declval<Result>())) {
-    return this->fru_select_mapping(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_select_mapping(compat::invoke(std::move(update.function),
       this->derived().select_mapping,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Update `.select_mapping`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
+      && std::is_move_constructible<Config>::value))
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
-    Value &&value) && -> deserialize_t<Config, compat::decay_t<Value &&>> {
+    Value value) && -> deserialize_t<Config, Value> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       /*config=*/std::move(this->derived().config),
       /*select_mapping=*/
-      std::forward<Value>(value),
+      std::move_if_noexcept(value),
     };
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_select_mapping(std::declval<Result>())) {
-    return std::move(*this).fru_select_mapping(Result(compat::invoke(
+    return std::move(*this).fru_select_mapping(compat::invoke(
       std::move(update.function),
       std::move(this->derived().select_mapping),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -286,7 +299,8 @@ struct fru_for_as_owning_tree {
   public:
   /// (QoL) Update `.select_mapping` in one expression.
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value))
   constexpr auto fru_select_mapping(
     Value &&value) const & -> as_owning_tree_t<compat::decay_t<Value &&>> {
     return {
@@ -300,19 +314,19 @@ struct fru_for_as_owning_tree {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>
   constexpr auto fru_select_mapping(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_select_mapping(std::declval<Result>())) {
-    return this->fru_select_mapping(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_select_mapping(compat::invoke(std::move(update.function),
       this->derived().select_mapping,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Update `.select_mapping`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     Value &&value) && -> as_owning_tree_t<compat::decay_t<Value &&>> {
     return {
@@ -326,15 +340,15 @@ struct fru_for_as_owning_tree {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_select_mapping(std::declval<Result>())) {
-    return std::move(*this).fru_select_mapping(Result(compat::invoke(
+    return std::move(*this).fru_select_mapping(compat::invoke(
       std::move(update.function),
       std::move(this->derived().select_mapping),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
@@ -355,41 +369,38 @@ struct fru_for_as_owning_tree {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const serialize_config_t &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const serialize_config_t &, const owner_t &>>
   constexpr auto fru_config(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_config(std::declval<Result>())) {
-    return this->fru_config(Result(compat::invoke(std::move(update.function),
+    return this->fru_config(compat::invoke(std::move(update.function),
       this->derived().config,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
-  OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<serialize_config_t, Value &&>::value
-      && std::is_move_constructible<SelectMapping>::value))
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector = SelectMapping),
+    (std::is_move_constructible<Selector>::value))
   OMNI_CPP14_CONSTEXPR auto fru_config(
-    Value &&value) && -> as_owning_tree_t<SelectMapping> {
+    serialize_config_t value) && -> as_owning_tree_t<SelectMapping> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       /*select_mapping=*/std::move(this->derived().select_mapping),
-      /*config=*/
-      std::forward<Value>(value),
+      /*config=*/value,
     };
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, serialize_config_t &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, serialize_config_t &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_config(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_config(std::declval<Result>())) {
-    return std::move(*this).fru_config(Result(compat::invoke(
+    return std::move(*this).fru_config(compat::invoke(
       std::move(update.function),
       std::move(this->derived().config),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -411,7 +422,8 @@ struct fru_for_as_ref_tree {
   public:
   /// (QoL) Update `.select_mapping` in one expression.
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value))
   constexpr auto fru_select_mapping(
     Value &&value) const & -> as_ref_tree_t<compat::decay_t<Value &&>> {
     return {
@@ -425,19 +437,19 @@ struct fru_for_as_ref_tree {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>
   constexpr auto fru_select_mapping(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_select_mapping(std::declval<Result>())) {
-    return this->fru_select_mapping(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_select_mapping(compat::invoke(std::move(update.function),
       this->derived().select_mapping,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Update `.select_mapping`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     Value &&value) && -> as_ref_tree_t<compat::decay_t<Value &&>> {
     return {
@@ -451,15 +463,15 @@ struct fru_for_as_ref_tree {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_select_mapping(std::declval<Result>())) {
-    return std::move(*this).fru_select_mapping(Result(compat::invoke(
+    return std::move(*this).fru_select_mapping(compat::invoke(
       std::move(update.function),
       std::move(this->derived().select_mapping),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
@@ -480,41 +492,38 @@ struct fru_for_as_ref_tree {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const serialize_config_t &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const serialize_config_t &, const owner_t &>>
   constexpr auto fru_config(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_config(std::declval<Result>())) {
-    return this->fru_config(Result(compat::invoke(std::move(update.function),
+    return this->fru_config(compat::invoke(std::move(update.function),
       this->derived().config,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
-  OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<serialize_config_t, Value &&>::value
-      && std::is_move_constructible<SelectMapping>::value))
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector = SelectMapping),
+    (std::is_move_constructible<Selector>::value))
   OMNI_CPP14_CONSTEXPR auto fru_config(
-    Value &&value) && -> as_ref_tree_t<SelectMapping> {
+    serialize_config_t value) && -> as_ref_tree_t<SelectMapping> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       /*select_mapping=*/std::move(this->derived().select_mapping),
-      /*config=*/
-      std::forward<Value>(value),
+      /*config=*/value,
     };
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, serialize_config_t &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, serialize_config_t &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_config(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_config(std::declval<Result>())) {
-    return std::move(*this).fru_config(Result(compat::invoke(
+    return std::move(*this).fru_config(compat::invoke(
       std::move(update.function),
       std::move(this->derived().config),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -553,13 +562,13 @@ struct fru_for_serialize {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const ::ryml::EmitType_e &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const ::ryml::EmitType_e &, const owner_t &>>
   constexpr auto fru_format(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_format(std::declval<Result>())) {
-    return this->fru_format(Result(compat::invoke(std::move(update.function),
+    return this->fru_format(compat::invoke(std::move(update.function),
       this->derived().format,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Update `.format`, consuming this binding. */
@@ -581,19 +590,20 @@ struct fru_for_serialize {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, ::ryml::EmitType_e &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, ::ryml::EmitType_e &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_format(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_format(std::declval<Result>())) {
-    return std::move(*this).fru_format(Result(compat::invoke(
+    return std::move(*this).fru_format(compat::invoke(
       std::move(update.function),
       std::move(this->derived().format),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /// (QoL) Update `.select_mapping` in one expression.
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value))
   constexpr auto fru_select_mapping(
     Value &&value) const & -> serialize_t<compat::decay_t<Value &&>> {
     return {
@@ -608,19 +618,19 @@ struct fru_for_serialize {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const SelectMapping &, const owner_t &>>
   constexpr auto fru_select_mapping(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_select_mapping(std::declval<Result>())) {
-    return this->fru_select_mapping(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_select_mapping(compat::invoke(std::move(update.function),
       this->derived().select_mapping,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Update `.select_mapping`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()))
+    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
+      && std::is_constructible<compat::decay_t<Value>, Value &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     Value &&value) && -> serialize_t<compat::decay_t<Value &&>> {
     return {
@@ -635,15 +645,15 @@ struct fru_for_serialize {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, SelectMapping &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_select_mapping(std::declval<Result>())) {
-    return std::move(*this).fru_select_mapping(Result(compat::invoke(
+    return std::move(*this).fru_select_mapping(compat::invoke(
       std::move(update.function),
       std::move(this->derived().select_mapping),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
@@ -665,42 +675,39 @@ struct fru_for_serialize {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const serialize_config_t &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const serialize_config_t &, const owner_t &>>
   constexpr auto fru_config(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_config(std::declval<Result>())) {
-    return this->fru_config(Result(compat::invoke(std::move(update.function),
+    return this->fru_config(compat::invoke(std::move(update.function),
       this->derived().config,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
-  OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<serialize_config_t, Value &&>::value
-      && std::is_move_constructible<SelectMapping>::value))
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector = SelectMapping),
+    (std::is_move_constructible<Selector>::value))
   OMNI_CPP14_CONSTEXPR auto fru_config(
-    Value &&value) && -> serialize_t<SelectMapping> {
+    serialize_config_t value) && -> serialize_t<SelectMapping> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       /*format=*/this->derived().format,
       /*select_mapping=*/std::move(this->derived().select_mapping),
-      /*config=*/
-      std::forward<Value>(value),
+      /*config=*/value,
     };
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, serialize_config_t &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, serialize_config_t &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_config(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_config(std::declval<Result>())) {
-    return std::move(*this).fru_config(Result(compat::invoke(
+    return std::move(*this).fru_config(compat::invoke(
       std::move(update.function),
       std::move(this->derived().config),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:

@@ -52,14 +52,13 @@ struct fru_for_enum_policy {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const NameOverrides &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const NameOverrides &, const owner_t &>>
   constexpr auto fru_name_overrides(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_name_overrides(std::declval<Result>())) {
-    return this->fru_name_overrides(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_name_overrides(compat::invoke(std::move(update.function),
       this->derived().name_overrides,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .name_overrides; other members are moved. */
@@ -79,15 +78,15 @@ struct fru_for_enum_policy {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, NameOverrides &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, NameOverrides &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_name_overrides(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_name_overrides(std::declval<Result>())) {
-    return std::move(*this).fru_name_overrides(Result(compat::invoke(
+    return std::move(*this).fru_name_overrides(compat::invoke(
       std::move(update.function),
       std::move(this->derived().name_overrides),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of .aliases_by_name; other members are copied. */
@@ -107,42 +106,42 @@ struct fru_for_enum_policy {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const AliasesByName &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const AliasesByName &, const owner_t &>>
   constexpr auto fru_aliases_by_name(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_aliases_by_name(std::declval<Result>())) {
-    return this->fru_aliases_by_name(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_aliases_by_name(compat::invoke(std::move(update.function),
       this->derived().aliases_by_name,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .aliases_by_name; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_aliases_by_name(
-    Value &&value) && -> enum_policy_t<NameOverrides, compat::decay_t<Value>> {
+    Value value) && -> enum_policy_t<NameOverrides, Value> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       std::move(this->derived().name_overrides),
-      std::forward<Value>(value),
+      std::move_if_noexcept(value),
     };
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, AliasesByName &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, AliasesByName &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_aliases_by_name(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_aliases_by_name(std::declval<Result>())) {
-    return std::move(*this).fru_aliases_by_name(Result(compat::invoke(
+    return std::move(*this).fru_aliases_by_name(compat::invoke(
       std::move(update.function),
       std::move(this->derived().aliases_by_name),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -201,14 +200,13 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const FilterFields &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const FilterFields &, const owner_t &>>
   constexpr auto fru_filter_fields(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_filter_fields(std::declval<Result>())) {
-    return this->fru_filter_fields(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_filter_fields(compat::invoke(std::move(update.function),
       this->derived().filter_fields,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .filter_fields; other members are moved. */
@@ -238,14 +236,14 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, FilterFields &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, FilterFields &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_filter_fields(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_filter_fields(std::declval<Result>())) {
-    return std::move(*this).fru_filter_fields(Result(compat::invoke(
+    return std::move(*this).fru_filter_fields(compat::invoke(
       std::move(update.function),
       std::move(this->derived().filter_fields),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of .name_overrides; other members are copied. */
@@ -275,35 +273,35 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const NameOverrides &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const NameOverrides &, const owner_t &>>
   constexpr auto fru_name_overrides(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_name_overrides(std::declval<Result>())) {
-    return this->fru_name_overrides(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_name_overrides(compat::invoke(std::move(update.function),
       this->derived().name_overrides,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .name_overrides; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
       && std::is_constructible<DefaultsByName, DefaultsByName &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_name_overrides(
-    Value &&value) && -> record_policy_t<FilterFields,
-    compat::decay_t<Value>,
+    Value value) && -> record_policy_t<FilterFields,
+    Value,
     AliasesByName,
     ValidateFields,
     Finalize,
     KeepNulls,
     DefaultsByName> {
     return make_policy(std::move(this->derived().filter_fields),
-      std::forward<Value>(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
@@ -312,15 +310,15 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, NameOverrides &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, NameOverrides &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_name_overrides(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_name_overrides(std::declval<Result>())) {
-    return std::move(*this).fru_name_overrides(Result(compat::invoke(
+    return std::move(*this).fru_name_overrides(compat::invoke(
       std::move(update.function),
       std::move(this->derived().name_overrides),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of .aliases_by_name; other members are copied. */
@@ -350,36 +348,36 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const AliasesByName &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const AliasesByName &, const owner_t &>>
   constexpr auto fru_aliases_by_name(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_aliases_by_name(std::declval<Result>())) {
-    return this->fru_aliases_by_name(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_aliases_by_name(compat::invoke(std::move(update.function),
       this->derived().aliases_by_name,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .aliases_by_name; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
       && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
       && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_aliases_by_name(
-    Value &&value) && -> record_policy_t<FilterFields,
+    Value value) && -> record_policy_t<FilterFields,
     NameOverrides,
-    compat::decay_t<Value>,
+    Value,
     ValidateFields,
     Finalize,
     KeepNulls,
     DefaultsByName> {
     return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().name_overrides),
-      std::forward<Value>(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
@@ -387,15 +385,15 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, AliasesByName &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, AliasesByName &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_aliases_by_name(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_aliases_by_name(std::declval<Result>())) {
-    return std::move(*this).fru_aliases_by_name(Result(compat::invoke(
+    return std::move(*this).fru_aliases_by_name(compat::invoke(
       std::move(update.function),
       std::move(this->derived().aliases_by_name),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of .validate_fields; other members are copied. */
@@ -425,52 +423,52 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const ValidateFields &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const ValidateFields &, const owner_t &>>
   constexpr auto fru_validate_fields(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_validate_fields(std::declval<Result>())) {
-    return this->fru_validate_fields(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_validate_fields(compat::invoke(std::move(update.function),
       this->derived().validate_fields,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .validate_fields; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
       && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
       && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_validate_fields(
-    Value &&value) && -> record_policy_t<FilterFields,
+    Value value) && -> record_policy_t<FilterFields,
     NameOverrides,
     AliasesByName,
-    compat::decay_t<Value>,
+    Value,
     Finalize,
     KeepNulls,
     DefaultsByName> {
     return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().name_overrides),
       std::move(this->derived().aliases_by_name),
-      std::forward<Value>(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
       std::move(this->derived().defaults_by_name));
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, ValidateFields &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, ValidateFields &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_validate_fields(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_validate_fields(std::declval<Result>())) {
-    return std::move(*this).fru_validate_fields(Result(compat::invoke(
+    return std::move(*this).fru_validate_fields(compat::invoke(
       std::move(update.function),
       std::move(this->derived().validate_fields),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of .finalize; other members are copied. */
@@ -500,50 +498,50 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const Finalize &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const Finalize &, const owner_t &>>
   constexpr auto fru_finalize(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_finalize(std::declval<Result>())) {
-    return this->fru_finalize(Result(compat::invoke(std::move(update.function),
+    return this->fru_finalize(compat::invoke(std::move(update.function),
       this->derived().finalize,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .finalize; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
       && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
       && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_finalize(
-    Value &&value) && -> record_policy_t<FilterFields,
+    Value value) && -> record_policy_t<FilterFields,
     NameOverrides,
     AliasesByName,
     ValidateFields,
-    compat::decay_t<Value>,
+    Value,
     KeepNulls,
     DefaultsByName> {
     return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().name_overrides),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
-      std::forward<Value>(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().keep_nulls),
       std::move(this->derived().defaults_by_name));
   }
 
   template <typename F,
-    typename Result =
-      compat::decay_t<compat::invoke_result_t<F, Finalize &&, const owner_t &>>>
+    typename Result = compat::invoke_result_t<F, Finalize &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_finalize(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_finalize(std::declval<Result>())) {
-    return std::move(*this).fru_finalize(Result(compat::invoke(
+    return std::move(*this).fru_finalize(compat::invoke(
       std::move(update.function),
       std::move(this->derived().finalize),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of .keep_nulls; other members are copied. */
@@ -574,20 +572,20 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const KeepNulls &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const KeepNulls &, const owner_t &>>
   constexpr auto fru_keep_nulls(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_keep_nulls(std::declval<Result>())) {
-    return this->fru_keep_nulls(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_keep_nulls(compat::invoke(std::move(update.function),
       this->derived().keep_nulls,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .keep_nulls; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
@@ -595,31 +593,30 @@ struct record_policy_updates {
       && std::is_constructible<DefaultsByName, DefaultsByName &&>::value
       && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_keep_nulls(
-    Value &&value) && -> record_policy_t<FilterFields,
+    Value value) && -> record_policy_t<FilterFields,
     NameOverrides,
     AliasesByName,
     ValidateFields,
     Finalize,
-    compat::decay_t<Value>,
+    Value,
     DefaultsByName> {
     return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().name_overrides),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
-      std::forward<Value>(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().defaults_by_name));
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, KeepNulls &&, const owner_t &>>>
+    typename Result = compat::invoke_result_t<F, KeepNulls &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_keep_nulls(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_keep_nulls(std::declval<Result>())) {
-    return std::move(*this).fru_keep_nulls(Result(compat::invoke(
+    return std::move(*this).fru_keep_nulls(compat::invoke(
       std::move(update.function),
       std::move(this->derived().keep_nulls),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of .defaults_by_name; other members are copied. */
@@ -649,52 +646,52 @@ struct record_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const DefaultsByName &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const DefaultsByName &, const owner_t &>>
   constexpr auto fru_defaults_by_name(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_defaults_by_name(std::declval<Result>())) {
-    return this->fru_defaults_by_name(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_defaults_by_name(compat::invoke(std::move(update.function),
       this->derived().defaults_by_name,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .defaults_by_name; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
       && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_defaults_by_name(
-    Value &&value) && -> record_policy_t<FilterFields,
+    Value value) && -> record_policy_t<FilterFields,
     NameOverrides,
     AliasesByName,
     ValidateFields,
     Finalize,
     KeepNulls,
-    compat::decay_t<Value>> {
+    Value> {
     return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().name_overrides),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
-      std::forward<Value>(value));
+      std::move_if_noexcept(value));
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, DefaultsByName &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, DefaultsByName &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_defaults_by_name(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_defaults_by_name(std::declval<Result>())) {
-    return std::move(*this).fru_defaults_by_name(Result(compat::invoke(
+    return std::move(*this).fru_defaults_by_name(compat::invoke(
       std::move(update.function),
       std::move(this->derived().defaults_by_name),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -762,14 +759,13 @@ struct fru_for_range_policy {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const KeepNulls &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const KeepNulls &, const owner_t &>>
   constexpr auto fru_keep_nulls(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_keep_nulls(std::declval<Result>())) {
-    return this->fru_keep_nulls(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_keep_nulls(compat::invoke(std::move(update.function),
       this->derived().keep_nulls,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming .keep_nulls. */
@@ -787,14 +783,13 @@ struct fru_for_range_policy {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, KeepNulls &&, const owner_t &>>>
+    typename Result = compat::invoke_result_t<F, KeepNulls &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_keep_nulls(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_keep_nulls(std::declval<Result>())) {
-    return std::move(*this).fru_keep_nulls(Result(compat::invoke(
+    return std::move(*this).fru_keep_nulls(compat::invoke(
       std::move(update.function),
       std::move(this->derived().keep_nulls),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:

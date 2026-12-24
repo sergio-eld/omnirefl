@@ -91,8 +91,9 @@ constexpr auto constant(Value &&value)
 
 /** A transformation for a functional record update.
  * Member overloads take the wrapper by value and consume its callable.
- * They materialize the result before delegating to replacement because
- * a callback can return a reference to a sibling about to be moved. */
+ * An rvalue update takes the replacement by value when earlier members
+ * will be moved first. Both direct values and callback results can refer
+ * to those members. */
 template <typename F>
 struct over_t final {
   F function;

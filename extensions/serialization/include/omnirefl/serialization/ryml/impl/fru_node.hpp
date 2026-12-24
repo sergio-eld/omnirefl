@@ -56,14 +56,13 @@ struct fru_for_map_string_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>
   constexpr auto fru_with_node_check(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_with_node_check(std::declval<Result>())) {
-    return this->fru_with_node_check(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_with_node_check(compat::invoke(std::move(update.function),
       this->derived().with_node_check,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming .with_node_check. */
@@ -82,15 +81,15 @@ struct fru_for_map_string_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_with_node_check(std::declval<Result>())) {
-    return std::move(*this).fru_with_node_check(Result(compat::invoke(
+    return std::move(*this).fru_with_node_check(compat::invoke(
       std::move(update.function),
       std::move(this->derived().with_node_check),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -125,14 +124,13 @@ struct fru_for_map_boolean_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>
   constexpr auto fru_with_node_check(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_with_node_check(std::declval<Result>())) {
-    return this->fru_with_node_check(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_with_node_check(compat::invoke(std::move(update.function),
       this->derived().with_node_check,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming .with_node_check. */
@@ -151,15 +149,15 @@ struct fru_for_map_boolean_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_with_node_check(std::declval<Result>())) {
-    return std::move(*this).fru_with_node_check(Result(compat::invoke(
+    return std::move(*this).fru_with_node_check(compat::invoke(
       std::move(update.function),
       std::move(this->derived().with_node_check),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -194,14 +192,13 @@ struct fru_for_map_integer_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>
   constexpr auto fru_with_node_check(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_with_node_check(std::declval<Result>())) {
-    return this->fru_with_node_check(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_with_node_check(compat::invoke(std::move(update.function),
       this->derived().with_node_check,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming .with_node_check. */
@@ -220,15 +217,15 @@ struct fru_for_map_integer_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_with_node_check(std::declval<Result>())) {
-    return std::move(*this).fru_with_node_check(Result(compat::invoke(
+    return std::move(*this).fru_with_node_check(compat::invoke(
       std::move(update.function),
       std::move(this->derived().with_node_check),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -263,14 +260,13 @@ struct fru_for_map_number_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>
   constexpr auto fru_with_node_check(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_with_node_check(std::declval<Result>())) {
-    return this->fru_with_node_check(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_with_node_check(compat::invoke(std::move(update.function),
       this->derived().with_node_check,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming .with_node_check. */
@@ -289,15 +285,15 @@ struct fru_for_map_number_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_with_node_check(std::declval<Result>())) {
-    return std::move(*this).fru_with_node_check(Result(compat::invoke(
+    return std::move(*this).fru_with_node_check(compat::invoke(
       std::move(update.function),
       std::move(this->derived().with_node_check),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -332,14 +328,13 @@ struct fru_for_map_arithmetic_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>
   constexpr auto fru_with_node_check(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_with_node_check(std::declval<Result>())) {
-    return this->fru_with_node_check(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_with_node_check(compat::invoke(std::move(update.function),
       this->derived().with_node_check,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming .with_node_check. */
@@ -358,15 +353,15 @@ struct fru_for_map_arithmetic_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_with_node_check(std::declval<Result>())) {
-    return std::move(*this).fru_with_node_check(Result(compat::invoke(
+    return std::move(*this).fru_with_node_check(compat::invoke(
       std::move(update.function),
       std::move(this->derived().with_node_check),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -401,14 +396,13 @@ struct fru_for_map_range_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>
   constexpr auto fru_with_node_check(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_with_node_check(std::declval<Result>())) {
-    return this->fru_with_node_check(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_with_node_check(compat::invoke(std::move(update.function),
       this->derived().with_node_check,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming .with_node_check. */
@@ -427,15 +421,15 @@ struct fru_for_map_range_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_with_node_check(std::declval<Result>())) {
-    return std::move(*this).fru_with_node_check(Result(compat::invoke(
+    return std::move(*this).fru_with_node_check(compat::invoke(
       std::move(update.function),
       std::move(this->derived().with_node_check),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -470,14 +464,13 @@ struct fru_for_map_value_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>
   constexpr auto fru_with_node_check(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_with_node_check(std::declval<Result>())) {
-    return this->fru_with_node_check(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_with_node_check(compat::invoke(std::move(update.function),
       this->derived().with_node_check,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming .with_node_check. */
@@ -496,15 +489,15 @@ struct fru_for_map_value_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_with_node_check(std::declval<Result>())) {
-    return std::move(*this).fru_with_node_check(Result(compat::invoke(
+    return std::move(*this).fru_with_node_check(compat::invoke(
       std::move(update.function),
       std::move(this->derived().with_node_check),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:

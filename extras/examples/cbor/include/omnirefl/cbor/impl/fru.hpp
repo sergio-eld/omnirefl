@@ -38,14 +38,13 @@ struct select_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const SelectPolicy &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const SelectPolicy &, const owner_t &>>
   constexpr auto fru_select_policy(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_select_policy(std::declval<Result>())) {
-    return this->fru_select_policy(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_select_policy(compat::invoke(std::move(update.function),
       static_cast<const owner_t &>(*this).select_policy,
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Return a binding with a new selector, consuming the source. */
@@ -63,14 +62,14 @@ struct select_policy_updates {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, SelectPolicy &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, SelectPolicy &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_select_policy(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_select_policy(std::declval<Result>())) {
-    return std::move(*this).fru_select_policy(Result(compat::invoke(
+    return std::move(*this).fru_select_policy(compat::invoke(
       std::move(update.function),
       std::move(static_cast<owner_t &>(*this).select_policy),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 };
 
