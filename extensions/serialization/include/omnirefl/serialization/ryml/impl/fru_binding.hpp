@@ -5,6 +5,7 @@
 
 #include <omnirefl/compat.hpp>
 #include <omnirefl/functional.hpp>
+#include <omnirefl/serialization/ryml/state.hpp>
 
 // RapidYAML: third-party JSON/YAML backend.
 #include <ryml.hpp>
@@ -14,8 +15,6 @@
 
 namespace omni {
 namespace ryml {
-
-struct serialize_config_t;
 
 template <typename Config, typename SelectMapping>
 struct map_by_schema_t;
@@ -125,7 +124,8 @@ struct fru_for_map_by_schema {
   /** (QoL) Update `.select_mapping`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_move_constructible<Config>::value))
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     Value value) && -> map_by_schema_t<Config, Value> {
@@ -135,7 +135,7 @@ struct fru_for_map_by_schema {
 #endif
       /*config=*/std::move(this->derived().config),
       /*select_mapping=*/
-      std::move(value),
+      std::move_if_noexcept(value),
     };
   }
 
@@ -253,7 +253,8 @@ struct fru_for_deserialize {
   /** (QoL) Update `.select_mapping`, consuming this binding. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_move_constructible<Config>::value))
   OMNI_CPP14_CONSTEXPR auto fru_select_mapping(
     Value value) && -> deserialize_t<Config, Value> {
@@ -263,7 +264,7 @@ struct fru_for_deserialize {
 #endif
       /*config=*/std::move(this->derived().config),
       /*select_mapping=*/
-      std::move(value),
+      std::move_if_noexcept(value),
     };
   }
 
@@ -378,19 +379,16 @@ struct fru_for_as_owning_tree {
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
-  OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<serialize_config_t, Value &&>::value
-      && std::is_move_constructible<SelectMapping>::value))
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector = SelectMapping),
+    (std::is_move_constructible<Selector>::value))
   OMNI_CPP14_CONSTEXPR auto fru_config(
-    Value value) && -> as_owning_tree_t<SelectMapping> {
+    serialize_config_t value) && -> as_owning_tree_t<SelectMapping> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       /*select_mapping=*/std::move(this->derived().select_mapping),
-      /*config=*/
-      std::move(value),
+      /*config=*/value,
     };
   }
 
@@ -504,19 +502,16 @@ struct fru_for_as_ref_tree {
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
-  OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<serialize_config_t, Value &&>::value
-      && std::is_move_constructible<SelectMapping>::value))
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector = SelectMapping),
+    (std::is_move_constructible<Selector>::value))
   OMNI_CPP14_CONSTEXPR auto fru_config(
-    Value value) && -> as_ref_tree_t<SelectMapping> {
+    serialize_config_t value) && -> as_ref_tree_t<SelectMapping> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       /*select_mapping=*/std::move(this->derived().select_mapping),
-      /*config=*/
-      std::move(value),
+      /*config=*/value,
     };
   }
 
@@ -690,20 +685,17 @@ struct fru_for_serialize {
   }
 
   /** (QoL) Functional update of the shared serialization policy. */
-  OMNI_CONSTRAINED_TEMPLATE((typename Value),
-    (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<serialize_config_t, Value &&>::value
-      && std::is_move_constructible<SelectMapping>::value))
+  OMNI_CONSTRAINED_TEMPLATE((typename Selector = SelectMapping),
+    (std::is_move_constructible<Selector>::value))
   OMNI_CPP14_CONSTEXPR auto fru_config(
-    Value value) && -> serialize_t<SelectMapping> {
+    serialize_config_t value) && -> serialize_t<SelectMapping> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*base=*/{},
 #endif
       /*format=*/this->derived().format,
       /*select_mapping=*/std::move(this->derived().select_mapping),
-      /*config=*/
-      std::move(value),
+      /*config=*/value,
     };
   }
 

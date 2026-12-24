@@ -54,7 +54,8 @@ struct fru_for_config {
   /** Update `.transform_diagnostics`, consuming this configuration. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value))
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)))
   // C++11 constexpr member functions are implicitly const, preventing moves.
   OMNI_CPP14_CONSTEXPR auto fru_transform_diagnostics(
     Value value) && -> config_t<Value> {
@@ -64,7 +65,7 @@ struct fru_for_config {
 #endif
       std::move(this->derived().error_policy),
       /*transform_diagnostics=*/
-      std::move(value),
+      std::move_if_noexcept(value),
     };
   }
 

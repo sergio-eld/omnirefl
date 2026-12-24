@@ -165,7 +165,8 @@ struct message_policy_updates {
   /** (QoL) Functional update consuming .field_numbers. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<RecordPolicy, RecordPolicy &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_field_numbers(
     Value value) && -> message_policy_t<RecordPolicy, Value> {
@@ -174,7 +175,7 @@ struct message_policy_updates {
       /*fru_base=*/{},
 #endif
       std::move(this->derived().record),
-      std::move(value),
+      std::move_if_noexcept(value),
     };
   }
 

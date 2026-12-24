@@ -118,7 +118,8 @@ struct fru_for_enum_policy {
   /** (QoL) Functional update of .aliases_by_name; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<NameOverrides, NameOverrides &&>::value))
   OMNI_CPP14_CONSTEXPR auto fru_aliases_by_name(
     Value value) && -> enum_policy_t<NameOverrides, Value> {
@@ -127,7 +128,7 @@ struct fru_for_enum_policy {
       /*base=*/{},
 #endif
       std::move(this->derived().name_overrides),
-      std::move(value),
+      std::move_if_noexcept(value),
     };
   }
 
@@ -284,7 +285,8 @@ struct record_policy_updates {
   /** (QoL) Functional update of .name_overrides; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
@@ -299,7 +301,7 @@ struct record_policy_updates {
     KeepNulls,
     DefaultsByName> {
     return make_policy(std::move(this->derived().filter_fields),
-      std::move(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
@@ -358,7 +360,8 @@ struct record_policy_updates {
   /** (QoL) Functional update of .aliases_by_name; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
@@ -374,7 +377,7 @@ struct record_policy_updates {
     DefaultsByName> {
     return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().name_overrides),
-      std::move(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
@@ -432,7 +435,8 @@ struct record_policy_updates {
   /** (QoL) Functional update of .validate_fields; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<Finalize, Finalize &&>::value
@@ -449,7 +453,7 @@ struct record_policy_updates {
     return make_policy(std::move(this->derived().filter_fields),
       std::move(this->derived().name_overrides),
       std::move(this->derived().aliases_by_name),
-      std::move(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
       std::move(this->derived().defaults_by_name));
@@ -506,7 +510,8 @@ struct record_policy_updates {
   /** (QoL) Functional update of .finalize; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
@@ -524,7 +529,7 @@ struct record_policy_updates {
       std::move(this->derived().name_overrides),
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
-      std::move(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().keep_nulls),
       std::move(this->derived().defaults_by_name));
   }
@@ -579,7 +584,8 @@ struct record_policy_updates {
   /** (QoL) Functional update of .keep_nulls; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
@@ -599,7 +605,7 @@ struct record_policy_updates {
       std::move(this->derived().aliases_by_name),
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
-      std::move(value),
+      std::move_if_noexcept(value),
       std::move(this->derived().defaults_by_name));
   }
 
@@ -652,7 +658,8 @@ struct record_policy_updates {
   /** (QoL) Functional update of .defaults_by_name; other members are moved. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_constructible<FilterFields, FilterFields &&>::value
       && std::is_constructible<AliasesByName, AliasesByName &&>::value
       && std::is_constructible<ValidateFields, ValidateFields &&>::value
@@ -672,7 +679,7 @@ struct record_policy_updates {
       std::move(this->derived().validate_fields),
       std::move(this->derived().finalize),
       std::move(this->derived().keep_nulls),
-      std::move(value));
+      std::move_if_noexcept(value));
   }
 
   template <typename F,

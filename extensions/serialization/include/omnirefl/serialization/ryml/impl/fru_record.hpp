@@ -111,7 +111,8 @@ struct fru_for_map_object_node {
   /** (QoL) Functional update of .with_node_check, moving the policy. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_move_constructible<Value>::value
+      && (std::is_move_constructible<Value>::value
+        || std::is_copy_constructible<Value>::value)
       && std::is_move_constructible<Policy>::value))
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     Value value) && -> map_object_node_t<Policy, Value> {
@@ -121,7 +122,7 @@ struct fru_for_map_object_node {
       /*depth_base=*/{},
 #endif
       std::move(this->derived().policy),
-      std::move(value),
+      std::move_if_noexcept(value),
     };
   }
 
