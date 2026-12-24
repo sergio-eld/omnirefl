@@ -50,6 +50,8 @@ if(NOT TARGET ryml::ryml)
     endif()
 
     FetchContent_Declare(rapidyaml
+        # Older Makefile generators do not notice changed patch commands.
+        STAMP_DIR "${FETCHCONTENT_BASE_DIR}/rapidyaml-surrogate-pairs-stamp"
         # The source release includes vendored c4core and CMake helpers.
         URL https://github.com/biojppm/rapidyaml/releases/download/v0.16.0/rapidyaml.v0.16.0.src.tgz
         URL_HASH SHA256=a0ce80a8f4211580c8703e57acb813a28ca6ec80908f6eb926be94be8e98d39d

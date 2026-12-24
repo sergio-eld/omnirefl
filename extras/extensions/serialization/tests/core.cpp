@@ -31,6 +31,13 @@ TEST(mapping_core, returns_syntax_errors_without_throwing) {
     EXPECT_FALSE(result.error().empty());
 }
 
+TEST(mapping_core, decodes_surrogate_pairs_and_rejects_lone_surrogates) {
+  const auto tree = omni::ryml::core::parse(R"("\uD834\uDD1E")");
+  ASSERT_TRUE(tree);
+  EXPECT_EQ(tree->crootref().val(), c4::csubstr("\xf0\x9d\x84\x9e"));
+  EXPECT_FALSE(omni::ryml::core::parse(R"("\uD834")"));
+}
+
 TEST(mapping_core, reports_escaped_keys_and_sequence_positions) {
   const auto tree = omni::ryml::core::parse(
     R"({"outer/name": [0, {"~reading": []}]})");

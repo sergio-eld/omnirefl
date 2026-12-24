@@ -9,6 +9,10 @@
  * Text values and object keys passed to as_json and as_yaml must be valid
  * UTF-8. Serialization does not validate their encoding.
  *
+ * When Omnirefl fetches RapidYAML, it patches the parser to decode escaped
+ * UTF-16 surrogate pairs and reject unpaired surrogates. An existing
+ * ryml::ryml target supplies its own parser unchanged.
+ *
  * This header supplies the complete public interface, including configuration,
  * read/write states, and default type mappings. core::parse and map_by_schema
  * support composing parsing and schema-driven mapping explicitly. Entry points
