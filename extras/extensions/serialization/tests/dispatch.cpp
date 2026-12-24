@@ -49,6 +49,14 @@ struct my_string {
   }
 };
 
+struct wrapped_number {
+  unsigned short value;
+
+  bool operator==(const wrapped_number &other) const {
+    return this->value == other.value;
+  }
+};
+
 struct immutable_number {
   const int value;
 
@@ -180,15 +188,13 @@ struct omni::ryml::cp::to_type_t<immutable_number> {
 };
 
 template <>
-struct omni::ryml::cp::to_type_t<unsigned short> {
+struct omni::ryml::cp::to_type_t<wrapped_number> {
   template <typename State>
-  auto operator()(State state,
-    ::ryml::ConstNodeRef node,
-    unsigned short *into) const
-    -> omni::ryml::with_diagnostics_t<omni::compat::monostate> {
+  auto operator()(State state, ::ryml::ConstNodeRef node, wrapped_number *into)
+    const -> omni::ryml::with_diagnostics_t<omni::compat::monostate> {
     return omni::ryml::map_integer_node(std::move(state),
       node.is_seq() && 1 == node.num_children() ? node[0] : node,
-      into);
+      &into->value);
   }
 };
 
@@ -372,18 +378,19 @@ TEST(mapping_dispatch, deserializes_an_immutable_value) {
   EXPECT_TRUE(result.diagnostics.issues.empty());
 }
 
-TEST(mapping_dispatch, fundamental_registration_applies_at_the_root) {
-  const auto result = serialization_test::deserialize(
-    omni::type_t<unsigned short>{}, "[7]");
+TEST(mapping_dispatch, wrapper_registration_applies_at_the_root) {
+  const auto result =
+    serialization_test::deserialize(omni::type_t<wrapped_number>{}, "[7]");
 
-  EXPECT_EQ(7, result.value);
+  EXPECT_EQ(wrapped_number{7}, result.value);
   EXPECT_TRUE(result.diagnostics.issues.empty());
 }
 
-TEST(mapping_dispatch, fundamental_registration_applies_inside_sequences) {
+TEST(mapping_dispatch, wrapper_registration_applies_inside_sequences) {
   const auto result = serialization_test::deserialize(
-    omni::type_t<std::vector<unsigned short>>{}, "[[7], [42]]");
-  const std::vector<unsigned short> expected{7, 42};
+    omni::type_t<std::vector<wrapped_number>>{},
+    "[[7], [42]]");
+  const std::vector<wrapped_number> expected{{7}, {42}};
 
   EXPECT_EQ(expected, result.value);
   EXPECT_TRUE(result.diagnostics.issues.empty());

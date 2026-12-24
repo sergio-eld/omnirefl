@@ -110,6 +110,7 @@ endforeach()
 # These targets compile only when CTest requests the expected failure.
 foreach(_standard IN LISTS _supported_cpp_standards)
     set(_negative_cases missing_mapping ambiguous_variant
+        fundamental_reader fundamental_writer
         overlapping_enum_aliases duplicate_enum_alias_keys
         nonstatic_enum_alias_key nonstatic_enum_alias
         enum_alias_primary_collision enum_alias_override_collision
@@ -131,6 +132,8 @@ foreach(_standard IN LISTS _supported_cpp_standards)
         target_link_libraries(${_target} PRIVATE omni::serialization)
         # Policy-only failures must be checked by the native compiler.
         if(_case STREQUAL "missing_mapping"
+            OR _case STREQUAL "fundamental_reader"
+            OR _case STREQUAL "fundamental_writer"
             OR _case STREQUAL "ambiguous_variant"
             OR _case STREQUAL "conflicting_mapping"
             OR _case STREQUAL "enum_alias_bound_collision"
@@ -146,6 +149,12 @@ foreach(_standard IN LISTS _supported_cpp_standards)
         endif()
         if(_case STREQUAL "missing_mapping")
             set(_message "No node mapping: specialize")
+        elseif(_case STREQUAL "fundamental_reader")
+            set(_message
+                "Use local select_mapping for custom fundamental type reads")
+        elseif(_case STREQUAL "fundamental_writer")
+            set(_message
+                "Use local select_mapping for custom fundamental type writes")
         elseif(_case STREQUAL "ambiguous_variant")
             set(_message "Ambiguous variant alternatives")
         elseif(_case STREQUAL "overlapping_enum_aliases"

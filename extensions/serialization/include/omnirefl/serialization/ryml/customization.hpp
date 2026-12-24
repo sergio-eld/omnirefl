@@ -18,7 +18,8 @@
 namespace omni {
 namespace ryml {
 
-/** Customization points for C++ type mappings. */
+/** Global type mappings cannot specialize fundamental types. Use a local
+ * select_mapping callable for path-specific or operation-specific behavior. */
 namespace cp {
 
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
@@ -257,6 +258,11 @@ OMNI_CPP14_CONSTEXPR auto mapping_to_type(omni::type_t<T>)
       || traits::cp::unavailable{} == mapping_var,
     "Specialize either cp::to_type_t or cp::to_type, not both");
 
+  static_assert(!std::is_fundamental<T>::value
+      || (traits::cp::unavailable{} == mapping_t
+        && traits::cp::unavailable{} == mapping_var),
+    "Use local select_mapping for custom fundamental type reads");
+
   const detail::default_mapping_to_type<T> mapping_default{};
 
   static_assert(traits::cp::unavailable{} != mapping_t
@@ -301,6 +307,11 @@ OMNI_CPP14_CONSTEXPR auto mapping_from_type(omni::type_t<Input>)
   static_assert(traits::cp::unavailable{} == mapping_t
       || traits::cp::unavailable{} == mapping_var,
     "Specialize either cp::from_type_t or cp::from_type, not both");
+
+  static_assert(!std::is_fundamental<T>::value
+      || (traits::cp::unavailable{} == mapping_t
+        && traits::cp::unavailable{} == mapping_var),
+    "Use local select_mapping for custom fundamental type writes");
 
   const detail::default_mapping_from_type<T> mapping_default{};
 
