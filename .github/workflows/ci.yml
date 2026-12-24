@@ -1267,8 +1267,6 @@ jobs:
     # GitHub constructs the job graph before matrix outputs exist;
     # needs must list these jobs explicitly.
     needs:
-      - benchmark-cosmo
-      - benchmark-musl
       - changes
       - check-ci-policy
       - reusable-packages
@@ -1424,15 +1422,14 @@ jobs:
               name for name, job in jobs.items()
               if 'success' != job['result'] and not (
                   reused and job['result'] == 'skipped'
-                  and name.startswith(('test-package-', 'benchmark-'))) and (
+                  and name.startswith('test-package-')) and (
                   name in ('changes', 'validate-ci-matrix')
                   or (name == 'check-ci-policy'
                       and jobs['changes']['outputs'].get('check_ci_policy') == 'true')
                   or (build_sources and name == 'reusable-packages')
                   or ('check-site' == name
                       and 'pull_request' == os.environ['GITHUB_EVENT_NAME'])
-                  or (build_sources and name.startswith((
-                      'build-package-', 'test-package-', 'benchmark-')))
+                  or (build_sources and name.startswith(('build-package-', 'test-package-')))
               )
           ]
           for name, job in jobs.items():
@@ -1484,8 +1481,6 @@ jobs:
       - changes
       - required-ci
       - reusable-packages
-      - benchmark-cosmo
-      - benchmark-musl
     if: >-
       ${{ always() && ((needs.changes.outputs.full_suite == 'true'
         && 'true' == needs.changes.outputs.build_sources)
@@ -1500,11 +1495,14 @@ jobs:
           import json
           import os
           jobs = json.loads(os.environ['JOB_RESULTS'])
-          reused = bool(jobs['changes']['outputs'].get('reused_full_run_id'))
+          selection = jobs['changes']['outputs']
+          reused = bool(selection.get('reused_full_run_id'))
+          if not reused and selection.get('full_suite') != 'true':
+              raise SystemExit('Full test suite was not selected')
           failed = [name for name, job in jobs.items()
                     if job['result'] != 'success' and not (
                         reused and job['result'] == 'skipped'
-                        and name in ('benchmark-cosmo', 'benchmark-musl', 'reusable-packages'))]
+                        and name == 'reusable-packages')]
           if failed:
               raise SystemExit('Full validation failed: ' + ', '.join(failed))
           PYTHON

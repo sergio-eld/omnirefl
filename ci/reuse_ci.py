@@ -172,7 +172,7 @@ def reusable_packages(run, full_suite, available, commit, targets):
     if full_suite and full_suite_passed(
             run['id'], available, commit, artifacts_created_at=newest):
         return True
-    # Current markers are published after package, test, and benchmark gates.
+    # Current markers are published after package and test gates.
     # Verify that exact attempt; later docs-only success validates no new bytes.
     if 'suite' in proof or 'run_attempt' in proof:
         attempt = str(proof.get('run_attempt', ''))

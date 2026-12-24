@@ -12,6 +12,8 @@ import tempfile
 import textwrap
 import unittest
 
+import yaml
+
 
 WORKFLOW = Path(__file__).resolve().parents[2] / '.github/workflows/ci.yml'
 
@@ -28,6 +30,12 @@ def run_step(name, environment, directory=None):
 
 
 class ReusedValidation(unittest.TestCase):
+    def test_queued_benchmarks_do_not_block_validation(self):
+        jobs = yaml.safe_load(WORKFLOW.read_text())['jobs']
+        for gate in ('required-ci', 'full-suite'):
+            with self.subTest(gate=gate):
+                self.assertFalse({'benchmark-cosmo', 'benchmark-musl'} & set(jobs[gate]['needs']))
+
     def test_package_reuse_decision(self):
         for name, event, full, force, rebuild, source, expected in [
             ('automatic master', 'push', False, False, False, '7', True),
@@ -62,7 +70,6 @@ class ReusedValidation(unittest.TestCase):
             ('source lookup failed', True, 'reusable-packages', False),
             ('policy failed', True, 'check-ci-policy', False),
             ('matrix failed', True, 'validate-ci-matrix', False),
-            ('benchmark failed', True, 'benchmark-cosmo', False),
         ]:
             with self.subTest(case=name):
                 jobs = {job: {'result': 'success', 'outputs': {}} for job in (
@@ -74,8 +81,7 @@ class ReusedValidation(unittest.TestCase):
                 jobs['reusable-packages']['outputs']['reuse_checks'] = str(reused).lower()
                 for job in ('test-package-linux-cosmo', 'test-package-linux-musl',
                             'test-package-macos', 'test-package-windows-cosmo',
-                            'test-package-windows-ucrt', 'benchmark-cosmo',
-                            'benchmark-musl', 'check-site'):
+                            'test-package-windows-ucrt', 'check-site'):
                     jobs[job] = {'result': 'skipped', 'outputs': {}}
                 if failure:
                     jobs[failure]['result'] = 'failure'
@@ -85,22 +91,21 @@ class ReusedValidation(unittest.TestCase):
                                  result.stdout + result.stderr)
 
     def test_full_gate_needs_green_full_coverage(self):
-        for name, reused, benchmarks, failure, allowed in [
-            ('reused full', True, 'skipped', None, True),
-            ('fresh full', False, 'success', None, True),
-            ('smoke is not full', False, 'skipped', None, False),
-            ('package validation failed', True, 'skipped', 'required-ci', False),
-            ('selection failed', True, 'skipped', 'changes', False),
-            ('benchmark failed', True, 'failure', None, False),
+        for name, reused, full, failure, allowed in [
+            ('reused full', True, False, None, True),
+            ('fresh full', False, True, None, True),
+            ('smoke is not full', False, False, None, False),
+            ('package validation failed', True, False, 'required-ci', False),
+            ('selection failed', True, False, 'changes', False),
         ]:
             with self.subTest(case=name):
                 jobs = {
                     'changes': {'result': 'success', 'outputs': {
                         'build_sources': 'true',
+                        'full_suite': str(full).lower(),
                         'reused_full_run_id': '7' if reused else ''}},
                     'required-ci': {'result': 'success'},
-                    'benchmark-cosmo': {'result': benchmarks},
-                    'benchmark-musl': {'result': benchmarks},
+                    'reusable-packages': {'result': 'skipped' if reused else 'success'},
                 }
                 if failure:
                     jobs[failure]['result'] = 'failure'
