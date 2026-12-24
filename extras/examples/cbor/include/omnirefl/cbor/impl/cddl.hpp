@@ -154,8 +154,9 @@ struct cddl_schema {
         }
         if (Input) {
           bool known = true;
+          constexpr mapping::detail::no_callback absent{};
           integer_checks{type, known}(
-            omni::lookup_dict(this->policy.validate_fields, field, nullptr));
+            omni::lookup_dict(this->policy.validate_fields, field, absent));
         }
       }
       this->body += type + ",\n";

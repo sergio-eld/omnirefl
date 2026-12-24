@@ -347,12 +347,15 @@ OMNI_CPP14_CONSTEXPR bool valid_field_groups(const Names &names,
   if (!unique_keys<std::tuple<Pairs...>>::value)
     return false;
   const bool present[] = {true,
-    contains_name(names, Pairs::first_type::view())...};
+    contains_name(names, omni::detail::dictionary::key_type<Pairs>::view())...};
   for (const bool found : present)
     if (!found)
       return false;
   return true;
 }
+
+// A supplied nullptr is an invalid callback, not a missing entry.
+struct no_callback {};
 
 // Reject malformed entries before instantiating key or callback lookup.
 template <typename Table>

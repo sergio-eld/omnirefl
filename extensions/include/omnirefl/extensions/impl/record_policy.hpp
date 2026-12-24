@@ -84,8 +84,9 @@ struct policy_default_for<Field, Producer, compat::void_t<
 
 // Select by name before probing a generic callback with the field type.
 template <typename Field, typename Table>
-using field_callback =
-  decltype(omni::lookup_dict(std::declval<const Table &>(), Field{}, nullptr));
+using field_callback = decltype(omni::lookup_dict(std::declval<const Table &>(),
+  Field{},
+  mapping::detail::no_callback{}));
 
 template <typename Field, typename Table>
 using has_field_default =
@@ -93,12 +94,14 @@ using has_field_default =
 
 template <typename Field, typename Table>
 using valid_field_defaults = compat::disjunction<
-  std::is_same<field_callback<Field, Table>, const std::nullptr_t &>,
+  std::is_same<field_callback<Field, Table>,
+    const mapping::detail::no_callback &>,
   has_field_default<Field, Table>>;
 
 template <typename Field, typename Table>
 using valid_field_callbacks = compat::disjunction<
-  std::is_same<field_callback<Field, Table>, const std::nullptr_t &>,
+  std::is_same<field_callback<Field, Table>,
+    const mapping::detail::no_callback &>,
   policy_validator_for<field_callback<Field, Table>, typename Field::type>>;
 
 OMNI_CONSTRAINED_TEMPLATE((typename Meta, typename Table),
@@ -106,8 +109,9 @@ OMNI_CONSTRAINED_TEMPLATE((typename Meta, typename Table),
 void apply_field_default(omni::data_member_meta_t<Meta> field,
   const Table &table,
   compat::optional<typename omni::data_member_meta_t<Meta>::type> *into) {
-  into->emplace(
-    invoke_default_producer(omni::lookup_dict(table, field, nullptr), field));
+  into->emplace(invoke_default_producer(
+    omni::lookup_dict(table, field, mapping::detail::no_callback{}),
+    field));
 }
 
 OMNI_CONSTRAINED_TEMPLATE((typename Meta, typename Table),

@@ -369,7 +369,8 @@ struct number_entries {
       compat::conjunction<std::is_integral<
         compat::remove_cvref_t<decltype(entries.second)>>...>::value,
       "Protobuf field numbers must be integral");
-    return {{{Layout::template index_of<typename Entries::first_type>(),
+    return {{{Layout::template index_of<
+                omni::detail::dictionary::key_type<Entries>>(),
       static_cast<std::uint64_t>(entries.second)}...}};
   }
 };
@@ -1756,7 +1757,7 @@ std::string validation_error(const Error &value) {
 template <>
 struct validate_with_case<false> {
   template <typename Value>
-  auto operator()(std::nullptr_t, Value *) const
+  auto operator()(mapping::detail::no_callback, Value *) const
     -> compat::expected<compat::monostate, std::string> {
     return compat::monostate{};
   }
@@ -1797,7 +1798,7 @@ struct validate_field {
     typename Field::type value = std::move(field).value();
     return validate_value<typename Field::type>::apply(this->selector, &value)
       .and_then([this, &value, field](compat::monostate) {
-        constexpr auto absent = nullptr;
+        constexpr mapping::detail::no_callback absent{};
         const auto &check = omni::lookup_dict(this->groups, field, absent);
         return validate_with_case<is_validator_for<decltype(check),
           typename Field::type>::value>{}(check, &value);

@@ -1000,7 +1000,8 @@ struct validate_with_case;
 template <>
 struct validate_with_case<false> {
   template <typename Value>
-  auto operator()(std::nullptr_t, Value *, compat::string_view) const
+  auto
+    operator()(mapping::detail::no_callback, Value *, compat::string_view) const
     -> compat::expected<compat::monostate, std::string> {
     return compat::monostate{};
   }
@@ -1046,10 +1047,10 @@ struct validate_field {
       validate_value<value_type>::apply(this->selector, std::addressof(value));
     if (!nested)
       return nested;
-    constexpr auto absent = nullptr;
+    constexpr mapping::detail::no_callback absent{};
     const auto &check = omni::lookup_dict(this->groups, field, absent);
     const auto checked = validate_with_case<is_validator_for<decltype(check),
-      value_type>::value>{}(check, &value, field.name());
+      value_type>::value>{}(check, std::addressof(value), field.name());
     if (!checked)
       return checked;
     field.set_value(std::move(value));

@@ -196,7 +196,7 @@ template <typename State, typename T>
 auto validate_record_field(State,
   ::ryml::ConstNodeRef,
   with_diagnostics_t<T> mapped,
-  std::nullptr_t) -> with_diagnostics_t<T> {
+  mapping::detail::no_callback) -> with_diagnostics_t<T> {
   return mapped;
 }
 

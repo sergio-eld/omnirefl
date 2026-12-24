@@ -407,7 +407,9 @@ bool process_record_member(Frame *frame) {
                 {}}};
           return map_record_field_value(state, node, type);
         }),
-      omni::lookup_dict(frame->policy.validate_fields, field, nullptr));
+      omni::lookup_dict(frame->policy.validate_fields,
+        field,
+        mapping::detail::no_callback{}));
     if (!present)
       for (auto &entry : mapped.diagnostics.issues) {
         if (entry.node_id != ::ryml::NONE)

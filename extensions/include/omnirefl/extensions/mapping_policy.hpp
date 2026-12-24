@@ -127,7 +127,7 @@ struct enum_policy_t final:
 /** Check static names on field entries. Leave malformed table shapes to
  * valid_record_policy so callers can still query them without a hard error. */
 template <typename Table>
-struct static_field_keys;
+struct static_field_keys: std::true_type {};
 
 template <typename... Entries>
 struct static_field_keys<std::tuple<Entries...>>:
