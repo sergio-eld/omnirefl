@@ -245,6 +245,22 @@ def wait_for_runs(args):
         wait_active()
 
 
+def remaining_macos(run, missing):
+    # A late pickup or a single-job retry can pass after Required CI recorded
+    # the gap. Neither refreshes validated-commit.json.
+    if not missing or run['event'] != 'pull_request':
+        return missing
+    try:
+        jobs = pages(f"actions/runs/{run['id']}/jobs?filter=latest", 'jobs')
+        passed = {job['name'] for job in jobs
+                  if job.get('head_sha') == run['head_sha']
+                  and job['conclusion'] == 'success'}
+    except subprocess.CalledProcessError:
+        print('::warning::Could not verify macOS retries; keeping missing tests')
+        return missing
+    return [name for name in missing if f'PR package test / {name}' not in passed]
+
+
 def find(args):
     wait_for_runs(args)
     package_run = ''
@@ -299,7 +315,7 @@ def find(args):
             if not package_run or native_full:
                 package_run = str(run['id'])
                 package_commit = source_commit
-                missing_macos = proof.get('missing_macos', [])
+                missing_macos = remaining_macos(run, proof.get('missing_macos', []))
                 build_commit = origin
                 manifest = {name: {key: available[name][key] for key in ('id', 'digest')}
                             for name in required}
