@@ -2914,14 +2914,14 @@ INSTANTIATE_TEST_SUITE_P(strings,
       "unknown_name",
       R"("missing")",
       omni::compat::unexpected<omni::json::issue_code>{
-        omni::json::issue_code::invalid_scalar,
+        omni::json::issue_code::unknown_enum_value,
       },
     },
     {
       "quoted_number",
       R"("7")",
       omni::compat::unexpected<omni::json::issue_code>{
-        omni::json::issue_code::invalid_scalar,
+        omni::json::issue_code::unknown_enum_value,
       },
     },
     {

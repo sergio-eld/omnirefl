@@ -54,7 +54,8 @@ enum class issue_code : std::uint8_t {
   warning_limit_exceeded,
   duplicate_element, //< Repeated value in a unique-element destination.
   depth_limit_exceeded, //< Traversal would exceed the configured tree depth.
-  no_matching_alternative //< No untagged variant representation matches.
+  no_matching_alternative, //< No untagged variant representation matches.
+  unknown_enum_value //< No accepted enum spelling matches the string.
 };
 
 /** Value categories used in mapping expectations and observed input.

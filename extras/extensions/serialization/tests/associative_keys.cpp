@@ -183,11 +183,11 @@ TEST(associative_keys, rejects_unknown_enum_names) {
   EXPECT_FALSE(result.value);
   EXPECT_EQ(1U, result.diagnostics.issues.size());
   if (!result.diagnostics.issues.empty())
-    EXPECT_EQ(omni::json::issue_code::invalid_scalar,
+    EXPECT_EQ(omni::json::issue_code::unknown_enum_value,
       result.diagnostics.issues.front().reason);
 
-  EXPECT_NE(std::string::npos,
-    result.diagnostics.message.find("/donkey: \"donkey\" "));
+  EXPECT_EQ("/donkey: \"donkey\" is not a recognized value",
+    result.diagnostics.message);
 }
 
 // Different spellings can decode to the same key. Existing duplicate policy
