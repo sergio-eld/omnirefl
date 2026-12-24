@@ -18,6 +18,19 @@ def select_pr(number):
         print('full_suite=' + str(full).lower(), file=output)
 
 
+def completed_jobs(run):
+    # Combined job history can time out after several matrix reruns.
+    path = f"actions/runs/{run['id']}"
+    latest = run.get('run_attempt', 1)
+    if latest == 1:
+        yield from pages(path + '/jobs?filter=all', 'jobs')
+        return
+
+    # Pin the attempts so a new rerun cannot hide the last completed one.
+    for attempt in range(latest, 0, -1):
+        yield from pages(f'{path}/attempts/{attempt}/jobs', 'jobs')
+
+
 def select():
     from reuse_ci import merged_pr_full_validations
 
@@ -53,11 +66,9 @@ def select():
                 continue
             # Job results outlive artifact retention. PR head commits alone
             # cannot stand in for their tested merge commits.
-            jobs = pages('actions/runs/' + str(run['id']) + '/jobs?filter=all',
-                         'jobs')
             validated = validated or any(
                 job['name'].split(' / ')[-1] == 'Full test suite'
-                and job['conclusion'] == 'success' for job in jobs)
+                and job['conclusion'] == 'success' for job in completed_jobs(run))
         if not validated:
             source = next(merged_pr_full_validations(revision), None)
             if source:
