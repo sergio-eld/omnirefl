@@ -310,7 +310,9 @@ bool process_record_presence(node_accumulator<State> *result,
 }
 
 // Defined after type-mapping selection is available.
-template <typename Record, std::size_t Index, typename Field, typename Frame>
+OMNI_CONSTRAINED_TEMPLATE(
+  (typename Record, std::size_t Index, typename Field, typename Frame),
+  (omni::traits::is<omni::data_member_meta_t, Field>()))
 bool process_record_member(Frame *frame);
 
 // Field types select value slots; indices pair them with the selected nodes.

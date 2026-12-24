@@ -366,7 +366,9 @@ auto map_record_field_value(const depth_exceeded &stopped,
   return read_node(stopped, node, type);
 }
 
-template <typename Record, std::size_t Index, typename Field, typename Frame>
+OMNI_CONSTRAINED_TEMPLATE_REDECL(
+  (typename Record, std::size_t Index, typename Field, typename Frame),
+  (omni::traits::is<omni::data_member_meta_t, Field>()))
 bool process_record_member(Frame *frame) {
   // REFACTORME: [high] Encapsulate these inheritance-layout casts, including
   // presence processing, behind metadata-keyed slot access. The direct casts
