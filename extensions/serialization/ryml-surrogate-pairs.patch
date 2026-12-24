@@ -1,0 +1,69 @@
+Subject: [PATCH] Decode UTF-16 surrogate pairs in double-quoted scalars
+
+Encoding each half of a surrogate pair separately produces invalid UTF-8.
+Combine adjacent high and low \u escapes before encoding the scalar value.
+Report unpaired surrogates through the existing parse error callback.
+
+diff --git a/src/c4/yml/parse_engine.def.hpp b/src/c4/yml/parse_engine.def.hpp
+--- a/src/c4/yml/parse_engine.def.hpp
++++ b/src/c4/yml/parse_engine.def.hpp
+@@ -2818,6 +2818,6 @@
+ void ParseEngine<EventHandler>::_filter_dquoted_backslash_decode(FilterProcessor &C4_RESTRICT proc, size_t sz)
+ {
+-    const size_t szp1 = sz + 1u;
+-    if C4_UNLIKELY(proc.rpos + szp1 >= proc.src.len)
++    size_t nread = sz + 1u;
++    if C4_UNLIKELY(proc.rpos + nread >= proc.src.len)
+         _c4err("codepoint requires {} hex digits. scalar pos={}", sz, proc.rpos);
+     char readbuf[8];
+@@ -2827,9 +2827,22 @@
+     if C4_UNLIKELY(!read_hex(codepoint, &codepoint_val))
+         _c4err("failed to parse codepoint. scalar pos={}", proc.rpos);
++    if C4_UNLIKELY(codepoint_val >= 0xd800u && codepoint_val <= 0xdfffu)
++    {
++        // Only adjacent \u escapes can form a UTF-16 surrogate pair.
++        if(sz != 4u || codepoint_val >= 0xdc00u)
++            _c4err("unexpected surrogate. scalar pos={}", proc.rpos);
++        const csubstr next = proc.src.sub(proc.rpos + 6u);
++        uint32_t low = {};
++        if(next.len < 6u || !next.begins_with("\\u") || !read_hex(next.sub(2u, 4u), &low)
++           || low < 0xdc00u || low > 0xdfffu)
++            _c4err("expected low surrogate. scalar pos={}", proc.rpos + 6u);
++        codepoint_val = 0x10000u + ((codepoint_val - 0xd800u) << 10u) + (low - 0xdc00u);
++        nread += 6u;
++    }
+     const size_t numbytes = decode_code_point((uint8_t*)readbuf, sizeof(readbuf), codepoint_val);
+     if C4_UNLIKELY(numbytes == 0)
+         _c4err("failed to decode code point={}", proc.rpos);
+     RYML_ASSERT_PARSE_CB_(callbacks(), numbytes <= 4, m_evt_handler->m_curr->pos);
+-    proc.translate_esc_bulk(readbuf, numbytes, /*nread*/szp1);
++    proc.translate_esc_bulk(readbuf, numbytes, nread);
+     _c4dbgfdq("utf8 after rpos={} rem=~~~{}~~~", proc.rpos, proc.src.sub(proc.rpos));
+ }
+diff --git a/test/test_scalar_dquoted.cpp b/test/test_scalar_dquoted.cpp
+--- a/test/test_scalar_dquoted.cpp
++++ b/test/test_scalar_dquoted.cpp
+@@ -855,4 +855,23 @@
+ }
+
++TEST(double_quoted, surrogate_pairs)
++{
++    const Tree t = parse_json_in_arena(R"(["\uD834\uDD1E", "\ud800\udc00\uDBFF\uDFFF!", "\\uD834\\uDD1E"])");
++    EXPECT_EQ(t[0].val(), csubstr("\xf0\x9d\x84\x9e"));
++    EXPECT_EQ(t[1].val(), csubstr("\xf0\x90\x80\x80\xf4\x8f\xbf\xbf!"));
++    EXPECT_EQ(t[2].val(), csubstr(R"(\uD834\uDD1E)"));
++}
++
++TEST(double_quoted, error_on_unpaired_surrogates)
++{
++    verify_error_is_reported("lone high", R"("\uD800")");
++    verify_error_is_reported("lone low", R"("\uDC00")");
++    verify_error_is_reported("two high", R"("\uD800\uD800")");
++    verify_error_is_reported("truncated low", R"("\uD800\uDC0")");
++    verify_error_is_reported("invalid low", R"("\uD800\uDC0G")");
++    verify_error_is_reported("escaped backslash", R"("\uD800\\uDC00")");
++    verify_error_is_reported("long escape", R"("\U0000D800\uDC00")");
++}
++
+ TEST(double_quoted, error_on_bad_utf_codepoints)
+ {

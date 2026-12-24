@@ -28,10 +28,10 @@ if(NOT TARGET tl::optional)
         # restores C++11 constexpr constructors for trivial storage.
         PATCH_COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
             -DPATCH_NAME=tl_optional-emplace.patch
-            -P "${CMAKE_CURRENT_LIST_DIR}/serialization/patch_tl_optional.cmake"
+            -P "${CMAKE_CURRENT_LIST_DIR}/serialization/apply_patch.cmake"
         COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
             -DPATCH_NAME=tl_optional-constexpr.patch
-            -P "${CMAKE_CURRENT_LIST_DIR}/serialization/patch_tl_optional.cmake")
+            -P "${CMAKE_CURRENT_LIST_DIR}/serialization/apply_patch.cmake")
     list(APPEND _extensions_dependencies tl_optional)
 endif()
 

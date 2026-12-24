@@ -32,7 +32,12 @@ if(NOT TARGET ryml::ryml)
 
     set(_serialization_ryml_patch
         PATCH_COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
-            -P "${CMAKE_CURRENT_LIST_DIR}/patch_ryml_keys.cmake")
+            -P "${CMAKE_CURRENT_LIST_DIR}/patch_ryml_keys.cmake"
+        # FIXME: [high] [external] Drop this patch once RapidYAML decodes
+        # escaped UTF-16 pairs and rejects unpaired surrogates.
+        COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
+            -DPATCH_NAME=ryml-surrogate-pairs.patch
+            -P "${CMAKE_CURRENT_LIST_DIR}/apply_patch.cmake")
     # c4core assumes every C++20 standard library provides <span>.
     if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
         _serialization_check_cxx20_span(_serialization_has_cxx20_span)
