@@ -161,14 +161,14 @@ TEST(basics, help) {
 TEST(advanced, rename_option) {
   // Both tables use the C++ member name as the key. Spellings omit the
   // leading --. Before C++20, use OMNI_META_STRING("input") for the token.
-  constexpr auto input = omni::nttp_string<"input">{};
+  using namespace omni::literals;
+  constexpr auto input = "input"_meta;
 
   // std::tuple{pair} deduces a two-element tuple from the pair.
   // std::make_tuple keeps the pair as one element.
   constexpr auto policy = omni::mapping::record_policy_t{
     // Replace the primary name. This also changes the short option to -d.
-    .name_overrides =
-      std::make_tuple(std::pair{input, omni::nttp_string<"document">{}}),
+    .name_overrides = std::make_tuple(std::pair{input, "document"_meta}),
     // An alias accepts an additional spelling on input only.
     .aliases_by_name = std::make_tuple(std::pair{input, std::tuple{input}}),
   };
@@ -216,9 +216,11 @@ struct build_options {
  * assignment replaces the same key. The last scalar value wins too, even
  * when the user switches from an alias to the primary spelling. */
 TEST(advanced, repeated_options) {
+  using namespace omni::literals;
+
   constexpr auto policy = omni::mapping::record_policy_t{
-    .aliases_by_name = std::make_tuple(std::pair{omni::nttp_string<"jobs">{},
-      std::tuple{omni::nttp_string<"workers">{}}}),
+    .aliases_by_name =
+      std::make_tuple(std::pair{"jobs"_meta, std::tuple{"workers"_meta}}),
   };
   const omni::cli::deserialize_t read{.policy = policy};
   const char *argv[]{
@@ -251,13 +253,14 @@ struct worker_options {
  * secret for the application to populate privately. A filtered field keeps
  * its initial value and has no command-line option or help entry. */
 TEST(advanced, defaults_and_filtering) {
+  using namespace omni::literals;
+
   constexpr auto policy = omni::mapping::record_policy_t{
     // Match the C++ field name. Negation keeps every field except secret.
-    .filter_fields =
-      !omni::fn::field_name.equals(omni::nttp_string<"secret">{}),
+    .filter_fields = !omni::fn::field_name.equals("secret"_meta),
     // The producer runs only for an omitted option, before validation.
     .defaults_by_name =
-      std::make_tuple(std::pair{omni::nttp_string<"jobs">{}, [] { return 4; }}),
+      std::make_tuple(std::pair{"jobs"_meta, omni::fn::constant(4)}),
   };
   const omni::cli::deserialize_t read{.policy = policy};
   const char *argv[]{"tool"};
@@ -298,13 +301,13 @@ auto ordered(bounds v) -> omni::compat::expected<bounds, std::string> {
  * Validators run after parsing, so they see the last value of a repeated
  * option and any defaults. The finalizer then checks the completed record. */
 TEST(advanced, validation) {
+  using namespace omni::literals;
+
   constexpr auto policy = omni::mapping::record_policy_t{
     .validate_fields =
       std::tuple{
-        std::pair{omni::nttp_string<"lower_bound">{},
-          omni::fn::expect::non_negative},
-        std::pair{omni::nttp_string<"upper_bound">{},
-          omni::fn::expect::non_negative},
+        std::pair{"lower_bound"_meta, omni::fn::expect::non_negative},
+        std::pair{"upper_bound"_meta, omni::fn::expect::non_negative},
       },
     .finalize = &ordered,
   };

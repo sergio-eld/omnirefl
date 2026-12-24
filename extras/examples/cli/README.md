@@ -67,15 +67,15 @@ member. See `advanced.rename_option` in the guide for the complete policy.
 Use `omni::cli::deserialize.fru_policy(policy)` and
 `omni::cli::render_help.fru_policy(policy)` to apply the same policy to parsing
 and help. Both tables use original C++ field names as keys. The C++20 guide
-uses `omni::nttp_string<"input">` for a compile-time name. Before C++20, use
-`OMNI_META_STRING("input")` for its value.
+uses `"input"_meta` with `using namespace omni::literals;` for a compile-time
+name. Before C++20, use `OMNI_META_STRING("input")`.
 Explicit spellings are literal and omit the leading `--`. By default, long
 names replace C++ underscores with hyphens. Only primary names appear in help
 and generate short options from unique initial ASCII letters. The mapper
 reserves `-h` and `--help`.
 
 `filter_fields` selects which fields appear as options. For example,
-`!omni::fn::field_name.equals(omni::nttp_string<"secret">{})` excludes the
+`!omni::fn::field_name.equals("secret"_meta)` excludes the
 `secret` member before positional order and short names are calculated.
 Excluded fields retain their initialized state.
 
