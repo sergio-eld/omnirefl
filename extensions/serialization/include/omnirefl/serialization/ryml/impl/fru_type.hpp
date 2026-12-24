@@ -38,13 +38,13 @@ struct fru_for_map_range {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const Policy &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const Policy &, const owner_t &>>
   constexpr auto fru_policy(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_policy(std::declval<Result>())) {
-    return this->fru_policy(Result(compat::invoke(std::move(update.function),
+    return this->fru_policy(compat::invoke(std::move(update.function),
       this->derived().policy,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming the bound policy. */
@@ -63,14 +63,13 @@ struct fru_for_map_range {
   }
 
   template <typename F,
-    typename Result =
-      compat::decay_t<compat::invoke_result_t<F, Policy &&, const owner_t &>>>
+    typename Result = compat::invoke_result_t<F, Policy &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_policy(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_policy(std::declval<Result>())) {
-    return std::move(*this).fru_policy(Result(compat::invoke(
+    return std::move(*this).fru_policy(compat::invoke(
       std::move(update.function),
       std::move(this->derived().policy),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:

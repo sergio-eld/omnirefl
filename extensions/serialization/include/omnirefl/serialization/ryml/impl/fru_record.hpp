@@ -45,13 +45,13 @@ struct fru_for_map_object_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const Policy &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const Policy &, const owner_t &>>
   constexpr auto fru_policy(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_policy(std::declval<Result>())) {
-    return this->fru_policy(Result(compat::invoke(std::move(update.function),
+    return this->fru_policy(compat::invoke(std::move(update.function),
       this->derived().policy,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming the bound policy. */
@@ -72,14 +72,13 @@ struct fru_for_map_object_node {
   }
 
   template <typename F,
-    typename Result =
-      compat::decay_t<compat::invoke_result_t<F, Policy &&, const owner_t &>>>
+    typename Result = compat::invoke_result_t<F, Policy &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_policy(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_policy(std::declval<Result>())) {
-    return std::move(*this).fru_policy(Result(compat::invoke(
+    return std::move(*this).fru_policy(compat::invoke(
       std::move(update.function),
       std::move(this->derived().policy),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   /** (QoL) Functional update of .with_node_check, copying the policy. */
@@ -100,43 +99,42 @@ struct fru_for_map_object_node {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const WithNodeCheck &, const owner_t &>>
   constexpr auto fru_with_node_check(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_with_node_check(std::declval<Result>())) {
-    return this->fru_with_node_check(Result(compat::invoke(
-      std::move(update.function),
+    return this->fru_with_node_check(compat::invoke(std::move(update.function),
       this->derived().with_node_check,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update of .with_node_check, moving the policy. */
   OMNI_CONSTRAINED_TEMPLATE((typename Value),
     (!omni::traits::is_specialization_of<omni::fn::over_t, Value>()
-      && std::is_constructible<compat::decay_t<Value>, Value &&>::value
+      && std::is_move_constructible<Value>::value
       && std::is_move_constructible<Policy>::value))
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
-    Value &&value) && -> map_object_node_t<Policy, compat::decay_t<Value>> {
+    Value value) && -> map_object_node_t<Policy, Value> {
     return {
 #if defined(__cpp_aggregate_bases) && 201603L <= __cpp_aggregate_bases
       /*fru_base=*/{},
       /*depth_base=*/{},
 #endif
       std::move(this->derived().policy),
-      std::forward<Value>(value),
+      std::move(value),
     };
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, WithNodeCheck &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_with_node_check(
     omni::fn::over_t<F> update) && -> decltype(std::move(*this)
       .fru_with_node_check(std::declval<Result>())) {
-    return std::move(*this).fru_with_node_check(Result(compat::invoke(
+    return std::move(*this).fru_with_node_check(compat::invoke(
       std::move(update.function),
       std::move(this->derived().with_node_check),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
@@ -172,13 +170,13 @@ struct fru_for_map_record {
   }
 
   template <typename F,
-    typename Result = compat::decay_t<
-      compat::invoke_result_t<F, const Policy &, const owner_t &>>>
+    typename Result =
+      compat::invoke_result_t<F, const Policy &, const owner_t &>>
   constexpr auto fru_policy(omni::fn::over_t<F> update)
     const & -> decltype(this->fru_policy(std::declval<Result>())) {
-    return this->fru_policy(Result(compat::invoke(std::move(update.function),
+    return this->fru_policy(compat::invoke(std::move(update.function),
       this->derived().policy,
-      this->derived())));
+      this->derived()));
   }
 
   /** (QoL) Functional update consuming the bound policy. */
@@ -197,14 +195,13 @@ struct fru_for_map_record {
   }
 
   template <typename F,
-    typename Result =
-      compat::decay_t<compat::invoke_result_t<F, Policy &&, const owner_t &>>>
+    typename Result = compat::invoke_result_t<F, Policy &&, const owner_t &>>
   OMNI_CPP14_CONSTEXPR auto fru_policy(omni::fn::over_t<F> update)
     && -> decltype(std::move(*this).fru_policy(std::declval<Result>())) {
-    return std::move(*this).fru_policy(Result(compat::invoke(
+    return std::move(*this).fru_policy(compat::invoke(
       std::move(update.function),
       std::move(this->derived().policy),
-      static_cast<const owner_t &>(*this))));
+      static_cast<const owner_t &>(*this)));
   }
 
   private:
