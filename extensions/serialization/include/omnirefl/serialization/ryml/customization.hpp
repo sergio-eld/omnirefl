@@ -177,7 +177,7 @@ namespace detail {
  *
  * @details Record and enum selection requires generated metadata in reflected
  * scope. Without a default, this alias is traits::cp::unavailable. */
-template <typename T>
+template <typename _T, typename T = compat::remove_cv_t<_T>>
 using default_mapping_to_type = typename traits::select<
   traits::case_<traits::is_string_like<T>::value,
     omni::ryml::map_string_node_t<>>,
@@ -208,7 +208,7 @@ using default_mapping_to_type = typename traits::select<
  *
  * @details Record and enum selection requires generated metadata in reflected
  * scope. Without a default, this alias is traits::cp::unavailable. */
-template <typename T>
+template <typename _T, typename T = compat::remove_cvref_t<_T>>
 using default_mapping_from_type = typename traits::select<
   traits::case_<traits::is_string_like<T>::value, map_string_like_t>,
   traits::case_<std::is_same<bool, T>::value, map_boolean_t>,
@@ -228,9 +228,8 @@ using default_mapping_from_type = typename traits::select<
 
 /** Returns the registered node-to-C++ callable by value, or the default
  * compositor when neither customization is registered. Selected callables
- * must be copy-constructible. Lookup ignores cv-qualifiers and references.
- * Registration conflicts and missing mappings are diagnosed before invoking
- * the mapping function.
+ * must be copy-constructible. Registration conflicts and missing mappings
+ * are diagnosed before invoking the mapping function.
  *
 ```
 mapping_to_type :: type<T> -> {
@@ -243,11 +242,10 @@ mapping_to_type :: type<T> -> {
  * type<T> where assignment is possible; errors do not cause a T* retry.
  * @pre Metadata required by the selected mapping is available in reflected
  * scope; core entry points establish that scope before dispatch. */
-template <typename Input>
-OMNI_CPP14_CONSTEXPR auto mapping_to_type(omni::type_t<Input>)
+template <typename T>
+OMNI_CPP14_CONSTEXPR auto mapping_to_type(omni::type_t<T>)
   OMNI_CPP11_TRAILING_RETURN(
-    typename omni::ryml::detail::to_type_cpp11_trailing_return<Input>::type) {
-  using T = compat::remove_cvref_t<Input>;
+    typename omni::ryml::detail::to_type_cpp11_trailing_return<T>::type) {
   const cp::to_type_t<T> mapping_t{};
   const auto mapping_var =
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
@@ -294,11 +292,10 @@ mapping_from_type :: type<T> -> ((state, const T&) -> node)
  *
  * @pre Metadata required by the selected mapping is available in reflected
  * scope; core entry points establish that scope before dispatch. */
-template <typename Input>
+template <typename Input, typename T = compat::remove_cvref_t<Input>>
 OMNI_CPP14_CONSTEXPR auto mapping_from_type(omni::type_t<Input>)
   OMNI_CPP11_TRAILING_RETURN(
-    typename omni::ryml::detail::from_type_cpp11_trailing_return<Input>::type) {
-  using T = compat::remove_cvref_t<Input>;
+    typename omni::ryml::detail::from_type_cpp11_trailing_return<T>::type) {
   const cp::from_type_t<T> mapping_t{};
   const auto mapping_var =
 #if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
@@ -346,9 +343,8 @@ namespace detail {
 // Ad hoc: C++11 cannot deduce function return types from their bodies.
 // WARNING: keep these argument lists synchronized with mapping_to_type and
 // mapping_from_type; default selection is shared through the aliases above.
-template <typename Input>
+template <typename T>
 struct to_type_cpp11_trailing_return {
-  using T = compat::remove_cvref_t<Input>;
   using type = decltype(first_available(
     cp::to_type_t<T>{},
     // C++11 has no variable-template registration.
@@ -356,11 +352,10 @@ struct to_type_cpp11_trailing_return {
     reflected_scope::detail::default_mapping_to_type<T>{}));
 };
 
-template <typename Input>
+template <typename T>
 struct from_type_cpp11_trailing_return {
-  using T = compat::remove_cvref_t<Input>;
   using type = decltype(first_available(
-    cp::from_type_t<T>{},
+    cp::from_type_t<compat::remove_cvref_t<T>>{},
     // C++11 has no variable-template registration.
     traits::cp::unavailable{},
     reflected_scope::detail::default_mapping_from_type<T>{}));

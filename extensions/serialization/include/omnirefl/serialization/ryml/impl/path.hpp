@@ -45,8 +45,7 @@ struct independent_record {
 
 // Optional values keep the same depth. Stop before probing terminal record
 // fields or range elements, including recursive references to the same type.
-template <typename Selector, typename Input, std::size_t Remaining,
-  typename Mapper, typename T = compat::remove_cvref_t<Input>>
+template <typename Selector, typename T, std::size_t Remaining, typename Mapper>
 using independent_mapper = typename traits::select<
   traits::case_<std::is_arithmetic<T>::value
       || std::is_same<Mapper, map_string_node_t<>>::value
@@ -69,12 +68,14 @@ using independent_mapper = typename traits::select<
 
 template <typename T, std::size_t Remaining>
 struct path_independent<reflected_scope::mapping_to_type_t, T, Remaining>:
-    independent_mapper<reflected_scope::mapping_to_type_t, T, Remaining,
+    independent_mapper<reflected_scope::mapping_to_type_t,
+      compat::remove_cv_t<T>, Remaining,
       decltype(reflected_scope::mapping_to_type(omni::type_t<T>{}))> {};
 
 template <typename T, std::size_t Remaining>
 struct path_independent<reflected_scope::mapping_from_type_t, T, Remaining>:
-    independent_mapper<reflected_scope::mapping_from_type_t, T, Remaining,
+    independent_mapper<reflected_scope::mapping_from_type_t,
+      compat::remove_cvref_t<T>, Remaining,
       decltype(reflected_scope::mapping_from_type(omni::type_t<T>{}))> {};
 
 } // namespace detail
