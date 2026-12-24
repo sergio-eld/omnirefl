@@ -36,7 +36,10 @@ TEST(mapping_core, decodes_surrogate_pairs_and_rejects_lone_surrogates) {
   const auto tree = omni::ryml::core::parse(R"("\uD834\uDD1E")");
   ASSERT_TRUE(tree);
   EXPECT_EQ(tree->crootref().val(), c4::csubstr("\xf0\x9d\x84\x9e"));
-  EXPECT_FALSE(omni::ryml::core::parse(R"("\uD834")"));
+
+  // MSVC rejects the lone surrogate when EXPECT_FALSE stringifies the literal.
+  const auto lone = omni::ryml::core::parse(R"("\uD834")");
+  EXPECT_FALSE(lone);
 }
 #endif
 
