@@ -43,6 +43,8 @@ if(NOT DEFINED BUILD_EXTENSIONS OR BUILD_EXTENSIONS)
             examples/protobuf)
         add_subdirectory("${omnirefl_PROJECTS_DIR}/examples/cbor/tests"
             examples/cbor)
+        add_subdirectory("${omnirefl_PROJECTS_DIR}/examples/cli/tests"
+            examples/cli)
     endif()
     add_subdirectory("${omnirefl_PROJECTS_DIR}/extensions/serialization/tests"
         extensions/serialization)
