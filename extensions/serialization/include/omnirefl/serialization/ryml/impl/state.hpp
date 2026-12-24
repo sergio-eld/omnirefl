@@ -50,7 +50,12 @@ struct name_as_string {
   static constexpr const char *str() { return Field::name(); }
 };
 
-// Delay concatenation until the selector or mapper asks for the path text.
+// Traversing root.point.x only needs the segment types. A selector that
+// checks path.schema_parent can therefore skip building the text entirely.
+// When path.str() needs the characters, this function joins "." and "x"
+// for the last segment. Inheriting from cpp11_static_string would instantiate
+// that concatenation as soon as the compiler needs the complete segment type.
+// cpp11_static_string requires null-terminated text from raw segment providers.
 template <typename Name>
 struct field_path_name {
   static constexpr const char *str() noexcept {
