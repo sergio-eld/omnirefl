@@ -335,11 +335,29 @@ compat::expected<T, json::issue_code> from_chars(c4::csubstr scalar) {
   return value;
 }
 
+// RapidYAML quotes non-finite values in JSON. C4 parses the undotted
+// spellings that the YAML writer emits.
+inline c4::csubstr quoted_nonfinite(::ryml::ConstNodeRef node) {
+  if (!node.has_val() || node.is_container() || !node.is_val_quoted()
+    || node.has_val_tag())
+    return {};
+
+  const auto text = node.val();
+  if (text == ".nan" || text == ".inf")
+    return text.sub(1);
+  if (text == "-.inf")
+    return "-inf";
+  return {};
+}
+
 // Node format is validated before conversion; failure means out of range.
 template <typename T>
 auto read_scalar(::ryml::ConstNodeRef node, json::value_kind expected)
   -> compat::expected<compat::remove_cv_t<T>, issue> {
-  return omni::ryml::detail::from_chars<compat::remove_cv_t<T>>(node.val())
+  const auto special =
+    std::is_floating_point<T>::value ? quoted_nonfinite(node) : c4::csubstr{};
+  return omni::ryml::detail::from_chars<compat::remove_cv_t<T>>(
+    special.empty() ? node.val() : special)
     .transform_error([node, expected](json::issue_code reason) {
       return core::make_issue(reason, expected, node);
     });
@@ -619,7 +637,8 @@ auto parse_as_integral(::ryml::ConstNodeRef node)
 
 inline auto expect_number_node(::ryml::ConstNodeRef node)
   -> compat::expected<::ryml::ConstNodeRef, issue> {
-  if (detail::is_number_node(node))
+  if (detail::is_number_node(node)
+    || !omni::ryml::detail::quoted_nonfinite(node).empty())
     return node;
 
   return compat::unexpected<issue>{make_issue(

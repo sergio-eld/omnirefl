@@ -128,8 +128,12 @@ enum class variant_match_quality {
 template <typename T, typename Mapping,
   variant_kind Kind = variant_representation<T, Mapping>::value>
 struct variant_match {
-  static variant_match_quality score(::ryml::ConstNodeRef, variant_kind input,
-    const Mapping &) {
+  static variant_match_quality score(::ryml::ConstNodeRef node,
+    variant_kind input, const Mapping &) {
+    if (Kind == variant_kind::number && input == variant_kind::string
+      && !omni::ryml::detail::quoted_nonfinite(node).empty())
+      return variant_match_quality::recognized_value;
+
     return Kind == variant_kind::unknown || Kind == input
       || (Kind == variant_kind::number && input == variant_kind::integer)
       ? variant_match_quality::shape : variant_match_quality::none;
