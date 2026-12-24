@@ -89,12 +89,12 @@ const enum_alias_case enum_alias_cases[]{
   {
     "unknown_name",
     R"("missing")",
-    omni::compat::unexpected<issue_code>{issue_code::invalid_scalar},
+    omni::compat::unexpected<issue_code>{issue_code::unknown_enum_value},
   },
   {
     "case_sensitive",
     R"("WORKING")",
-    omni::compat::unexpected<issue_code>{issue_code::invalid_scalar},
+    omni::compat::unexpected<issue_code>{issue_code::unknown_enum_value},
   },
   {
     "plain_number_is_not_an_alias",
@@ -178,9 +178,9 @@ TEST(enum_aliases, retains_the_original_value_and_nested_path_on_failure) {
   EXPECT_EQ(1U, result.diagnostics.issues.size());
   if (!result.diagnostics.issues.empty()) {
     const auto &issue = result.diagnostics.issues.front();
-    EXPECT_EQ(issue_code::invalid_scalar, issue.reason);
+    EXPECT_EQ(issue_code::unknown_enum_value, issue.reason);
     EXPECT_EQ("/mode", omni::ryml::detail::render_path(issue.path));
-    EXPECT_EQ("/mode: \"obsolete\" is not a string",
+    EXPECT_EQ("/mode: \"obsolete\" is not a recognized value",
       result.diagnostics.message);
   }
 }

@@ -727,7 +727,11 @@ inline std::string render_diagnostics_t::operator()(const ::ryml::Tree &tree,
       message += "\" ";
       if (json::issue_code::out_of_range == entry.reason)
         message += "is out of range";
-      else {
+      else if (json::issue_code::unknown_enum_value == entry.reason) {
+        // TODO: [high] List accepted enum spellings, including name overrides
+        // and aliases from the selected policy.
+        message += "is not a recognized value";
+      } else {
         message += "is not ";
         message += json::value_kind::integer == entry.expected
             || json::value_kind::unsigned_integer == entry.expected

@@ -88,7 +88,9 @@ auto parse_object_key(const State &state, ::ryml::ConstNodeRef node,
     return *value;
 
   return compat::unexpected<issue>{core::make_issue(
-    json::issue_code::invalid_scalar, json::value_kind::string, node)};
+    json::issue_code::unknown_enum_value,
+    json::value_kind::string,
+    node)};
 }
 
 } // namespace detail

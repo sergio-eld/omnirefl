@@ -58,7 +58,9 @@ auto parse_as_enum(::ryml::ConstNodeRef node, const Policy &policy)
     return *value;
 
   return compat::unexpected<issue>{core::make_issue(
-    json::issue_code::invalid_scalar, json::value_kind::string, node)};
+    json::issue_code::unknown_enum_value,
+    json::value_kind::string,
+    node)};
 }
 
 } // namespace reflected_scope
