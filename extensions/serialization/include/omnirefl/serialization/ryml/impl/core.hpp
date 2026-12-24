@@ -483,12 +483,17 @@ inline bool is_boolean_node(::ryml::ConstNodeRef node) {
     && bool(parse_boolean({node.val().str, node.val().len}));
 }
 
-inline bool is_number_node(::ryml::ConstNodeRef node) {
+inline bool is_unquoted_number_node(::ryml::ConstNodeRef node) {
   return node.has_val() && !node.is_container() && !node.is_val_quoted()
     && (!node.has_val_tag()
       || ::ryml::TAG_FLOAT == ::ryml::to_tag(node.val_tag())
       || ::ryml::TAG_INT == ::ryml::to_tag(node.val_tag()))
     && node.val().is_real();
+}
+
+inline bool is_number_node(::ryml::ConstNodeRef node) {
+  return is_unquoted_number_node(node)
+    || !omni::ryml::detail::quoted_nonfinite(node).empty();
 }
 
 } // namespace detail
@@ -637,8 +642,7 @@ auto parse_as_integral(::ryml::ConstNodeRef node)
 
 inline auto expect_number_node(::ryml::ConstNodeRef node)
   -> compat::expected<::ryml::ConstNodeRef, issue> {
-  if (detail::is_number_node(node)
-    || !omni::ryml::detail::quoted_nonfinite(node).empty())
+  if (detail::is_number_node(node))
     return node;
 
   return compat::unexpected<issue>{make_issue(

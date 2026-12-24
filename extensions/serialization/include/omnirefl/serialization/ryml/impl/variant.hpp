@@ -107,7 +107,7 @@ inline variant_kind variant_input_kind(::ryml::ConstNodeRef node) {
     return variant_kind::array;
   if (core::detail::is_boolean_node(node))
     return variant_kind::boolean;
-  if (core::detail::is_number_node(node))
+  if (core::detail::is_unquoted_number_node(node))
     return node.val().is_integer() && (!node.has_val_tag()
         || ::ryml::TAG_INT == ::ryml::to_tag(node.val_tag()))
       ? variant_kind::integer : variant_kind::number;
@@ -119,10 +119,11 @@ inline variant_kind variant_input_kind(::ryml::ConstNodeRef node) {
 // Ordered by specificity. Invalid restricted values retain their mapper's
 // diagnostic when no broader alternative matches; recognized values beat a
 // shape-only match (enum over string, or integer over floating-point).
+// Reserved non-finite numbers also outrank matching enum names and aliases.
 // REFACTORME: [medium] Move this fixed precedence into the planned variant
 // policy when representation and discriminator rules become configurable.
 enum class variant_match_quality {
-  none, invalid_value, shape, recognized_value
+  none, invalid_value, shape, recognized_name, recognized_value
 };
 
 template <typename T, typename Mapping,
@@ -159,7 +160,7 @@ struct variant_match<T, Mapping, variant_kind::enumeration> {
       return variant_match_quality::none;
     return core::reflected_scope::detail::parse_enum_name<T>(
       {node.val().str, node.val().len}, mapping.policy)
-      ? variant_match_quality::recognized_value
+      ? variant_match_quality::recognized_name
       : variant_match_quality::invalid_value;
   }
 };
