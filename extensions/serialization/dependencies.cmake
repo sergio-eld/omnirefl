@@ -32,7 +32,12 @@ if(NOT TARGET ryml::ryml)
 
     set(_serialization_ryml_patch
         PATCH_COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
-            -P "${CMAKE_CURRENT_LIST_DIR}/patch_ryml_keys.cmake")
+            -P "${CMAKE_CURRENT_LIST_DIR}/patch_ryml_keys.cmake"
+        # FIXME: [high] [external] Drop this patch once RapidYAML decodes
+        # escaped UTF-16 pairs and rejects unpaired surrogates.
+        COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=<SOURCE_DIR>"
+            -DPATCH_NAME=ryml-surrogate-pairs.patch
+            -P "${CMAKE_CURRENT_LIST_DIR}/apply_patch.cmake")
     # c4core assumes every C++20 standard library provides <span>.
     if("cxx_std_20" IN_LIST CMAKE_CXX_COMPILE_FEATURES)
         _serialization_check_cxx20_span(_serialization_has_cxx20_span)
@@ -45,6 +50,8 @@ if(NOT TARGET ryml::ryml)
     endif()
 
     FetchContent_Declare(rapidyaml
+        # Older Makefile generators do not notice changed patch commands.
+        STAMP_DIR "${FETCHCONTENT_BASE_DIR}/rapidyaml-surrogate-pairs-stamp"
         # The source release includes vendored c4core and CMake helpers.
         URL https://github.com/biojppm/rapidyaml/releases/download/v0.16.0/rapidyaml.v0.16.0.src.tgz
         URL_HASH SHA256=a0ce80a8f4211580c8703e57acb813a28ca6ec80908f6eb926be94be8e98d39d
@@ -68,6 +75,10 @@ if(_serialization_dependencies)
     if("rapidyaml" IN_LIST _serialization_dependencies)
         # ryml overrides CMAKE_FOLDER with an empty folder of its own.
         set_property(TARGET ryml PROPERTY FOLDER "Dependencies")
+        # A source override bypasses FetchContent's patch step.
+        if(NOT FETCHCONTENT_SOURCE_DIR_RAPIDYAML)
+            set_property(TARGET ryml PROPERTY OMNIREFL_PATCHED_RYML TRUE)
+        endif()
     endif()
     if(_serialization_parent_standard)
         set(CMAKE_CXX_STANDARD "${_serialization_parent_standard}")

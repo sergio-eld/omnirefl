@@ -6,6 +6,13 @@
  * and enums, arithmetic values, strings, optionals, sequences, and string-keyed
  * containers. Customization points adapt other types and representations.
  *
+ * Text values and object keys passed to as_json and as_yaml must be valid
+ * UTF-8. Serialization does not validate their encoding.
+ *
+ * When Omnirefl fetches RapidYAML, it patches the parser to decode escaped
+ * UTF-16 surrogate pairs and reject unpaired surrogates. An existing
+ * ryml::ryml target supplies its own parser unchanged.
+ *
  * This header supplies the complete public interface, including configuration,
  * read/write states, and default type mappings. core::parse and map_by_schema
  * support composing parsing and schema-driven mapping explicitly. Entry points
@@ -626,6 +633,7 @@ serialize :: const T& -> string
    * empty optional sequence elements are omitted. Remaining elements keep
    * their order.
    * Populated optionals serialize their contained value.
+   * Text values and object keys must be valid UTF-8.
    * Strings are quoted and borrowed from the input until emission completes.
    * Keep their storage alive and unchanged until the call returns, including
    * mutable data members and storage exposed by custom iterators.
