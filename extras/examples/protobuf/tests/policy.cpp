@@ -22,6 +22,14 @@ struct omni::protobuf::cp::field_numbers_t<wire_models::registered_record> {
   }
 };
 
+#if defined(__cpp_variable_templates) && 201304L <= __cpp_variable_templates
+// An implicit instantiation can run before registered_numbers is initialized.
+// An explicit specialization in this file follows declaration order.
+template <>
+const auto omni::protobuf::cp::field_numbers<wire_models::registered_record> =
+  omni::protobuf::cp::field_numbers_t<wire_models::registered_record>{}();
+#endif
+
 namespace {
 
 struct schema_case {
