@@ -43,6 +43,16 @@ template <typename Selector, typename T, std::size_t Remaining>
 struct independent_optional<Selector, compat::optional<T>, Remaining>:
     path_independent<Selector, T, Remaining> {};
 
+// A variant visits its active alternative at the same schema path and depth.
+// Only the built-in variant guarantees which types the visitor can receive.
+template <typename Selector, typename T, std::size_t Remaining>
+struct independent_variant: std::false_type {};
+
+template <typename Selector, std::size_t Remaining, typename... Alternatives>
+struct independent_variant<Selector, compat::variant<Alternatives...>, Remaining>:
+    compat::conjunction<
+      path_independent<Selector, Alternatives, Remaining>...> {};
+
 // Delay range-specific queries until lookup actually selects a range mapper.
 // Even testing for a mapped type can instantiate an unrelated user adapter.
 template <typename Selector, typename T, std::size_t Remaining, typename = void>
@@ -73,6 +83,9 @@ struct independent_record {
 
 // Check the selected mapping from the leaves up. A custom selector can
 // inspect the path even when it ultimately returns a built-in mapper.
+// REFACTORME: [high] Allow path sharing for type-only custom selection.
+// A forwarding selector currently duplicates entire record subtrees. Sharing
+// requires both the selector and all reachable mappers to ignore the prefix.
 //
 //   path_independent(selector, T, remaining):
 //       if selector is custom: return false
@@ -80,6 +93,9 @@ struct independent_record {
 //           built-in scalar: return true
 //           built-in optional:
 //               return path_independent(selector, T.value_type, remaining)
+//           built-in variant:
+//               return all(path_independent(selector, alternative, remaining)
+//                          for alternative in T.alternatives)
 //           record or range:
 //               if remaining == 0: return true
 //               return all(path_independent(selector, child, remaining - 1)
@@ -87,8 +103,7 @@ struct independent_record {
 //           otherwise: return false
 //
 // Short-circuit at zero to bound recursive records and avoid looking up
-// unreachable fields. Variants stay conservative because an adapter may
-// expose an alternative whose mapping inspects the path.
+// unreachable fields.
 template <typename Selector, typename T, std::size_t Remaining, typename Mapper>
 using independent_mapper = typename traits::select<
   traits::case_<std::is_arithmetic<T>::value
@@ -100,6 +115,9 @@ using independent_mapper = typename traits::select<
   traits::case_<std::is_same<Mapper, map_value_node_t<>>::value
       || std::is_same<Mapper, map_optional_like_t>::value,
     independent_optional<Selector, T, Remaining>>,
+  traits::case_<std::is_same<Mapper, map_node_to_variant_like_t>::value
+      || std::is_same<Mapper, map_variant_like_t>::value,
+    independent_variant<Selector, T, Remaining>>,
   traits::case_<std::is_same<Mapper, map_range_node_t<>>::value
       || std::is_same<Mapper, map_range_t<>>::value,
     compat::disjunction<compat::bool_constant<Remaining == 0>,
